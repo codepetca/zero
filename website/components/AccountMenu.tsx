@@ -65,6 +65,7 @@ export function AccountMenu({dark, onToggleTheme, platform, onChangePlatform}: {
         <a href="/zero-account/sign-in">Sign in to GitHub</a> :
         <HubAccount onSignedOut={() => {setOpen(false); trigger.current?.focus();}} onRetryComplete={() => trigger.current?.focus()} />}
       {!signedIn && zeroAccountError && <p role="status">Could not check your Zero account. Reload to try again.</p>}
+      <a href="/zero-account">Account and billing</a>
       <fieldset className="platform-setting">
         <legend>Documentation platform</legend>
         <label><input type="radio" name="documentation-platform" value="mac" checked={platform === 'mac'} onChange={() => onChangePlatform('mac')} /> Mac</label>

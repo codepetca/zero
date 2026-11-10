@@ -20,14 +20,15 @@ function expiry(value) {
 function dto(row) { return {id:row.id, targetId:row.target_id, capability:row.capability, source:row.source, createdAt:new Date(row.created_at).toISOString(), expiresAt:row.expires_at ? new Date(row.expires_at).toISOString() : null, revokedAt:row.revoked_at ? new Date(row.revoked_at).toISOString() : null}; }
 function unavailable() { return error(503, 'Entitlement storage is unavailable.'); }
 
-export function createEntitlementStore(pool) {
+export function createEntitlementStore(pool, {paidEnabled = false} = {}) {
   if (!pool || typeof pool.connect !== 'function' || typeof pool.query !== 'function') throw new TypeError('A database pool is required.');
   async function read(sql, params) { try { return await pool.query(sql, params); } catch { throw unavailable(); } }
   async function resolve(targetId) {
     account(targetId);
     const {rows} = await read(`SELECT * FROM zero_entitlements.grants WHERE target_id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now()) ORDER BY created_at DESC, id`, [targetId]);
     const grants = rows.map(dto);
-    return {listingLimit:grants.some(g => g.capability === 'pro_listings') ? 10 : 1, jamHosting:grants.some(g => g.capability === 'jam_hosting'), grants};
+    const paid = paidEnabled && (await read(`SELECT EXISTS (SELECT 1 FROM zero_entitlements.stripe_customers c JOIN zero_entitlements.stripe_subscriptions s ON s.customer_id=c.customer_id WHERE c.target_id=$1 AND s.access_until > statement_timestamp()) AS active`, [targetId])).rows[0].active === true;
+    return {listingLimit:paid || grants.some(g => g.capability === 'pro_listings') ? 10 : 1, jamHosting:paid || grants.some(g => g.capability === 'jam_hosting'), grants};
   }
   async function list(targetId) {
     account(targetId);
@@ -36,10 +37,11 @@ export function createEntitlementStore(pool) {
     const {rows:[row]} = await read(`SELECT
       COALESCE((SELECT json_agg(g ORDER BY g.created_at DESC, g.id) FROM zero_entitlements.grants g WHERE g.target_id=$1), '[]'::json) AS grants,
       COALESCE((SELECT json_agg(a ORDER BY a.created_at DESC, a.operation_id) FROM zero_entitlements.audit a WHERE a.target_id=$1), '[]'::json) AS audit,
-      EXISTS (SELECT 1 FROM zero_entitlements.grants g WHERE g.target_id=$1 AND g.capability='pro_listings' AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at > statement_timestamp())) AS listings,
+      (EXISTS (SELECT 1 FROM zero_entitlements.grants g WHERE g.target_id=$1 AND g.capability='pro_listings' AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at > statement_timestamp())) ${paidEnabled ? `OR EXISTS (SELECT 1 FROM zero_entitlements.stripe_customers c JOIN zero_entitlements.stripe_subscriptions s ON s.customer_id=c.customer_id WHERE c.target_id=$1 AND s.access_until > statement_timestamp())` : ''}) AS listings,
+      ${paidEnabled ? `EXISTS (SELECT 1 FROM zero_entitlements.stripe_customers c JOIN zero_entitlements.stripe_subscriptions s ON s.customer_id=c.customer_id WHERE c.target_id=$1 AND s.access_until > statement_timestamp())` : 'false'} AS stripe_paid,
       EXISTS (SELECT 1 FROM zero_entitlements.grants g WHERE g.target_id=$1 AND g.capability='jam_hosting' AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at > statement_timestamp())) AS jam
     `, [targetId]);
-    return {grants:row.grants.map(dto), audit:row.audit.map(item => ({operationId:item.operation_id, grantId:item.grant_id, targetId:item.target_id, actorId:item.actor_id, action:item.action, reason:item.reason, createdAt:new Date(item.created_at).toISOString()})), access:{listingLimit:row.listings ? 10 : 1, jamHosting:row.jam}};
+    return {grants:row.grants.map(dto), audit:row.audit.map(item => ({operationId:item.operation_id, grantId:item.grant_id, targetId:item.target_id, actorId:item.actor_id, action:item.action, reason:item.reason, createdAt:new Date(item.created_at).toISOString()})), access:{listingLimit:row.listings ? 10 : 1, jamHosting:row.jam || row.stripe_paid, ...(row.stripe_paid ? {stripePaid:true} : {})}};
   }
   async function mutate(request, apply) {
     const hash = createHash('sha256').update(JSON.stringify(request)).digest('hex');
@@ -92,7 +94,7 @@ export function createEntitlementStore(pool) {
       return dto(row);
     });
   }
-  return {resolve,list,grant,revoke};
+  return {resolve,list,grant,revoke,pool};
 }
 
 export function configuredEntitlementStore(env = process.env) {
@@ -102,14 +104,15 @@ export function configuredEntitlementStore(env = process.env) {
   try { url = new URL(connectionString); } catch { throw unavailable(); }
   const local = !env.VERCEL && ['development','test'].includes(env.NODE_ENV) && url.hostname === '127.0.0.1';
   if (url.protocol !== 'postgresql:' || !url.hostname || !url.username || !url.password || !url.pathname.slice(1) || url.search || url.hash) throw unavailable();
-  const poolKey = `${local ? 'local' : 'tls'}:${connectionString}`;
+  const paidEnabled = env.ZERO_STRIPE_ENABLED === '1';
+  const poolKey = `${local ? 'local' : 'tls'}:${paidEnabled}:${connectionString}`;
   if (!pools.has(poolKey)) {
     // A read has at most 1 s pool acquisition plus 1.2 s client query timeout,
     // leaving room within the Jam transaction's 5 s budget. Server timeout is
     // shorter; a disconnected server cannot defeat the client-side deadline.
     const pool = new Pool({connectionString, ssl:local ? false : {rejectUnauthorized:true}, max:4, connectionTimeoutMillis:1000, idleTimeoutMillis:10000, query_timeout:1200, statement_timeout:1000, idle_in_transaction_session_timeout:5000});
     pool.on('error', () => {});
-    pools.set(poolKey, createEntitlementStore(pool));
+    pools.set(poolKey, createEntitlementStore(pool, {paidEnabled}));
   }
   return pools.get(poolKey);
 }

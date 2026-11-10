@@ -3,8 +3,19 @@
 This implementation is not an activated payment system. It provides a central
 record for manual GitHub-account grants: ten ordinary ZeroHub app listings and
 ZeroJam hosting are independent capabilities. Free remains one ordinary listing.
-Personal Pro pricing, purchases, Stripe, subscription processing, school licences
-and purchase-history records remain future work; a manual grant is not a purchase.
+The local Stripe integration is disabled until configured and separately deployed.
+It records subscription-derived access independently of manual and legacy grants;
+a manual grant is not a purchase. Pricing, production activation, school licences
+and school membership remain future work.
+
+The proposed paid Pro subscription grants ten listings and jam hosting while a
+qualifying paid subscription is active. Stripe Checkout and its customer portal
+handle purchasing and billing; Zero associates the Stripe customer with the
+verified GitHub account and applies access. The signed webhook reads current Stripe
+state rather than trusting event order. Account-triggered reconciliation can repair
+missed events; there is no unattended reconciliation job yet. Payment-failure
+policy and actual Stripe test-mode checkout require acceptance before rollout.
+This implementation does not use Stripe Entitlements.
 
 ## Administration
 

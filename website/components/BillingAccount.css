@@ -1,0 +1,6 @@
+.learn-theme .billing-page {max-width: 720px; margin: 0 auto; padding: 32px 24px 64px;}
+.learn-theme .billing-page section {margin-top: 32px;}
+.learn-theme .billing-actions {display: flex; flex-wrap: wrap; gap: 12px;}
+.learn-theme .billing-page button {min-height: 44px; padding: 8px 16px; font: inherit; cursor: pointer;}
+.learn-theme .billing-page button:disabled {cursor: default; opacity: .65;}
+.learn-theme .billing-page :focus-visible {outline: 3px solid currentColor; outline-offset: 3px;}
