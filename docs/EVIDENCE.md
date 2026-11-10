@@ -1,3 +1,42 @@
+# ZeroJams host entry removal — 2026-11-10
+
+Local source at `0599bd72a` lets a host remove entries from their own active
+jam once its gallery opens. The entrant can see the reason, and host withdrawals
+leave two safety slots for maintainer suspension and cancellation.
+
+The jam suite passed 672 tests with six environment-dependent skips. Website
+typecheck passed. A local Chromium check with synthetic accounts and responses
+covered participant and host controls, removal, and the entrant's notice.
+Live GitHub, WorkOS and production writes were outside this verification.
+
+Two independent Sol/high reviews covered `7893250e9..4aa50949a`, finding the
+safety capacity and entrant visibility gaps. One Sol/high targeted re-review
+of `4aa50949a..0599bd72a` found no remaining issue after the fixes.
+Effective model telemetry is unavailable. The branch is local.
+
+---
+
+# ZeroHub Soft highlight submenu — 2026-11-10
+
+Local source commit `7ab953322` puts **Share a game** under Projects and
+**Share a library** and **Requests and results** under Libraries. Existing
+sharing addresses still open their guides in the content pane. Submenu links
+use plain text and a soft tint for the current view.
+
+The website build and TypeScript checks passed. Website tests passed 798 with
+3 skipped. Local Chromium and Playwright WebKit checks at 320, 390 and 1280 px
+in both themes covered the active fill, keyboard focus, pane switching without
+remounting the sidebar, Back, and direct sharing addresses. Screenshots are in
+`output/playwright/zero-soft-highlight/`. The local discovery service returned
+503 during this check. Live catalog data, authenticated submissions, and
+physical phones were outside its scope.
+
+One independent Terra/medium review of `5fb3a080e..7ab953322` covered the full
+source delta and found no actionable issues. Effective model telemetry is
+unavailable.
+
+---
+
 # Shared website sidebar and ZeroHub panes — 2026-11-10
 
 Integrated the approved website layout and Beta refinements on `bd28ba1f9`.
