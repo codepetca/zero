@@ -1,15 +1,31 @@
--- Apply as the entitlement schema owner before enabling Stripe; grant the runtime
--- SELECT/INSERT on customers, and SELECT/INSERT/UPDATE on subscriptions.
+-- Apply as owner before enabling billing. Grant runtime SELECT/INSERT on
+-- customers, and SELECT/INSERT/UPDATE on subscriptions and checkout attempts.
 BEGIN;
 CREATE TABLE zero_entitlements.stripe_customers (
-  target_id text PRIMARY KEY CHECK (target_id ~ '^[1-9][0-9]{0,19}$'),
-  customer_id text NOT NULL UNIQUE CHECK (customer_id ~ '^cus_[A-Za-z0-9]+$')
+  scope text NOT NULL CHECK (scope ~ '^(test|live):acct_[A-Za-z0-9]+$'),
+  target_id text NOT NULL CHECK (target_id ~ '^[1-9][0-9]{0,19}$'),
+  customer_id text NOT NULL CHECK (customer_id ~ '^cus_[A-Za-z0-9]+$'),
+  PRIMARY KEY(scope,target_id), UNIQUE(scope,customer_id)
 );
 CREATE TABLE zero_entitlements.stripe_subscriptions (
-  subscription_id text PRIMARY KEY CHECK (subscription_id ~ '^sub_[A-Za-z0-9]+$'),
-  customer_id text NOT NULL REFERENCES zero_entitlements.stripe_customers(customer_id),
+  scope text NOT NULL,
+  subscription_id text NOT NULL CHECK (subscription_id ~ '^sub_[A-Za-z0-9]+$'),
+  customer_id text NOT NULL,
   access_until timestamptz,
-  updated_at timestamptz NOT NULL DEFAULT now()
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(scope,subscription_id),
+  FOREIGN KEY(scope,customer_id) REFERENCES zero_entitlements.stripe_customers(scope,customer_id)
 );
-CREATE INDEX stripe_subscriptions_customer ON zero_entitlements.stripe_subscriptions(customer_id);
+CREATE INDEX stripe_subscriptions_customer ON zero_entitlements.stripe_subscriptions(scope,customer_id);
+CREATE TABLE zero_entitlements.stripe_checkout_attempts (
+  scope text NOT NULL,
+  target_id text NOT NULL,
+  customer_id text NOT NULL,
+  attempt_id uuid NOT NULL,
+  price_id text NOT NULL CHECK (price_id ~ '^price_[A-Za-z0-9]+$'),
+  session_id text CHECK (session_id IS NULL OR session_id ~ '^cs_(test|live)_[A-Za-z0-9]+$'),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(scope,target_id),
+  FOREIGN KEY(scope,customer_id) REFERENCES zero_entitlements.stripe_customers(scope,customer_id)
+);
 COMMIT;

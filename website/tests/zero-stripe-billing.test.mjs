@@ -4,7 +4,7 @@ import Stripe from 'stripe';
 import {webhookResponse} from '../lib/zero-stripe-billing.mjs';
 import {createEntitlementStore} from '../lib/zero-entitlements-store.mjs';
 
-const env={ZERO_STRIPE_ENABLED:'1',ZERO_STRIPE_SECRET_KEY:'sk_test_example',ZERO_STRIPE_WEBHOOK_SECRET:'whsec_example',ZERO_STRIPE_PRO_PRICE_ID:'price_pro',ZERO_ENTITLEMENTS_DATABASE_URL:'postgresql://unused'};
+const env={ZERO_STRIPE_ENABLED:'1',ZERO_STRIPE_SECRET_KEY:'sk_test_example',ZERO_STRIPE_WEBHOOK_SECRET:'whsec_example',ZERO_STRIPE_PRO_PRICE_ID:'price_pro',ZERO_ENTITLEMENTS_DATABASE_URL:'postgresql://unused',ZERO_STRIPE_ACCOUNT_ID:'acct_test'};
 const event=(type='customer.subscription.updated')=>({id:'evt_123',livemode:false,type,data:{object:{id:'sub_123'}}});
 function body(value,secret=env.ZERO_STRIPE_WEBHOOK_SECRET) {
   const payload=JSON.stringify(value); const signature=Stripe.webhooks.generateTestHeaderString({payload,secret});
@@ -14,12 +14,12 @@ function fixture() {
   const state={mapping:true,paid:null,reads:0,sub:{id:'sub_123',customer:'cus_123',status:'active',latest_invoice:{status:'paid'},items:{has_more:false,data:[{price:{id:'price_pro'},current_period_end:2000000000}]}}};
   const client={async query(sql,params){
     if (sql.startsWith('SELECT target_id')) return {rows:state.mapping?[{target_id:'4050555'}]:[]};
-    if (sql.startsWith('INSERT INTO zero_entitlements.stripe_subscriptions')) {state.paid=params[2];return {rows:[]};}
+    if (sql.startsWith('INSERT INTO zero_entitlements.stripe_subscriptions')) {state.paid=params[3];return {rows:[]};}
     return {rows:[]};
-  },release(){}};
+  },release(){},on(){},removeListener(){}};
   const pool={connect:async()=>client,query:async()=>({rows:[]})};
-  const stripe={webhooks:Stripe.webhooks,subscriptions:{async retrieve(){state.reads++;return structuredClone(state.sub);}}};
-  return {state,options:{env,getStore:()=>({pool}),createStripe:()=>stripe}};
+  const stripe={accounts:{retrieve:async()=>({id:'acct_test'})},webhooks:Stripe.webhooks,subscriptions:{async retrieve(){state.reads++;return structuredClone(state.sub);}}};
+  return {state,options:{env,getPool:()=>pool,createStripe:()=>stripe}};
 }
 test('verified updates read current Stripe state and isolate paid grants',async()=>{
   const f=fixture();
@@ -63,16 +63,19 @@ const authEnv={...env,NODE_ENV:'test',ZERO_WORKOS_ENABLED:'true',WORKOS_CLIENT_I
 const config=hubConfig(authEnv);
 const session=newManagedSession('ghu_'+'a'.repeat(24),{id:4050555,login:'owner'},7200,config,{userId:'user_1',sessionId:'s1',issuer:authEnv.WORKOS_ISSUER},Date.now()).session;
 function billingFixture() {
-  let customer=null, checkoutCalls=0, open=[];const submissions=[];
+  let customer=null, checkoutCalls=0, open=[],attempt=null;const submissions=[];
   const query=async(sql,params)=>{
     if (sql.startsWith('SELECT customer_id')) return {rows:customer?[{customer_id:customer}]:[]};
-    if (sql.startsWith('INSERT INTO zero_entitlements.stripe_customers')) {customer=params[1];submissions.push(params);}
+    if (sql.startsWith('INSERT INTO zero_entitlements.stripe_customers')) {customer=params[2];submissions.push(params);}
+    if (sql.startsWith('SELECT *, created_at')) return {rows:attempt?[attempt]:[]};
+    if (sql.startsWith('INSERT INTO zero_entitlements.stripe_checkout_attempts')) {attempt={scope:params[0],target_id:params[1],customer_id:params[2],attempt_id:params[3],price_id:params[4],session_id:null,retryable:true};return {rows:[attempt]};}
+    if (sql.startsWith('UPDATE zero_entitlements.stripe_checkout_attempts SET session_id')) {attempt={...attempt,session_id:params[2]};}
     return {rows:[]};
   };
-  const pool={query,connect:async()=>({query,release(){}})};
-  const stripe={customers:{create:async({metadata})=>{assert.equal(metadata.zero_account_id,'4050555');return {id:'cus_123'};}},subscriptions:{list:async()=>({data:[],has_more:false})},checkout:{sessions:{list:async()=>({data:open,has_more:false}),create:async value=>{checkoutCalls++;open=[{...value,url:'https://checkout.stripe.com/c/pay/cs_123'}];return open[0];}}},billingPortal:{sessions:{create:async()=>({url:'https://billing.stripe.com/p/session'})}}};
-  const options={env:authEnv,read:async()=>session,github:async()=>({id:4050555}),getStore:()=>({pool}),createStripe:()=>stripe};
-  return {options,stripe,submissions,get checkoutCalls(){return checkoutCalls;}};
+  const pool={query,connect:async()=>({query,release(){},on(){},removeListener(){}})};
+  const stripe={accounts:{retrieve:async()=>({id:'acct_test'})},customers:{create:async({metadata})=>{assert.equal(metadata.zero_account_id,'4050555');return {id:'cus_123'};}},subscriptions:{list:async()=>({data:[],has_more:false})},checkout:{sessions:{list:async()=>({data:open,has_more:false}),retrieve:async()=>open[0],create:async value=>{checkoutCalls++;open=[{...value,id:'cs_test_123',status:'open',url:'https://checkout.stripe.com/c/pay/cs_123'}];return open[0];}}},billingPortal:{sessions:{create:async()=>({url:'https://billing.stripe.com/p/session'})}}};
+  const options={env:authEnv,read:async()=>session,github:async()=>({id:4050555}),getPool:()=>pool,createStripe:()=>stripe};
+  return {options,stripe,submissions,complete(){open[0].status='complete';},expireAttempt(){attempt.retryable=false;},get checkoutCalls(){return checkoutCalls;}};
 }
 const post=(headers={})=>new Request(`${origin}/api/billing/checkout`,{method:'POST',headers:{origin,'x-hub-csrf':session.csrf,...headers}});
 test('checkout enforces origin, CSRF and server-bound account, reuses an open session',async()=>{
@@ -81,14 +84,16 @@ test('checkout enforces origin, CSRF and server-bound account, reuses an open se
   assert.equal((await billingResponse(post({'x-hub-csrf':'x'.repeat(43)}),'checkout',f.options)).status,403);
   const first=await billingResponse(post(),'checkout',f.options);
   assert.equal(first.status,200);assert.equal((await first.json()).url,'https://checkout.stripe.com/c/pay/cs_123');
-  assert.equal(f.submissions[0][0],'4050555');
+  assert.equal(f.submissions[0][1],'4050555');
   assert.equal((await billingResponse(post(),'checkout',f.options)).status,200);
   assert.equal(f.checkoutCalls,1);
 });
 test('existing subscription blocks checkout and portal stays bound to session customer',async()=>{
   const f=billingFixture();
   await billingResponse(post(),'checkout',f.options);
-  f.stripe.subscriptions.list=async()=>({has_more:false,data:[{status:'active',items:{data:[{price:{id:'price_pro'}}]}}]});
+  f.complete();
+  // Stripe's subscription list can lag while the prior checkout is already complete.
+  f.stripe.subscriptions.list=async()=>({has_more:false,data:[]});
   assert.equal((await billingResponse(post(),'checkout',f.options)).status,409);
   const portal=await billingResponse(post(),'portal',f.options);
   assert.equal((await portal.json()).url,'https://billing.stripe.com/p/session');
@@ -117,4 +122,34 @@ test('only configured current or grandfathered price grants access',async()=>{
  assert.equal((await webhookResponse(body(event()),f.options)).status,200);assert.ok(f.state.paid);
  f.options.env={...env,ZERO_STRIPE_PRO_PRICE_IDS:'price_old'};
  assert.equal((await webhookResponse(body(event()),f.options)).status,503);
+});
+test('standalone invoices acknowledge and legacy subscription references reconcile',async()=>{
+ const f=fixture();
+ const invoice={livemode:false,type:'invoice.paid',data:{object:{id:'in_1'}}};
+ assert.equal((await webhookResponse(body(invoice),f.options)).status,200);assert.equal(f.state.reads,0);
+ invoice.data.object.subscription='sub_123';
+ assert.equal((await webhookResponse(body(invoice),f.options)).status,200);assert.equal(f.state.reads,1);
+});
+test('account mismatch fails closed before processing',async()=>{
+ const f=fixture();const original=f.options.createStripe;
+ f.options.createStripe=()=>({...original(),accounts:{retrieve:async()=>({id:'acct_other'})}});
+ assert.equal((await webhookResponse(body(event()),f.options)).status,503);
+ assert.equal(f.state.reads,0);
+});
+
+test('lost checkout create response retries the persisted idempotency key',async()=>{
+ const f=billingFixture();let calls=0,keys=[];
+ f.stripe.checkout.sessions.create=async(value,options)=>{keys.push(options.idempotencyKey);calls++;if(calls===1)throw new Error('response lost');return {...value,id:'cs_test_123',status:'open',url:'https://checkout.stripe.com/c/pay/cs_123'};};
+ assert.equal((await billingResponse(post(),'checkout',f.options)).status,503);
+ assert.equal((await billingResponse(post(),'checkout',f.options)).status,200);
+ assert.equal(keys.length,2);assert.equal(keys[0],keys[1]);
+});
+
+test('old uncertain checkout stops instead of risking a duplicate',async()=>{
+ const f=billingFixture();let calls=0;
+ f.stripe.checkout.sessions.create=async()=>{calls++;throw new Error('response lost');};
+ assert.equal((await billingResponse(post(),'checkout',f.options)).status,503);
+ f.expireAttempt();
+ assert.equal((await billingResponse(post(),'checkout',f.options)).status,503);
+ assert.equal(calls,1);
 });

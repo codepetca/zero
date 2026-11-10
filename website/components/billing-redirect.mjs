@@ -7,3 +7,13 @@ export function stripeDestination(value, action) {
     return url.protocol === 'https:' && url.hostname === host && !url.port && !url.username && !url.password ? url.href : null;
   } catch { return null; }
 }
+
+// A customer can have a cancelled or abandoned subscription and still retry.
+export function billingActions(hasCustomer) {
+  return {checkout:true, portal:hasCustomer === true};
+}
+
+// Portal returns have no query marker; existing customers are reconciled on load.
+export function shouldReconcile({checkoutReturn, hasCustomer, requested}) {
+  return checkoutReturn || hasCustomer || requested;
+}

@@ -70,6 +70,70 @@ test('Postgres stores, expires, revokes and idempotently audits grants in transa
     await assert.rejects(store.grant({...input,reason:'reject fixture',operationId:'rollback-op-123'}),e=>e.status===503);
     assert.equal((await store.list('123')).grants.length,2);
     assert.equal((await pool.query('SELECT count(*)::int AS n FROM zero_entitlements.operations WHERE operation_id=$1',['rollback-op-123'])).rows[0].n,0);
+    // Stripe-paid records are separate from manual grants and combine by OR.
+    await pool.query(await readFile(new URL('../sql/zero-stripe-subscriptions.sql',import.meta.url),'utf8'));
+    await pool.query("INSERT INTO zero_entitlements.stripe_customers VALUES ('test:acct_test','123','cus_123')");
+    await pool.query("INSERT INTO zero_entitlements.stripe_subscriptions (scope,subscription_id,customer_id,access_until) VALUES ('test:acct_test','sub_1','cus_123',now()+interval '1 day'),('test:acct_test','sub_2','cus_123',now()+interval '1 day')");
+    const paidStore=createEntitlementStore(pool,{paidEnabled:true,paidScope:'test:acct_test'});
+    // The same physical database may hold test, live and multiple Stripe
+    // accounts: one scope must never grant another scope's access.
+    const liveStore=createEntitlementStore(pool,{paidEnabled:true,paidScope:'live:acct_test'});
+    const otherStore=createEntitlementStore(pool,{paidEnabled:true,paidScope:'test:acct_other'});
+    assert.equal((await liveStore.resolve('123')).listingLimit,1);
+    assert.equal((await otherStore.resolve('123')).jamHosting,false);
+    await pool.query("INSERT INTO zero_entitlements.stripe_customers VALUES ('live:acct_test','123','cus_live')");
+    await pool.query("INSERT INTO zero_entitlements.stripe_subscriptions (scope,subscription_id,customer_id,access_until) VALUES ('live:acct_test','sub_live','cus_live',now()+interval '1 day')");
+    assert.equal((await liveStore.resolve('123')).jamHosting,true);
+    await pool.query("UPDATE zero_entitlements.stripe_subscriptions SET access_until=NULL WHERE scope='live:acct_test'");
+    assert.equal((await liveStore.resolve('123')).listingLimit,1);
+    assert.equal((await paidStore.resolve('123')).listingLimit,10);
+    assert.equal((await paidStore.resolve('123')).listingLimit,10);
+    assert.equal((await paidStore.resolve('123')).jamHosting,true);
+    assert.equal((await paidStore.list('123')).access.jamHosting,true);
+    assert.equal((await paidStore.list('123')).access.stripePaid,true);
+    await pool.query("UPDATE zero_entitlements.stripe_subscriptions SET access_until=NULL WHERE subscription_id='sub_1'");
+    assert.equal((await paidStore.resolve('123')).listingLimit,10,'another paid subscription preserves access');
+    await pool.query("UPDATE zero_entitlements.stripe_subscriptions SET access_until=NULL WHERE subscription_id='sub_2'");
+    assert.equal((await paidStore.resolve('123')).listingLimit,1);
+    assert.equal((await paidStore.resolve('123')).jamHosting,false);
+    assert.equal((await paidStore.list('123')).access.jamHosting,false);
+    await paidStore.grant({...input,operationId:'manual-after-paid-123'});
+    assert.equal((await paidStore.resolve('123')).listingLimit,10,'canceled subscriptions do not remove complimentary access');
+    assert.equal((await paidStore.resolve('123')).jamHosting,false,'a listings-only manual grant does not imply jam hosting');
+    // Concurrent webhook retries fetch only after acquiring a per-subscription
+    // database lock, preventing a late old snapshot from restoring access.
+    const {webhookResponse}=await import('../lib/zero-stripe-billing.mjs');
+    const Stripe=(await import('stripe')).default;
+    const stripeEnv={ZERO_STRIPE_ENABLED:'1',ZERO_STRIPE_SECRET_KEY:'sk_test_example',ZERO_STRIPE_WEBHOOK_SECRET:'whsec_example',ZERO_STRIPE_PRO_PRICE_ID:'price_pro',ZERO_ENTITLEMENTS_DATABASE_URL:'postgresql://unused',ZERO_STRIPE_ACCOUNT_ID:'acct_test'};
+    let current='active', releaseFirst, notifyStarted;
+    const firstStarted=new Promise(resolve=>{notifyStarted=resolve;});
+    const gate=new Promise(resolve=>{releaseFirst=resolve;});
+    let calls=0;
+    const stripe={accounts:{retrieve:async()=>({id:'acct_test'})},webhooks:Stripe.webhooks,subscriptions:{async retrieve(){
+      const captured=current; calls++;
+      if (calls===1) {notifyStarted();await gate;}
+      return {id:'sub_1',customer:'cus_123',status:captured,latest_invoice:{status:'paid'},items:{has_more:false,data:[{price:{id:'price_pro'},current_period_end:2000000000}]}};
+    }}};
+    const webhook=()=>{const payload=JSON.stringify({id:'evt_1',livemode:false,type:'customer.subscription.updated',data:{object:{id:'sub_1'}}});return new Request('https://zero.codepet.ca/api/billing/webhook',{method:'POST',headers:{'stripe-signature':Stripe.webhooks.generateTestHeaderString({payload,secret:stripeEnv.ZERO_STRIPE_WEBHOOK_SECRET})},body:payload});};
+    const options={env:stripeEnv,getPool:()=>pool,createStripe:()=>stripe};
+    const firstDelivery=webhookResponse(webhook(),options); await firstStarted;
+    current='canceled';const secondDelivery=webhookResponse(webhook(),options);
+    releaseFirst();const deliveries=await Promise.all([firstDelivery,secondDelivery]);
+    assert.deepEqual(deliveries.map(x=>x.status),[200,200]);
+    assert.equal((await pool.query("SELECT access_until FROM zero_entitlements.stripe_subscriptions WHERE subscription_id='sub_1'")).rows[0].access_until,null);
+    // A slow provider call must not occupy the entitlement pool or let the
+    // old five-second idle-transaction timeout kill billing mid-request.
+    const billingPool=new Pool({host:socket,port:55443,user:userInfo().username,database:'postgres',ssl:false,max:2,query_timeout:5000,statement_timeout:4000,idle_in_transaction_session_timeout:30000});
+    let entered; const enteredProvider=new Promise(resolve=>{entered=resolve;});
+    const slowStripe={accounts:{retrieve:async()=>({id:'acct_test'})},webhooks:Stripe.webhooks,subscriptions:{async retrieve(){entered();await new Promise(resolve=>setTimeout(resolve,5500));return {id:'sub_1',customer:'cus_123',status:'canceled',latest_invoice:{status:'paid'},items:{has_more:false,data:[{price:{id:'price_pro'},current_period_end:2000000000}]}};}}};
+    try {
+      const slowDelivery=webhookResponse(webhook(),{env:stripeEnv,getPool:()=>billingPool,createStripe:()=>slowStripe});
+      await enteredProvider;
+      const start=Date.now();
+      assert.equal((await paidStore.resolve('123')).listingLimit,10);
+      assert.ok(Date.now()-start<2000,'billing wait must not consume entitlement pool');
+      assert.equal((await slowDelivery).status,200);
+    } finally {await billingPool.end();}
     // Concurrent writes cannot expose a grant without its audit or an access
     // decision derived from another snapshot.
     const snapshots=await Promise.all(Array.from({length:8},async (_,i)=>{

@@ -1,7 +1,7 @@
 'use client';
 import {useEffect, useRef, useState} from 'react';
 import {HubAccount, useHubGitHub} from './HubGitHub';
-import {stripeDestination} from './billing-redirect.mjs';
+import {billingActions, shouldReconcile, stripeDestination} from './billing-redirect.mjs';
 import './BillingAccount.css';
 
 type Billing = {available:boolean; csrfToken:string|null; hasCustomer:boolean};
@@ -21,7 +21,7 @@ export function BillingAccount() {
 
   useEffect(() => {
     const controller = new AbortController();
-    setBilling(null); setStatus('loading'); setMessage('');
+    setBilling(null); setStatus('loading'); setMessage(''); setReconcileStatus('idle');
     fetch('/api/billing', {cache:'no-store', credentials:'same-origin', redirect:'error', signal:controller.signal})
       .then(async response => {
         if (response.status === 401) { if (!controller.signal.aborted) setStatus('signed-out'); return; }
@@ -35,8 +35,8 @@ export function BillingAccount() {
   }, [user?.id, managed, retry]);
 
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('billing') !== 'return' ||
-        status !== 'ready' || !billing?.available || !billing.csrfToken || !user || !managed) return;
+    if (status !== 'ready' || !billing?.available || !billing.csrfToken || !user || !managed ||
+        !shouldReconcile({checkoutReturn:new URLSearchParams(window.location.search).get('billing') === 'return', hasCustomer:billing.hasCustomer, requested:reconcileAttempt > 0})) return;
     const controller = new AbortController();
     setReconcileStatus('checking');
     fetch('/api/billing/reconcile', {method:'POST', credentials:'same-origin', redirect:'error',
@@ -57,6 +57,9 @@ export function BillingAccount() {
     try {
       const response = await fetch(`/api/billing/${action}`, {method:'POST', credentials:'same-origin', redirect:'error',
         headers:{'Content-Type':'application/json','X-Hub-CSRF':billing.csrfToken}, body:'{}', signal:AbortSignal.timeout(10000)});
+      if (response.status === 409 && action === 'checkout') {
+        setMessage('A Pro subscription already exists. Use Manage billing to review it.'); setBusy(null); return;
+      }
       if (!response.ok) throw new Error();
       const data = await response.json();
       const destination = stripeDestination(data?.url, action);
@@ -79,10 +82,11 @@ export function BillingAccount() {
       {status === 'ready' && billing?.available && user && managed && !billing.csrfToken && <p role="status">Billing is unavailable right now. Please try again later.</p>}
       {status === 'ready' && billing?.available && billing.csrfToken && user && managed && <>
         <div className="billing-actions">
-          {!billing.hasCustomer && <button type="button" disabled={!!busy} onClick={() => void openBilling('checkout')}>{busy === 'checkout' ? 'Opening checkout…' : 'Subscribe to Pro'}</button>}
-          {billing.hasCustomer && <button type="button" disabled={!!busy} onClick={() => void openBilling('portal')}>{busy === 'portal' ? 'Opening billing…' : 'Manage billing'}</button>}
+          {billingActions(billing.hasCustomer).checkout && <button type="button" disabled={!!busy} onClick={() => void openBilling('checkout')}>{busy === 'checkout' ? 'Opening checkout…' : 'Subscribe to Pro'}</button>}
+          {billingActions(billing.hasCustomer).portal && <button type="button" disabled={!!busy} onClick={() => void openBilling('portal')}>{busy === 'portal' ? 'Opening billing…' : 'Manage billing'}</button>}
         </div>
         <p>Changes may take a little time to appear after returning from Stripe.</p>
+        <button type="button" disabled={reconcileStatus === 'checking'} onClick={() => setReconcileAttempt(value => value + 1)}>Refresh billing access</button>
       </>}
       {reconcileStatus === 'checking' && <p role="status">Checking your billing update…</p>}
       {reconcileStatus === 'checked' && <p role="status">Billing update checked. Access may take a little time to update.</p>}

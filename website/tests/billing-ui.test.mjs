@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {stripeDestination} from '../components/billing-redirect.mjs';
+import {billingActions, shouldReconcile, stripeDestination} from '../components/billing-redirect.mjs';
 
 test('billing navigation accepts only the appropriate Stripe HTTPS host', () => {
   assert.equal(stripeDestination('https://checkout.stripe.com/c/pay/test', 'checkout'), 'https://checkout.stripe.com/c/pay/test');
@@ -25,10 +25,19 @@ test('account exposes billing without asserting a successful payment', async () 
 
 test('checkout return triggers a CSRF-protected reconciliation with retry and no access claim', async () => {
   const component = await readFile(new URL('../components/BillingAccount.tsx', import.meta.url), 'utf8');
-  assert.match(component, /get\('billing'\) !== 'return'/);
+  assert.match(component, /get\('billing'\) === 'return'/);
   assert.match(component, /fetch\('\/api\/billing\/reconcile'/);
   assert.match(component, /data\?\.ok !== true/);
   assert.match(component, /setReconcileAttempt\(value => value \+ 1\)/);
   assert.match(component, /Could not check your billing update/);
   assert.doesNotMatch(component, /(?:access|subscription) (?:is )?(?:active|confirmed)/i);
+});
+
+test('customers can retry checkout and portal returns or manual refresh reconcile', () => {
+  assert.deepEqual(billingActions(false), {checkout:true, portal:false});
+  assert.deepEqual(billingActions(true), {checkout:true, portal:true});
+  assert.equal(shouldReconcile({checkoutReturn:false, hasCustomer:false, requested:false}), false);
+  assert.equal(shouldReconcile({checkoutReturn:true, hasCustomer:false, requested:false}), true);
+  assert.equal(shouldReconcile({checkoutReturn:false, hasCustomer:true, requested:false}), true);
+  assert.equal(shouldReconcile({checkoutReturn:false, hasCustomer:false, requested:true}), true);
 });
