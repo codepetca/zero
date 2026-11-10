@@ -25,7 +25,7 @@ async function effectiveListingLimit(account, env, getEntitlementsStore) {
   if (!env.ZERO_ENTITLEMENTS_DATABASE_URL) return legacy;
   const authority = getEntitlementsStore(env);
   if (!authority) throw new Error('Entitlement authority unavailable');
-  const decision = await authority.resolve(account);
+  const decision = await authority.resolve(account,{capability:'pro_listings'});
   if (![1, 10].includes(decision?.listingLimit)) throw new Error('Invalid entitlement decision');
   return decision.listingLimit;
 }

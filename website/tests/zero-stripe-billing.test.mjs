@@ -69,6 +69,8 @@ function billingFixture() {
     if (sql.startsWith('INSERT INTO zero_entitlements.stripe_customers')) {customer=params[2];submissions.push(params);}
     if (sql.startsWith('SELECT *, created_at')) return {rows:attempt?[attempt]:[]};
     if (sql.startsWith('INSERT INTO zero_entitlements.stripe_checkout_attempts')) {attempt={scope:params[0],target_id:params[1],customer_id:params[2],attempt_id:params[3],price_id:params[4],session_id:null,retryable:true};return {rows:[attempt]};}
+    if (sql.startsWith("UPDATE zero_entitlements.stripe_checkout_attempts SET rejected_reason='missing_price'")) {attempt={...attempt,rejected_reason:'missing_price'};}
+    if (sql.startsWith('UPDATE zero_entitlements.stripe_checkout_attempts SET attempt_id')) {attempt={...attempt,attempt_id:params[2],price_id:params[3],session_id:null,rejected_reason:null,retryable:true};return {rows:[attempt]};}
     if (sql.startsWith('UPDATE zero_entitlements.stripe_checkout_attempts SET session_id')) {attempt={...attempt,session_id:params[2]};}
     return {rows:[]};
   };
@@ -152,4 +154,45 @@ test('old uncertain checkout stops instead of risking a duplicate',async()=>{
  f.expireAttempt();
  assert.equal((await billingResponse(post(),'checkout',f.options)).status,503);
  assert.equal(calls,1);
+});
+
+test('a definitive missing price can recover after the configured price changes',async()=>{
+ const f=billingFixture();let keys=[];
+ f.stripe.checkout.sessions.create=async(value,options)=>{keys.push(options.idempotencyKey);if(value.line_items[0].price==='price_pro')throw new Stripe.errors.StripeInvalidRequestError({message:'No such price',code:'resource_missing',param:'line_items[0][price]',type:'invalid_request_error',statusCode:400});return {...value,id:'cs_test_123',status:'open',url:'https://checkout.stripe.com/c/pay/cs_123'};};
+ assert.equal((await billingResponse(post(),'checkout',f.options)).status,503);
+ assert.equal((await billingResponse(post(),'checkout',f.options)).status,503);
+ assert.equal(keys.length,1,'same rejected configuration should not repeatedly invoke Stripe');
+ f.options.env={...authEnv,ZERO_STRIPE_PRO_PRICE_ID:'price_fixed'};
+ assert.equal((await billingResponse(post(),'checkout',f.options)).status,200);
+ assert.equal(keys.length,2);assert.notEqual(keys[0],keys[1]);
+});
+test('an ambiguous missing-resource error cannot rotate a checkout attempt',async()=>{
+ const f=billingFixture();let keys=[];
+ f.stripe.checkout.sessions.create=async(value,options)=>{keys.push(options.idempotencyKey);throw new Stripe.errors.StripeInvalidRequestError({message:'No such object',code:'resource_missing',param:'customer',type:'invalid_request_error',statusCode:400});};
+ assert.equal((await billingResponse(post(),'checkout',f.options)).status,503);
+ f.options.env={...authEnv,ZERO_STRIPE_PRO_PRICE_ID:'price_fixed'};
+ assert.equal((await billingResponse(post(),'checkout',f.options)).status,503);
+ assert.equal(keys[0],keys[1]);
+});
+test('a paid-source-only outage preserves known manual capabilities without guessing',async()=>{
+  const row=capability=>({id:'aa',target_id:'4050555',capability,source:'manual',created_at:new Date(),expires_at:null,revoked_at:null});
+  let grants=[row('pro_listings')];
+  const pool={connect:async()=>{},async query(sql){
+    if (sql.includes('stripe_customers')) throw Error('paid schema unavailable');
+    return {rows:grants};
+  }};
+  const store=createEntitlementStore(pool,{paidEnabled:true,paidScope:'test:acct_test'});
+  const known=await store.resolve('4050555',{capability:'pro_listings'});
+  assert.equal(known.listingLimit,10);assert.equal(known.jamHosting,null);
+  const badConfig=createEntitlementStore(pool,{paidEnabled:true,paidInvalid:true});
+  assert.equal((await badConfig.resolve('4050555',{capability:'pro_listings'})).listingLimit,10);
+  await assert.rejects(badConfig.resolve('4050555',{capability:'jam_hosting'}),e=>e.status===503);
+  await assert.rejects(store.resolve('4050555',{capability:'jam_hosting'}),e=>e.status===503);
+  await assert.rejects(store.resolve('4050555'),e=>e.status===503);
+  grants=[row('jam_hosting')];
+  const jam=await store.resolve('4050555',{capability:'jam_hosting'});
+  assert.equal(jam.jamHosting,true);assert.equal(jam.listingLimit,null);
+  await assert.rejects(store.resolve('4050555',{capability:'pro_listings'}),e=>e.status===503);
+  grants=[row('jam_hosting'),row('pro_listings')];
+  const both=await store.resolve('4050555');assert.equal(both.listingLimit,10);assert.equal(both.jamHosting,true);
 });

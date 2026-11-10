@@ -32,7 +32,7 @@ export function createHostedJamAuthority(options={},getEntitlementStore=configur
     if(hasManualJamPro(accountId,process.env))return true;
     const entitlements=getEntitlementStore(process.env);
     if(entitlements===null)return false;
-    const decision=await entitlements.resolve(accountId);
+    const decision=await entitlements.resolve(accountId,{capability:'jam_hosting'});
     return decision.jamHosting===true;
   });
 }

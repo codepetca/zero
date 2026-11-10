@@ -81,3 +81,44 @@ is recoverable. Verify actual browser and editor behavior and disclose any
 remaining limitations. Rollback unsets the central URL only after confirming
 which central grants would be affected; it is not a safe means to erase the
 records or replace legacy configuration.
+
+### Stripe activation and recovery gates
+
+Stripe is disabled by default. Before setting `ZERO_STRIPE_ENABLED=1`, first
+apply and independently verify `website/sql/zero-stripe-subscriptions.sql` and
+its runtime privileges in an isolated database, then the intended database.
+Confirm the configured Stripe account ID, live/test mode, price IDs and webhook
+secret against the intended Stripe account, and test checkout and webhook
+recovery in Stripe test mode. An enabled flag with missing schema or privileges
+makes paid access unknown; it is not an acceptable installation sequence.
+Existing manual and legacy grants stay independent. If only the paid-source
+lookup fails, an independently known manual capability remains usable for that
+capability; an unknown capability still fails closed. Database failures affecting
+manual grants remain unavailable.
+
+If activation must be rolled back, turn the Stripe flag off only after assessing
+that Stripe-derived access will no longer be recognized. Do not remove manual or
+legacy grants, discard billing tables, or change credentials as a rollback.
+Check missed webhooks and reconcile affected Stripe subscriptions before
+re-enabling. A rollback does not cancel a customer's Stripe subscription.
+
+A checkout attempt with an unknown outcome older than 23 hours deliberately
+stops: Stripe may no longer retain its idempotency key, so retrying a new create
+could produce a second subscription. An operator must identify the exact Stripe
+account, live/test mode, customer, attempt time and idempotency key from trusted
+records; inspect the relevant Stripe request, Checkout Session and subscription
+history, and consult Stripe if needed. A missing item from a list alone is not
+proof that no session was created. If authoritative evidence cannot establish
+whether the attempt created a session or subscription, leave the attempt blocked
+and escalate; do not delete/reset the row or create another session by guesswork.
+If there is a confirmed session or subscription, handle it through Stripe and
+reconcile the user's access. Any correction to the local attempt record requires
+a separately reviewed, guarded recovery procedure matched to that evidence; no
+automatic operator reset is implemented here.
+
+A Stripe SDK invalid-request response reporting a missing Checkout line-item
+price is recorded as a definitive rejection only when its type, HTTP status,
+error code and parameter match the narrow predicate in code. A corrected price
+can then start a new attempt. The error shape is covered by a simulated SDK
+fixture; it still needs confirmation with actual Stripe test mode. Ambiguous
+errors and lost responses remain uncertain and retain their original key.

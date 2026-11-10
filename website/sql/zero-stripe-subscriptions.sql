@@ -24,6 +24,8 @@ CREATE TABLE zero_entitlements.stripe_checkout_attempts (
   attempt_id uuid NOT NULL,
   price_id text NOT NULL CHECK (price_id ~ '^price_[A-Za-z0-9]+$'),
   session_id text CHECK (session_id IS NULL OR session_id ~ '^cs_(test|live)_[A-Za-z0-9]+$'),
+  rejected_reason text CHECK (rejected_reason IS NULL OR rejected_reason='missing_price'),
+  CHECK (session_id IS NULL OR rejected_reason IS NULL),
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY(scope,target_id),
   FOREIGN KEY(scope,customer_id) REFERENCES zero_entitlements.stripe_customers(scope,customer_id)

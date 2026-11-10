@@ -13,6 +13,7 @@ const allowedPrices = env => {
 };
 const configured = env => env.ZERO_STRIPE_ENABLED === '1' && /^(sk_test_|sk_live_)[A-Za-z0-9]+$/.test(env.ZERO_STRIPE_SECRET_KEY || '') && /^whsec_[A-Za-z0-9]+$/.test(env.ZERO_STRIPE_WEBHOOK_SECRET || '') && /^price_[A-Za-z0-9]+$/.test(env.ZERO_STRIPE_PRO_PRICE_ID || '') && !!allowedPrices(env) && /^acct_[A-Za-z0-9]+$/.test(env.ZERO_STRIPE_ACCOUNT_ID || '') && !!env.ZERO_ENTITLEMENTS_DATABASE_URL;
 const stripeClient = env => new Stripe(env.ZERO_STRIPE_SECRET_KEY, {apiVersion:'2026-10-28.endive', timeout:5000, maxNetworkRetries:0});
+const missingPrice=error => error instanceof Stripe.errors.StripeInvalidRequestError && error.statusCode === 400 && error.code === 'resource_missing' && error.param === 'line_items[0][price]';
 const scopeFor=env => `${env.ZERO_STRIPE_SECRET_KEY.startsWith('sk_live_') ? 'live' : 'test'}:${env.ZERO_STRIPE_ACCOUNT_ID}`;
 async function verifiedStripe(env,createStripe) {
   const stripe=createStripe(env);
@@ -88,9 +89,14 @@ export async function billingResponse(request, action, {env=process.env, getPool
             if (!['canceled','incomplete_expired'].includes(current.status)) return {active:true};
           } else if (prior.status !== 'expired') throw new Error('Unknown checkout status');
           const id=randomUUID();
-          const updated=await client.query(`UPDATE zero_entitlements.stripe_checkout_attempts SET attempt_id=$3,price_id=$4,session_id=NULL,created_at=now() WHERE scope=$1 AND target_id=$2 RETURNING *,true AS retryable`,[scope,session.id,id,env.ZERO_STRIPE_PRO_PRICE_ID]);
+          const updated=await client.query(`UPDATE zero_entitlements.stripe_checkout_attempts SET attempt_id=$3,price_id=$4,session_id=NULL,rejected_reason=NULL,created_at=now() WHERE scope=$1 AND target_id=$2 RETURNING *,true AS retryable`,[scope,session.id,id,env.ZERO_STRIPE_PRO_PRICE_ID]);
           return {attempt:updated.rows[0]};
         }
+        if (attempt?.rejected_reason === 'missing_price' && !attempt.session_id && attempt.price_id !== env.ZERO_STRIPE_PRO_PRICE_ID) {
+          const updated=await client.query(`UPDATE zero_entitlements.stripe_checkout_attempts SET attempt_id=$3,price_id=$4,session_id=NULL,rejected_reason=NULL,created_at=now() WHERE scope=$1 AND target_id=$2 RETURNING *,true AS retryable`,[scope,session.id,randomUUID(),env.ZERO_STRIPE_PRO_PRICE_ID]);
+          return {attempt:updated.rows[0]};
+        }
+        if (attempt?.rejected_reason) return {rejected:true};
         if (attempt) {
           if (!attempt.retryable) throw new Error('Uncertain checkout requires recovery');
           return {attempt};
@@ -99,6 +105,7 @@ export async function billingResponse(request, action, {env=process.env, getPool
         const inserted=await client.query(`INSERT INTO zero_entitlements.stripe_checkout_attempts (scope,target_id,customer_id,attempt_id,price_id) VALUES ($1,$2,$3,$4,$5) RETURNING *,true AS retryable`,[scope,session.id,customer,id,env.ZERO_STRIPE_PRO_PRICE_ID]);
         return {attempt:inserted.rows[0]};
       });
+      if (prepared.rejected) return failure();
       if (prepared.active) return json({error:'A Pro subscription already exists. Manage it in billing.'},409);
       let checkoutUrl=prepared.url;
       if (prepared.attempt) {
@@ -111,15 +118,26 @@ export async function billingResponse(request, action, {env=process.env, getPool
             if (prior.customer !== customer || prior.mode !== 'subscription') throw new Error('Checkout mismatch');
             return prior.status === 'open' ? {url:prior.url} : {active:true};
           }
+          if (attempt.rejected_reason) return {rejected:true};
           if (!attempt.retryable) throw new Error('Uncertain checkout requires recovery');
           const subscriptions=await stripe.subscriptions.list({customer,status:'all',limit:100});
           if (subscriptions.has_more) throw new Error('Too many subscriptions');
           if (subscriptions.data.some(sub => ['active','trialing','past_due','unpaid','paused','incomplete'].includes(sub.status) && sub.items?.data?.some(item => allowedPrices(env).has(item.price?.id)))) return {active:true};
-          const checkout=await stripe.checkout.sessions.create({mode:'subscription',customer,metadata:{zero_purpose:'pro_subscription'},line_items:[{price:attempt.price_id,quantity:1}],success_url:`${config.origin}/zero-account?billing=return`,cancel_url:`${config.origin}/zero-account?billing=cancel`},{idempotencyKey:`zero-checkout-v1-${attempt.attempt_id}`});
+          let checkout;
+          try {
+            checkout=await stripe.checkout.sessions.create({mode:'subscription',customer,metadata:{zero_purpose:'pro_subscription'},line_items:[{price:attempt.price_id,quantity:1}],success_url:`${config.origin}/zero-account?billing=return`,cancel_url:`${config.origin}/zero-account?billing=cancel`},{idempotencyKey:`zero-checkout-v1-${attempt.attempt_id}`});
+          } catch (error) {
+            // A signed-in Stripe SDK response for a missing line-item price
+            // rejects creation. Network, other 4xx, and 5xx stay uncertain.
+            if (!missingPrice(error)) throw error;
+            await client.query("UPDATE zero_entitlements.stripe_checkout_attempts SET rejected_reason='missing_price' WHERE scope=$1 AND target_id=$2 AND attempt_id=$3 AND session_id IS NULL",[scope,session.id,attempt.attempt_id]);
+            return {rejected:true};
+          }
           if (!stripeId(checkout.id,env.ZERO_STRIPE_SECRET_KEY.startsWith('sk_live_')?'cs_live':'cs_test') || checkout.customer !== customer || checkout.mode !== 'subscription') throw new Error('Unexpected checkout');
           await client.query('UPDATE zero_entitlements.stripe_checkout_attempts SET session_id=$3 WHERE scope=$1 AND target_id=$2 AND attempt_id=$4',[scope,session.id,checkout.id,attempt.attempt_id]);
           return {url:checkout.url};
         });
+        if (result.rejected) return failure();
         if (result.active) return json({error:'A Pro subscription already exists. Manage it in billing.'},409);
         checkoutUrl=result.url;
       }

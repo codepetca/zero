@@ -44,6 +44,9 @@ test('Postgres stores, expires, revokes and idempotently audits grants in transa
     assert.equal(first.source,'manual');
     await assert.rejects(store.grant({...input,reason:'Different'}),e=>e.status===409);
     assert.deepEqual(await store.resolve('123'),{listingLimit:10,jamHosting:false,grants:[first]});
+    const beforeMigration=createEntitlementStore(pool,{paidEnabled:true,paidScope:'test:acct_test'});
+    assert.equal((await beforeMigration.resolve('123',{capability:'pro_listings'})).listingLimit,10,'manual listing grant survives missing paid schema');
+    await assert.rejects(beforeMigration.resolve('123',{capability:'jam_hosting'}),e=>e.status===503);
     await assert.rejects(store.grant({...input,capability:'jam_hosting',expiresAt:'2000-01-01T00:00:00Z',operationId:'expired-op-123'}),e=>e.status===400);
     const expiresAt=new Date(Date.now()+1500).toISOString();
     const jamInput={...input,capability:'jam_hosting',expiresAt,operationId:'grant-jam-123'};
