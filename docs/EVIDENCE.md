@@ -1,3 +1,10 @@
+# Zero 0.5.93 full release — 2026-11-28
+
+Automatic browser-tool repair passed the [hosted Windows Jam check](https://github.com/codepetca/zero/actions/runs/46166607535/job/141045481904).
+The [release ledger](RELEASE-LEDGER.md#zero-0593-full-release--2026-11-28)
+records the canonical kit, notarized Mac installer, Store-signed package, and
+exact Windows Portable acceptance and download verification.
+
 # Sidebar during sign-in — 2026-11-27
 
 On Mac, the public 0.5.90 VSIX and the 0.5.91 VSIX from the signed DMG
