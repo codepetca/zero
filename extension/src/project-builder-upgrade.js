@@ -172,7 +172,7 @@ function ownedTree(root,parentIdentity) {
    if(!sameNode(await ordinary(path.dirname(root),{directory:true}),parentIdentity)||!sameNode(await ordinary(root,{directory:true}),directories.get(root)))throw Error('The browser builder destination changed.');
    const kept=path.join(container,'.zero-build');await fs.rename(root,kept);
    return {vacated:true,path:kept};
-  }catch(error){return {vacated:false,warning:error.message};}
+  }catch{return {vacated:false};}
  }
  return {directory,write,preserve,checkDirectories};
 }
