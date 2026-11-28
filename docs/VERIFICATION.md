@@ -1,3 +1,16 @@
+# Browser tool development check — 2026-11-28
+
+The source assembler produced the same 65 project-builder paths and bytes as the
+installed Zero 0.5.92 VSIX on macOS. The dedicated CI test exercises unchanged,
+added, removed and edited files, a missing change rationale, an intentional
+baseline update, and comparison against a packaged extension. The nine saved
+builder contract tests passed. The change affects development tooling only.
+Hosted CI and student publishing were outside this local verification.
+
+An independent GPT-6.1 Terra medium review of `fb8668083` requested regression
+coverage for the comparison command. The added fixture runs in both the PR
+CI contract step and the normal extension test suite.
+
 # Sidebar during sign-in — 2026-11-27
 
 In isolated Mac VS Code 1.148.0 profiles, both shipped extensions left an
