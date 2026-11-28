@@ -11,7 +11,17 @@ const {createWebPublishCommands}=require('../src/web-publish-ui');
 const disposable=()=>({dispose(){}}),extensionPath=path.resolve(__dirname,'..');
 
 async function fixture(t,{current=false,connected=false,jam=false,onPrompt=async()=>undefined}={}) {
- const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'zero-required-update-')));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'zero-required-update-')));
+ const subscriptions=[],filename=require.resolve('../src/extension'),oldCache=require.cache[filename];
+ t.after(async()=>{
+  try {
+   for(const item of subscriptions)item.dispose();
+  } finally {
+   delete require.cache[filename];if(oldCache)require.cache[filename]=oldCache;
+   // In-flight Git/status reads can briefly hold the project open on Windows.
+   await fs.rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:100});
+  }
+ });
  const published=(await loadBundle(extensionPath))[0].files;
  const files=current?[...published.filter(file=>!file.path.startsWith('.zero-build/')),...(await loadBundledBuilder(extensionPath)).files.map(file=>({path:'.zero-build/'+file.path,content:file.bytes}))]:published;
  for(const file of files){const dest=path.join(root,...file.path.split('/'));await fs.mkdir(path.dirname(dest),{recursive:true});await fs.writeFile(dest,file.content);}
@@ -27,7 +37,7 @@ async function fixture(t,{current=false,connected=false,jam=false,onPrompt=async
  const old=await readSavedBuilder(root),commands=new Map(),errors=[],prompts=[],logs=[],executed=[],updates=[],publicationPrompts=[],folderListeners=[];
  let attempts=0,completed=0,publicationReviews=0,previews=0,controlsProvider,receive,repairClick;
  const vscode={authentication:{getSession:async()=>session,onDidChangeSessions:disposable,registerAuthenticationProvider:disposable},workspace:{registerTextDocumentContentProvider:disposable,workspaceFolders:[{uri:{fsPath:root}}],isTrusted:true,textDocuments:[],getConfiguration:()=>({get:(_,fallback)=>fallback}),saveAll:async()=>true,createFileSystemWatcher:()=>({onDidCreate:disposable,onDidChange:disposable,onDidDelete:disposable,dispose(){}}),onDidChangeWorkspaceFolders:listener=>{folderListeners.push(listener);return disposable();},onDidChangeConfiguration:disposable},window:{createOutputChannel:()=>({appendLine:v=>logs.push(v),show(){},dispose(){}}),registerWebviewViewProvider:(_id,value)=>{controlsProvider=value;return disposable();},registerTreeDataProvider:disposable,showInformationMessage:async(...args)=>{publicationPrompts.push(args);},showErrorMessage:async v=>errors.push(v),showWarningMessage:async(...args)=>{prompts.push(args);return onPrompt(vscode,args);}},tasks:{onDidStartTask:disposable,onDidEndTask:disposable,onDidEndTaskProcess:disposable,registerTaskProvider:disposable},commands:{registerCommand:(id,fn)=>{commands.set(id,fn);return disposable();},executeCommand:async(id,...args)=>{executed.push([id,...args]);if(id==='zero.repairBrowserTools')return repairClick=commands.get(id)(...args);if(args.length && commands.has(id))return commands.get(id)(...args);}},Uri:{file:fsPath=>({fsPath})}};
- const originalLoad=Module._load,filename=require.resolve('../src/extension'),oldCache=require.cache[filename];delete require.cache[filename];
+ const originalLoad=Module._load;delete require.cache[filename];
  Module._load=function(id,...args){if(id==='vscode')return vscode;
  if(id==='./web-run-ui'){const value=originalLoad.call(this,id,...args);return {...value,createBrowserRunCommands:(editor,deps)=>value.createBrowserRunCommands(editor,{...deps,previewFactory:async()=>{previews++;return {dispose(){},openInBrowser:async()=>true};}})};}
  if(id==='./web-publish-ui')return {createWebPublishCommands:(editor,deps)=>createWebPublishCommands(editor,{...deps,publisherFactory:()=>({
@@ -37,7 +47,6 @@ async function fixture(t,{current=false,connected=false,jam=false,onPrompt=async
  })})};
  const value=originalLoad.call(this,id,...args);if(id==='./project-builder')return {...value,createProjectBuilder:()=>({ensureValidatedExport:async()=>{attempts++;if(!current&&(await readSavedBuilder(root)).profileHash===old.profileHash)throw Object.assign(Error('Update required'),{code:'ZERO_BUILDER_UPDATE_REQUIRED'});completed++;return {sitePath:path.join(root,'site'),buildId:'test'};},validateExport:async()=>{},validateRetainedExport:async()=>{},assertBuildInputsAtCommit:async()=>{}})};return value;};
  let extension;try{extension=require(filename);}finally{Module._load=originalLoad;}
- const subscriptions=[];t.after(()=>{for(const item of subscriptions)item.dispose();delete require.cache[filename];if(oldCache)require.cache[filename]=oldCache;});
  const provider=appSessions(vscode,{dispose(){},async removeSession(){}});
  const publishIdentity=connected ? {
   repositories:{checkSetup:async()=>({}),async readOwnedRepository(url,{ticket}) {

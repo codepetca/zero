@@ -14,6 +14,13 @@ tests passed. The candidate's saved browser tool files match the reviewed
 baseline and the shipped 0.5.92 VSIX. Windows and live publication were
 outside this local verification.
 
+The full macOS suite passed 2,839 tests with 155 skips and zero failures.
+The [hosted Windows command log](https://github.com/codepetca/zero/actions/runs/46164885106/job/141040168235)
+also recorded both Jam cases passing. Each restored the expected tools and
+reached Jam confirmation once without a Repair click. Two separate fixture
+teardowns then encountered locked temporary folders. The test now disposes
+the extension before removing the project and retries transient Windows locks.
+
 Independent Terra medium review of `011ddb4e9` found the command paths and
 publication confirmations intact. Sol high filesystem review identified a
 rollback race with a concurrent file edit. The follow-up review of

@@ -32,6 +32,7 @@ jobs:
           npm ci
           dotnet tool restore
       - name: Verify Publish to Jam repairs missing tools and continues on Windows
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
