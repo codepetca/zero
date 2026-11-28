@@ -229,6 +229,35 @@ Run `git diff --check` before handoff. Record checks actually performed in
 editor behavior or a real upload. Physical Windows and novice pilots remain
 pending. Use [CLASSROOM-PILOT.md](CLASSROOM-PILOT.md) for a teacher-authorized trial.
 
+## Keeping project browser tools compatible
+
+For changes to browser builds, publishing or the editor code that calls the
+builder, run `npm run check:browser-tools`. It compares every path and file's
+contents in the candidate bundle with the reviewed baseline, including the
+generated `builder.json`, runtime pins and exporter. An editor version bump
+alone needs no baseline change. Keep editor-only fixes in the editor when the
+existing builder can already do the job.
+
+- Run `npm run check:browser-tools -- --base origin/main` to see the change
+  introduced by your branch. PR CI performs this comparison even when the
+  developer has updated the baseline.
+- To compare directly with a shipped extension, run
+  `npm run check:browser-tools -- --vsix /path/to/older-zero.vsix`.
+  This reads the packaged files offline and exits nonzero if they differ.
+- If a tool change is necessary, review the listed files, then run
+  `npm run check:browser-tools -- --record "reason the existing tools cannot meet this need"`.
+  Include the updated baseline, the reason and the effect on existing projects
+  in the PR. A file difference alone does not establish that an upgrade is required.
+
+For a change that affects how the editor calls the builder, exercise a copy of
+a representative project created with the previous shipped kit. Keep its saved
+tools intact for the first export and open the result in a browser. If the
+change needs updated tools, also exercise the update on a copy and repeat the
+export and browser check. For publishing changes, include the affected Publish
+or Publish to Jam path under the usual publication permissions. Report which
+paths worked with the original tools and which needed the update. Use this
+targeted check when behavior changes, including when the bundle is identical.
+
 ## Dependencies and contributions
 
 Follow [project versioning/preservation](FRAMEWORK-ARCHITECTURE.md#project-versions-and-preservation):
