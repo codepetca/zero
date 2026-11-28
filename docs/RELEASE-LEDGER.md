@@ -10,7 +10,7 @@ permission to publish from this ledger.
 | GitHub manual kit | [Zero 0.5.91](https://github.com/codepetca/zero/releases/tag/v0.5.91) is public. Its three anonymous downloads match preparation run 46031790255. | Preserve the published kit, starter and VSIX. |
 | Website | This promotion selects the verified 0.5.93 Mac installer and signed build 92 feed. [Downloads](https://zero.codepet.ca/downloads) | Verify the live download link and feed after deployment. |
 | Mac installer | [0.5.93](https://github.com/codepetca/zero/releases/tag/setup-v0.5.93) is public. Its signed, stapled DMG and both Git source archives match the sealed files. | Preserve the published DMG and source companions. |
-| Windows Store | The Canadian catalog lists 1.5.92.0 x64. Partner Center accepted 1.5.93.0 x64 for certification with automatic publication on approval. [0.5.93 candidate Windows run](https://github.com/codepetca/zero/actions/runs/46172406360) | Verify 1.5.93.0 in the public catalog and on a clean Windows runner before advancing the website version. |
+| Windows Store | Zero Studio 1.5.93.0 x64 is public. A clean Windows runner installed the exact Store-signed package and passed first run with Git. [Public installation run](https://github.com/codepetca/zero/actions/runs/46176375076) | Verify the website update feed after deployment. |
 | Windows Portable | The [0.5.91 Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.91) and [0.5.91 staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.91) both embed the exact kit from run 46031790255. | The school stages its preferred ZIP under its existing device policy. |
 | Windows standalone download | [0.5.77 unsigned preview](https://github.com/codepetca/zero/releases/tag/windows-preview-v0.5.77) and its [matching manual kit](https://github.com/codepetca/zero/releases/tag/windows-manual-v0.5.77) are public. | Hosted setup and JavaFX passed. Physical and school-managed Windows devices remain untested. |
 
@@ -30,6 +30,11 @@ passed installation and first run with a separate test-signed copy. Partner
 Center validated the original 1.5.93.0 x64 MSIX and accepted submission 27
 (`1152921505702535342`) for certification. Its publishing hold and schedule
 are both configured for publication as soon as possible after approval.
+
+The [Canadian Microsoft Store catalog](https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9MXKD6DQLFGX&market=CA&languages=en-ca)
+then listed 1.5.93.0 x64. A [clean hosted Windows runner](https://github.com/codepetca/zero/actions/runs/46176375076)
+installed that exact Store-signed package from the Store and passed first run
+with Git required.
 
 ## Zero 0.5.92 sidebar fix — 2026-11-27
 
