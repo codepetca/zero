@@ -1,3 +1,20 @@
+# Older project build and play in CI — 2026-11-28
+
+The macOS run used the checksum-pinned Zero 0.5.91 starter, the shipped Coin
+Game sources, and candidate editor build service at `392b7c96c`. Chrome held
+Right until the score changed from 0 to 1 and clicked Restart to return to 0.
+
+| Local run | Original tools | Second copy |
+| --- | --- | --- |
+| Branch candidate | WebFX build and Chrome play passed | Update unnecessary |
+| Temporary candidate with different browser-builder README bytes and a matching regenerated manifest | Editor required a tool update before compilation | Real updater, WebFX build and Chrome play passed |
+
+Both runs checked the original saved-tool hash. The fixture and changed test
+bundle were disposable. All 33 focused CI and project-builder contract checks
+passed, as did actionlint for the browser workflow. An independent GPT-6.1
+Terra medium review of the implementation found no actionable issues.
+Hosted Linux CI, physical Windows and live publishing were outside these runs.
+
 # Browser tool development check — 2026-11-28
 
 The source assembler produced the same 65 project-builder paths and bytes as the
