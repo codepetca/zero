@@ -36,6 +36,10 @@ preserve them in future UI work unless the owner asks to change them.
 - The default teaching path must support native JavaFX and real WebFX browser
   output playable on GitHub Pages. Validate the pinned browser subset while
   designing extensions; native success alone does not establish portability.
+- Minimize changes to the browser tools saved in student projects. For work that
+  touches browser builds or publishing, run `npm run check:browser-tools` and
+  follow the comparison and older-project checks in `docs/DEVELOPMENT.md`.
+  Report whether the tools changed and why an update is needed, if applicable.
 - Students own their GitHub repositories and submit links separately in Pika.
 - Projects own framework source/build files and exact version records independently
   of editor updates. Follow docs/FRAMEWORK-ARCHITECTURE.md: optional reversible

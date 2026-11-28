@@ -94,6 +94,15 @@ jobs:
             git fetch --no-tags --depth=1 origin "$ZERO_CORE_BASE"
           fi
           node scripts/check-core-version.mjs --base "$ZERO_CORE_BASE"
+      - name: Report project browser tool changes
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ -n "$PR_BASE" ]]; then
+            npm run check:browser-tools -- --base "$PR_BASE"
+          else
+            npm run check:browser-tools
+          fi
       - name: Check version and immutable release boundary
         id: release
         run: node scripts/release-review.mjs plan
