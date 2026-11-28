@@ -87,6 +87,10 @@
         "title": "Zero: Run App"
       },
       {
+        "command": "zero.runInBrowser",
+        "title": "Zero: Run in Browser"
+      },
+      {
         "command": "zero.openRunningAppInBrowser",
         "title": "Zero: Open Web Export Preview in Browser"
       },

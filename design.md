@@ -8,12 +8,11 @@ in [Product](docs/PRODUCT.md), and commands in [Development](docs/DEVELOPMENT.md
 
 ## Current interaction rules
 
-Owner browser repair refinement, 2026-11-23. Show **Repair and continue** in
-the existing sidebar feedback when a requested browser action needs eligible
-same-version repairs. One click confirms repair and resumes the requested
-action. Use the same feedback area for progress and recovery guidance.
-Keep explicit confirmation for a change of browser tools version. Surface
-an editor update check when it gives the student a next step.
+Owner browser repair refinement, 2026-11-28. An explicit Browser Run, Export,
+Publish, or Publish to Jam restores missing bundled project tools and continues
+the same action. Show progress and recovery guidance in the existing feedback
+area. Keep **Repair and continue** available when enabling browser checks.
+A change to a complete browser toolset still requires explicit confirmation.
 
 Owner reporting refinement, 2026-11-26. Place the Terms, Privacy Notice and
 checked public-reporting checkbox on the first Start Page. **Start building**

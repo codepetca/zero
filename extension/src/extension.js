@@ -2957,14 +2957,14 @@ function activate(context, services = {}) {
     const recoveries=await require('./project-update').listRecoveries({projectRoot:root});
     if(recoveries.some(item=>item.status==='incomplete'))throw new Error('An incomplete project update must be recovered before browser actions. Keep its recovery copies.');
   }
-  async function updateProject(root,{signal,required=false,restart,canContinue}={}) {
+  async function updateProject(root,{signal,required=false,automaticRepair=false,restart,canContinue}={}) {
     const current=projectUpdateGuard(root,signal);
     await current();
     const upgrade=require('./project-update');
     if(required) {
       await assertBrowserRecoveryClear(root);
       await current();
-      return updateBrowserTooling(root,{signal,restart,canContinue});
+      return updateBrowserTooling(root,{signal,automaticRepair,restart,canContinue});
     }
     const plan=await upgrade.planUpdate({projectRoot:root,extensionPath:context.extensionPath||path.resolve(__dirname,'..')});
     await current();
@@ -2983,16 +2983,23 @@ function activate(context, services = {}) {
     report('Project updated · test and commit',`Project updated. ${result.backupPath?`Previous files saved at ${result.backupPath}. `:''}Test the app and browser build, review local library requirements, and commit the changed project files.`);
     return true;
   }
-  async function updateBrowserTooling(root,{signal,restart,canContinue}) {
+  async function updateBrowserTooling(root,{signal,automaticRepair,restart,canContinue}) {
     const current=projectUpdateGuard(root,signal);
     const generation=runGeneration;
     await current();
     const upgrade=require('./project-builder-upgrade');
+    const identity=await fs.lstat(root);
     const plan=await upgrade.planUpgrade({projectRoot:root,extensionPath:context.extensionPath||path.resolve(__dirname,'..')});
     await current();
     if(!plan.changed)return false;
+    if(automaticRepair && (plan.repairing || plan.oldProfileHash===null)){
+      const guard=browserRepairGuard(root,{identity,signal,generation});
+      await guard();
+      report('Repairing browser tools…');
+      await applyBrowserTooling(plan,guard);
+      return true;
+    }
     if(plan.repairing){
-      const identity=await fs.lstat(root);
       throw new BrowserToolingDecision({plan,identity,signal,generation,restart,canContinue,token:crypto.randomUUID()});
     }
     const updateChoice={title:'Update Browser Tools'};
@@ -3009,7 +3016,7 @@ function activate(context, services = {}) {
     if(result.backupPath)output.appendLine(`Previous browser tools: ${result.backupPath}`);
     if(result.cleanupWarning)output.appendLine(result.cleanupWarning);
     await current();
-    const completed = plan.repairing ? 'Browser tools repaired' : 'Browser tools updated';
+    const completed = plan.repairing || plan.oldProfileHash===null ? 'Browser tools repaired' : 'Browser tools updated';
     report(completed,`${completed}. ${result.backupPath?`Previous tools saved at ${result.backupPath}. `:''}Test the app and review the changed .zero-build files before committing.`);
   }
   function clearBrowserRepair() {
@@ -3042,18 +3049,21 @@ function activate(context, services = {}) {
   async function handleBrowserToolingDecision(error) {
     if(error.repair)await offerBrowserRepair(error.repair);else report(error.message);
   }
-  actions['zero.repairBrowserTools']=async token=>{
-    const request=pendingBrowserRepair;
-    if(!request || token!==request.token || isBusy())return;
-    clearBrowserRepair();
-    const {plan,signal,generation,identity,canContinue}=request,root=plan.projectRoot;
+  function browserRepairGuard(root,{identity,signal,generation,canContinue}) {
     const guard=projectUpdateGuard(root,signal);
-    const current=async()=>{
+    return async()=>{
       await guard();
       await assertBrowserRecoveryClear(root);
       const selected=await fs.lstat(root);
       if(disposed || signal?.aborted || canContinue?.()===false || vscode.workspace.isTrusted!==true || generation!==runGeneration || selected.dev!==identity.dev || selected.ino!==identity.ino)throw Error('The project changed or the action was cancelled. Choose the browser action again.');
     };
+  }
+  actions['zero.repairBrowserTools']=async token=>{
+    const request=pendingBrowserRepair;
+    if(!request || token!==request.token || isBusy())return;
+    clearBrowserRepair();
+    const {plan,generation}=request,root=plan.projectRoot;
+    const current=browserRepairGuard(root,request);
     maintenanceBusy=true;
     report('Repairing browser tools…');
     try {
@@ -3070,9 +3080,8 @@ function activate(context, services = {}) {
     } finally {maintenanceBusy=false;if(!disposed)refresh();}
     await request.restart(root);
   };
-  const resumeCommand=id=>root=>vscode.commands.executeCommand(id,root);
-  async function withCurrentBrowserTooling(operation,options,restart,canContinue) {
-    await updateProject(options.projectRoot,{signal:options.signal,required:true,restart,canContinue});
+  async function withCurrentBrowserTooling(operation,options,toolingOptions) {
+    await updateProject(options.projectRoot,{signal:options.signal,required:true,...toolingOptions});
     return operation({...options,explicitAction:true});
   }
   const savedProblems=vscode.languages?.createDiagnosticCollection('zero-browser-compatibility');
@@ -3114,7 +3123,7 @@ function activate(context, services = {}) {
       if(!current())return;
       savedChecks?.dispose();savedChecks=undefined;savedChecksRoot=root;savedChecksState={status:'unavailable',message:'Preparing verified dependencies for browser checks.'};savedProblems?.clear();refresh();
       const work=async(progress,token)=>{const listener=token?.onCancellationRequested(()=>controller.abort());
-        try{await withCurrentBrowserTooling(savedBuilder.prepareBrowserChecks,{projectRoot:root,cacheRoot:webCacheRoot,signal:controller.signal,onProgress:message=>{if(!current())return;output.appendLine(message);progress?.report({message:String(message)});}},expected=>current() && vscode.commands.executeCommand('zero.enableBrowserChecks',expected),current);}finally{listener?.dispose();}};
+        try{await withCurrentBrowserTooling(savedBuilder.prepareBrowserChecks,{projectRoot:root,cacheRoot:webCacheRoot,signal:controller.signal,onProgress:message=>{if(!current())return;output.appendLine(message);progress?.report({message:String(message)});}},{restart:expected=>current() && vscode.commands.executeCommand('zero.enableBrowserChecks',expected),canContinue:current});}finally{listener?.dispose();}};
       if(vscode.window.withProgress)await vscode.window.withProgress({location:vscode.ProgressLocation.Notification,title:'Prepare browser checks for this project',cancellable:true},work);else await work();
       if(!current())return;const selected=await project();if(!current()||selected!==root)return;
       const host=createSavedSourceHost({projectRoot:root,cacheRoot:webCacheRoot,builder:savedBuilder});
@@ -3144,10 +3153,10 @@ function activate(context, services = {}) {
     if(!savedChecks)savedChecksState={status:'unavailable',message:'Browser checks are disabled.'};refresh();
   };
 
-  const buildWithSavedProject=restart=>options=>withCurrentBrowserTooling(savedBuilder.ensureValidatedExport,options,restart);
+  const buildWithSavedProject=options=>withCurrentBrowserTooling(savedBuilder.ensureValidatedExport,options,{automaticRepair:true});
   const validateWithSavedProject=options=>savedBuilder.validateExport({...options,explicitAction:true});
   const runnableProject=async()=>{const root=await project();await core.assertTutorialRepository(root);return root;};
-  const browserRun=createBrowserRunCommands(vscode,{onReportManual:(stage,code,root)=>problemReporter.recordManual('run-browser',stage,code,root),onReportFailure:(error,stage,root)=>problemReporter.failure(error,'run-browser',stage,root),project:runnableProject,output,ensureValidatedExport:buildWithSavedProject(root=>browserRun.run(root)),validateExport:validateWithSavedProject,validateRetainedExport:savedBuilder.validateRetainedExport,isBusy,setBusy:value=>{browserBusy=value;refresh();},setActive:value=>{browserActive=value;refresh();},setFailed:(failed,hasProblems)=>{buildFailed=failed;errorAction=failed&&hasProblems?'problems':undefined;refresh();},setState:text=>{state=text;refresh();},cacheRoot:webCacheRoot,beforeRun:stopRequested});
+  const browserRun=createBrowserRunCommands(vscode,{onReportManual:(stage,code,root)=>problemReporter.recordManual('run-browser',stage,code,root),onReportFailure:(error,stage,root)=>problemReporter.failure(error,'run-browser',stage,root),project:runnableProject,output,ensureValidatedExport:buildWithSavedProject,validateExport:validateWithSavedProject,validateRetainedExport:savedBuilder.validateRetainedExport,isBusy,setBusy:value=>{browserBusy=value;refresh();},setActive:value=>{browserActive=value;refresh();},setFailed:(failed,hasProblems)=>{buildFailed=failed;errorAction=failed&&hasProblems?'problems':undefined;refresh();},setState:text=>{state=text;refresh();},cacheRoot:webCacheRoot,beforeRun:stopRequested});
   Object.assign(actions,browserRun.commands);
   actions['zero.runApp']=expectedRoot=>{
     if (stopPromise) return stopPromise;
@@ -3169,7 +3178,7 @@ function activate(context, services = {}) {
   };
   context.subscriptions.push(...browserRun.disposables);
   let reportPublishStage='unknown';
-  const webPublish=createWebPublishCommands(vscode,{gameJam,onToolingDecision:handleBrowserToolingDecision,onReportStage:stage=>{reportPublishStage=stage;problemReporter.breadcrumb('publish',stage,'started');},onReportFailure:(error,root)=>problemReporter.failure(error,'publish',reportPublishStage,root),onReportSuccess:(root,stage)=>{void problemReporter.success('publish',root,stage).catch(()=>{});},project,assertProjectNow:assertGitProjectNow,connectedRepository:()=>repository,authentication:auth,repositories,isSimulation:root=>uploadMode(root)!=='live',isBusy,setBusy:value=>{publishingWeb=value;refresh();},setState:text=>{state=text;refresh();},setProgress:value=>{publishProgress=value;refresh();},output,listPublication:createHubPublishListing(auth),workspaceState:context.workspaceState,cacheRoot:webCacheRoot,localBuild:options=>savedBuilder.ensureValidatedExport({...options,explicitAction:true}),validateExport:validateWithSavedProject,beforeBuildReview:(root,{signal,open})=>updateProject(root,{signal,required:true,restart:resumeCommand(open?'zero.publishAndOpenWeb':'zero.publishWeb')}),assertBuildInputsAtCommit:savedBuilder.assertBuildInputsAtCommit,uploadChanges:(uploadAuth,options)=>uploadProject(uploadAuth,options)});
+  const webPublish=createWebPublishCommands(vscode,{gameJam,onToolingDecision:handleBrowserToolingDecision,onReportStage:stage=>{reportPublishStage=stage;problemReporter.breadcrumb('publish',stage,'started');},onReportFailure:(error,root)=>problemReporter.failure(error,'publish',reportPublishStage,root),onReportSuccess:(root,stage)=>{void problemReporter.success('publish',root,stage).catch(()=>{});},project,assertProjectNow:assertGitProjectNow,connectedRepository:()=>repository,authentication:auth,repositories,isSimulation:root=>uploadMode(root)!=='live',isBusy,setBusy:value=>{publishingWeb=value;refresh();},setState:text=>{state=text;refresh();},setProgress:value=>{publishProgress=value;refresh();},output,listPublication:createHubPublishListing(auth),workspaceState:context.workspaceState,cacheRoot:webCacheRoot,localBuild:options=>savedBuilder.ensureValidatedExport({...options,explicitAction:true}),validateExport:validateWithSavedProject,beforeBuildReview:(root,{signal})=>updateProject(root,{signal,required:true,automaticRepair:true}),assertBuildInputsAtCommit:savedBuilder.assertBuildInputsAtCommit,uploadChanges:(uploadAuth,options)=>uploadProject(uploadAuth,options)});
   Object.assign(actions,webPublish.commands);
   context.subscriptions.push(...webPublish.disposables);
   const sharingHandoff=async(root,action)=>{
@@ -3621,7 +3630,7 @@ function activate(context, services = {}) {
     }});
     Object.assign(actions,studentExplorer.commands);context.subscriptions.push(studentExplorer);
   }
-  const webExport=createWebExportCommands(vscode,{project:runnableProject,output,ensureValidatedExport:buildWithSavedProject(resumeCommand('zero.exportWeb')),validateExport:savedBuilder.validateRetainedExport,setAvailable:root=>{exportReadyRoot=root;},publish:()=>webPublish.publish(),openPreview:(root,result)=>browserRun.preview(root,result,{retained:true}),isBusy,setBusy:value=>{exportingWeb=value;refresh();},setState:text=>{state=text;refresh();},cacheRoot:webCacheRoot});
+  const webExport=createWebExportCommands(vscode,{project:runnableProject,output,ensureValidatedExport:buildWithSavedProject,validateExport:savedBuilder.validateRetainedExport,setAvailable:root=>{exportReadyRoot=root;},publish:()=>webPublish.publish(),openPreview:(root,result)=>browserRun.preview(root,result,{retained:true}),isBusy,setBusy:value=>{exportingWeb=value;refresh();},setState:text=>{state=text;refresh();},cacheRoot:webCacheRoot});
   Object.assign(actions,webExport.commands);
   context.subscriptions.push(...webExport.disposables);
   if (firstUse.enabled) {

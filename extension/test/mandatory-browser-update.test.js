@@ -10,7 +10,7 @@ const {loadBundledBuilder}=require('../src/project-builder-upgrade');
 const {createWebPublishCommands}=require('../src/web-publish-ui');
 const disposable=()=>({dispose(){}}),extensionPath=path.resolve(__dirname,'..');
 
-async function fixture(t,{current=false,connected=false,onPrompt=async()=>undefined}={}) {
+async function fixture(t,{current=false,connected=false,jam=false,onPrompt=async()=>undefined}={}) {
  const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'zero-required-update-')));t.after(()=>fs.rm(root,{recursive:true,force:true}));
  const published=(await loadBundle(extensionPath))[0].files;
  const files=current?[...published.filter(file=>!file.path.startsWith('.zero-build/')),...(await loadBundledBuilder(extensionPath)).files.map(file=>({path:'.zero-build/'+file.path,content:file.bytes}))]:published;
@@ -25,10 +25,11 @@ async function fixture(t,{current=false,connected=false,onPrompt=async()=>undefi
  const builder=path.join(root,'.zero-build');
  if(!current){await fs.appendFile(path.join(builder,'README.md'),'\nOlder fixture.\n');const manifest=JSON.parse(await fs.readFile(path.join(builder,'builder.json')));const files=await Promise.all(manifest.files.map(async f=>({path:f.path,bytes:await fs.readFile(path.join(builder,...f.path.split('/')))})));await fs.writeFile(path.join(builder,'builder.json'),JSON.stringify(format.createBuilderManifest(files),null,2)+'\n');}
  const old=await readSavedBuilder(root),commands=new Map(),errors=[],prompts=[],logs=[],executed=[],updates=[],publicationPrompts=[],folderListeners=[];
- let attempts=0,completed=0,publicationReviews=0,controlsProvider,receive,repairClick;
+ let attempts=0,completed=0,publicationReviews=0,previews=0,controlsProvider,receive,repairClick;
  const vscode={authentication:{getSession:async()=>session,onDidChangeSessions:disposable,registerAuthenticationProvider:disposable},workspace:{registerTextDocumentContentProvider:disposable,workspaceFolders:[{uri:{fsPath:root}}],isTrusted:true,textDocuments:[],getConfiguration:()=>({get:(_,fallback)=>fallback}),saveAll:async()=>true,createFileSystemWatcher:()=>({onDidCreate:disposable,onDidChange:disposable,onDidDelete:disposable,dispose(){}}),onDidChangeWorkspaceFolders:listener=>{folderListeners.push(listener);return disposable();},onDidChangeConfiguration:disposable},window:{createOutputChannel:()=>({appendLine:v=>logs.push(v),show(){},dispose(){}}),registerWebviewViewProvider:(_id,value)=>{controlsProvider=value;return disposable();},registerTreeDataProvider:disposable,showInformationMessage:async(...args)=>{publicationPrompts.push(args);},showErrorMessage:async v=>errors.push(v),showWarningMessage:async(...args)=>{prompts.push(args);return onPrompt(vscode,args);}},tasks:{onDidStartTask:disposable,onDidEndTask:disposable,onDidEndTaskProcess:disposable,registerTaskProvider:disposable},commands:{registerCommand:(id,fn)=>{commands.set(id,fn);return disposable();},executeCommand:async(id,...args)=>{executed.push([id,...args]);if(id==='zero.repairBrowserTools')return repairClick=commands.get(id)(...args);if(args.length && commands.has(id))return commands.get(id)(...args);}},Uri:{file:fsPath=>({fsPath})}};
  const originalLoad=Module._load,filename=require.resolve('../src/extension'),oldCache=require.cache[filename];delete require.cache[filename];
  Module._load=function(id,...args){if(id==='vscode')return vscode;
+ if(id==='./web-run-ui'){const value=originalLoad.call(this,id,...args);return {...value,createBrowserRunCommands:(editor,deps)=>value.createBrowserRunCommands(editor,{...deps,previewFactory:async()=>{previews++;return {dispose(){},openInBrowser:async()=>true};}})};}
  if(id==='./web-publish-ui')return {createWebPublishCommands:(editor,deps)=>createWebPublishCommands(editor,{...deps,publisherFactory:()=>({
   review:async()=>{publicationReviews++;return {status:'review',root,account:'1',repository,repositoryId,publicUrl:'https://student.github.io/game/',sha:'a'.repeat(40)};},
   verifyCurrent:async()=>({status:'stale'}),
@@ -46,12 +47,12 @@ async function fixture(t,{current=false,connected=false,onPrompt=async()=>undefi
   async gameJamRequest(url,options) {
    assert.equal(url,'https://zero.codepet.ca/api/desktop/jams/project?repositoryId='+repositoryId+'&includeDestinations=1');
    assert.equal(options.headers.Authorization,'Bearer '+session.accessToken);
-   return Response.json({configured:true,destination:null});
+   return Response.json({configured:true,destination:jam ? {id:'jam-1',title:'Test Jam',revision:'a'.repeat(64),entryRevision:'',submissionsOpen:true} : null});
   }
  } : {};
  extension.activate({extensionMode:2,subscriptions,extensionPath,globalState:{get:()=>undefined,keys:()=>[],update:async()=>{}},
   workspaceState:{get:key=>key.startsWith('zero.webPublish.')?undefined:true,update:async()=>{}}},{env:{},repositoryLedgerFactory,provider,...publishIdentity});
- return {root,old,vscode,commands,errors,prompts,logs,executed,updates,publicationPrompts,folderListeners,get publicationReviews(){return publicationReviews;},
+ return {root,old,vscode,commands,errors,prompts,logs,executed,updates,publicationPrompts,folderListeners,get publicationReviews(){return publicationReviews;},get previews(){return previews;},
  click:token=>{receive({command:'zero.repairBrowserTools',repairToken:token});return repairClick;},get attempts(){return attempts;},get completed(){return completed;},async openSidebar(visible=true){
   const {promise,resolve}=Promise.withResolvers();
   const onControls=html=>{if(html.includes('data-command="zero.toggleApp"'))resolve(html);};
@@ -184,88 +185,104 @@ async function requestRepair(h,id='zero.exportWeb') {
  return pending.recoveryAction.repairToken;
 }
 
-test('hidden controls reveal inline repair and one click retries just the requested export',async t=>{
- const h=await fixture(t,{current:true});await h.openSidebar(false);
- h.vscode.workspace.getConfiguration=section=>({get:(key,fallback)=>section==='chat' && key==='disableAIFeatures' ? true : fallback});
- const missing=path.join(h.root,'.zero-build','README.md');
- await fs.unlink(missing);
- const token=await requestRepair(h);
- assert.ok(h.executed.some(([id])=>id==='zero.controls.focus'));
- assert.equal(h.executed.at(-1)[0],'zero.controls.focus','Focusing Project is the final reveal even in the Secondary Side Bar');
- assert.equal(h.attempts,0);assert.deepEqual(h.prompts,[]);assert.deepEqual(h.errors,[]);
- await assert.rejects(fs.stat(missing),{code:'ENOENT'});
- await h.commands.get('zero.repairBrowserTools')('outdated');
- await Promise.all([h.click(token),h.click(token)]);
- assert.equal(h.completed,1);assert.deepEqual(h.errors,[]);
- assert.equal((await readSavedBuilder(h.root)).profileHash,h.old.profileHash);
- const backups=(await fs.readdir(h.root)).filter(name=>name.startsWith('.zero-build-backup-'));
- assert.equal(backups.length,1);await assert.rejects(fs.stat(path.join(h.root,backups[0],'.zero-build','README.md')),{code:'ENOENT'});
- assert.ok(h.updates.some(message=>message.status==='Repairing browser tools…'));
- assert.equal(h.updates.at(-1).status,'Export ready');assert.equal(h.publicationReviews,0);
-});
-
-test('a repair click resumes the selected publish mode and still requires public destination consent',async t=>{
- const h=await fixture(t,{current:true,connected:true});await h.openSidebar();
- for(const id of ['zero.publishWeb','zero.publishAndOpenWeb']) {
-  await fs.unlink(path.join(h.root,'.zero-build','README.md'));
-  const before=h.publicationReviews;
-  const token=await requestRepair(h,id);
-  assert.equal(h.publicationReviews,before);assert.deepEqual(h.prompts,[]);
-  await h.commands.get('zero.repairBrowserTools')(token);
-  assert.ok(h.executed.some(([resumed,root])=>resumed===id && root===h.root));
-  assert.equal(h.publicationReviews,before+1);assert.equal(h.publicationPrompts.at(-1)[0],'Publish app?');
-  assert.equal(h.publicationPrompts.at(-1)[1].modal,true);assert.equal(h.attempts,0);assert.deepEqual(h.errors,[]);
+for(const missing of ['partial','absent']) {
+ for(const action of ['zero.runInBrowser','zero.exportWeb','zero.publishWeb','zero.publishAndOpenWeb','jam']) {
+  test(`${action} automatically repairs ${missing} project tools and continues once`,async t=>{
+   const publishing=action.startsWith('zero.publish') || action==='jam';
+   const h=await fixture(t,{current:true,connected:publishing,jam:action==='jam'});
+   const toolDir=path.join(h.root,'.zero-build'),readme=path.join(toolDir,'README.md');
+   const originalCore=await fs.readFile(path.join(h.root,'zero-core.json'));
+   if(missing==='partial')await fs.unlink(readme);else await fs.rm(toolDir,{recursive:true});
+   await h.commands.get(action==='jam'?'zero.publishAndOpenWeb':action)();
+   assert.deepEqual(h.errors,[]);assert.equal(h.prompts.length,0);
+   assert.equal((await readSavedBuilder(h.root)).profileHash,h.old.profileHash);
+   assert.deepEqual(await fs.readFile(path.join(h.root,'zero-core.json')),originalCore);
+   const backups=(await fs.readdir(h.root)).filter(name=>name.startsWith('.zero-build-backup-'));
+   if(missing==='partial') {
+    assert.equal(backups.length,1);
+    await assert.rejects(fs.stat(path.join(h.root,backups[0],'.zero-build','README.md')),{code:'ENOENT'});
+   } else assert.equal(backups.length,0);
+   assert.equal(h.executed.filter(([id])=>id==='zero.repairBrowserTools').length,0);
+   assert.equal(h.executed.filter(([id])=>id===(action==='jam'?'zero.publishAndOpenWeb':action)).length,0);
+   if(publishing) {
+    assert.equal(h.publicationReviews,1);assert.equal(h.attempts,0);
+    assert.equal(h.publicationPrompts.length,1);
+    assert.equal(h.publicationPrompts[0][0],action==='jam'?'Publish to Test Jam?':'Publish app?');
+    assert.equal(h.publicationPrompts[0][1].modal,true);
+   } else {assert.equal(h.completed,1);assert.equal(h.attempts,1);assert.equal(h.publicationReviews,0);assert.equal(h.previews,action==='zero.runInBrowser'?1:0);}
+  });
  }
+}
+
+test('automatic repair respects unsaved files and workspace trust',async t=>{
+ for(const guard of ['dirty','trust'])await t.test(guard,async t=>{
+  const h=await fixture(t,{current:true}),missing=path.join(h.root,'.zero-build','README.md');
+  await fs.unlink(missing);
+  if(guard==='dirty')h.vscode.workspace.textDocuments=[{isDirty:true,uri:{fsPath:path.join(h.root,'src/main/java/Main.java')}}];
+  else h.vscode.workspace.isTrusted=false;
+  await h.commands.get('zero.exportWeb')();
+  assert.equal(h.attempts,0);assert.ok(h.errors.length);
+  await assert.rejects(fs.stat(missing),{code:'ENOENT'});
+  assert.ok(!(await fs.readdir(h.root)).some(name=>name.startsWith('.zero-build-backup-')));
+ });
 });
 
-test('a superseded repair click cannot consent to another browser action or changed files',async t=>{
- const h=await fixture(t,{current:true,connected:true});await h.openSidebar();
- const missing=path.join(h.root,'.zero-build','README.md');await fs.unlink(missing);
- const first=await requestRepair(h),second=await requestRepair(h,'zero.publishWeb');assert.notEqual(first,second);
- await h.commands.get('zero.repairBrowserTools')(first);
- assert.equal(h.updates.at(-1).recoveryAction.repairToken,second);
- const edited=path.join(h.root,'.zero-build','builder.json');
- await fs.appendFile(edited,' ');
- await h.commands.get('zero.repairBrowserTools')(second);
- assert.match(h.updates.at(-1).status,/repair stopped/i);assert.ok(h.logs.some(line=>/backup or Git history/.test(line)));
- await assert.rejects(fs.stat(missing),{code:'ENOENT'});assert.ok((await fs.readFile(edited,'utf8')).endsWith(' '));
- assert.equal(h.publicationReviews,0);assert.equal(h.attempts,0);
+test('automatic repair stops if a recovery journal appears before the first write',async t=>{
+ const h=await fixture(t,{current:true}),missing=path.join(h.root,'.zero-build','README.md');await fs.unlink(missing);
+ const upgrade=require('../src/project-builder-upgrade'),apply=upgrade.applyUpgrade;
+ t.mock.method(upgrade,'applyUpgrade',async(...args)=>{
+  const recovery=path.join(h.root,'.zero-update-interrupted');await fs.mkdir(recovery);await fs.writeFile(path.join(recovery,'journal.json'),'{}');
+  return apply(...args);
+ });
+ await h.commands.get('zero.exportWeb')();
+ await assert.rejects(fs.stat(missing),{code:'ENOENT'});
  assert.ok(!(await fs.readdir(h.root)).some(name=>name.startsWith('.zero-build-backup-')));
+ assert.equal(h.attempts,0);assert.ok(h.errors.length || h.logs.some(line=>/recover/i.test(line)));
 });
 
-test('workspace changes, cancellation and lost trust discard repair authority',async t=>{
+test('explicit browser checks keep their separate repair interaction and cancellation',async t=>{
  const h=await fixture(t,{current:true});await h.openSidebar();
  const missing=path.join(h.root,'.zero-build','README.md');await fs.unlink(missing);
- const changed=await requestRepair(h);
- for(const listener of h.folderListeners)listener({added:[],removed:[]});
- await h.commands.get('zero.repairBrowserTools')(changed);
- const cancelled=await requestRepair(h,'zero.enableBrowserChecks');
- await h.commands.get('zero.disableBrowserChecks')();await h.commands.get('zero.repairBrowserTools')(cancelled);
- const untrusted=await requestRepair(h);h.vscode.workspace.isTrusted=false;
- await h.commands.get('zero.repairBrowserTools')(untrusted);
+ const token=await requestRepair(h,'zero.enableBrowserChecks');
+ await h.commands.get('zero.disableBrowserChecks')();await h.commands.get('zero.repairBrowserTools')(token);
  assert.equal(h.attempts,0);await assert.rejects(fs.stat(missing),{code:'ENOENT'});
  assert.ok(!(await fs.readdir(h.root)).some(name=>name.startsWith('.zero-build-backup-')));
 });
 
-test('a new recovery journal or disabling checks before the first write stops an accepted repair',async t=>{
- for(const mode of ['recovery journal','disable checks'])await t.test(mode,async t=>{
+test('automatic repair failure stops the original action',async t=>{
+ const h=await fixture(t,{current:true}),missing=path.join(h.root,'.zero-build','README.md');await fs.unlink(missing);
+ const upgrade=require('../src/project-builder-upgrade');
+ t.mock.method(upgrade,'applyUpgrade',async()=>{throw Error('Simulated repair failure');});
+ await h.commands.get('zero.exportWeb')();
+ assert.equal(h.attempts,0);assert.equal(h.completed,0);
+ assert.ok(h.errors.some(message=>/repair failure/i.test(message)) || h.logs.some(line=>/repair failure/i.test(line)));
+ await assert.rejects(fs.stat(missing),{code:'ENOENT'});
+});
+
+test('stale explicit browser checks repair cannot change edited project tools',async t=>{
+ const h=await fixture(t,{current:true});await h.openSidebar();
+ const missing=path.join(h.root,'.zero-build','README.md');await fs.unlink(missing);
+ const token=await requestRepair(h,'zero.enableBrowserChecks');
+ const manifest=path.join(h.root,'.zero-build','builder.json');await fs.appendFile(manifest,' ');
+ await h.commands.get('zero.repairBrowserTools')(token);
+ await assert.rejects(fs.stat(missing),{code:'ENOENT'});
+ assert.ok((await fs.readFile(manifest,'utf8')).endsWith(' '));
+ assert.ok(!(await fs.readdir(h.root)).some(name=>name.startsWith('.zero-build-backup-')));
+});
+
+test('explicit browser checks repair stops after workspace or trust changes',async t=>{
+ for(const change of ['workspace','trust','disable before write'])await t.test(change,async t=>{
   const h=await fixture(t,{current:true});await h.openSidebar();
   const missing=path.join(h.root,'.zero-build','README.md');await fs.unlink(missing);
-  const token=await requestRepair(h,mode==='disable checks'?'zero.enableBrowserChecks':'zero.exportWeb');
-  const upgrade=require('../src/project-builder-upgrade'),apply=upgrade.applyUpgrade;
-  t.mock.method(upgrade,'applyUpgrade',async(...args)=>{
-   if(mode==='disable checks')await h.commands.get('zero.disableBrowserChecks')();
-   else {
-    const recovery=path.join(h.root,'.zero-update-interrupted');
-    await fs.mkdir(recovery);
-    await fs.writeFile(path.join(recovery,'journal.json'),'{}');
-   }
-   return apply(...args);
-  });
-  await h.click(token);
+  const token=await requestRepair(h,'zero.enableBrowserChecks');
+  if(change==='workspace')for(const listener of h.folderListeners)listener({added:[],removed:[]});
+  else if(change==='trust')h.vscode.workspace.isTrusted=false;
+  else {
+   const upgrade=require('../src/project-builder-upgrade'),apply=upgrade.applyUpgrade;
+   t.mock.method(upgrade,'applyUpgrade',async(...args)=>{await h.commands.get('zero.disableBrowserChecks')();return apply(...args);});
+  }
+  await h.commands.get('zero.repairBrowserTools')(token);
   await assert.rejects(fs.stat(missing),{code:'ENOENT'});
   assert.ok(!(await fs.readdir(h.root)).some(name=>name.startsWith('.zero-build-backup-')));
-  assert.equal(h.attempts,0);
-  assert.match(h.updates.at(-1).status,/repair stopped/i);
  });
 });

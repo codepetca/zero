@@ -145,6 +145,6 @@ function createBrowserRunCommands(vscode, {onReportManual=()=>{},onReportFailure
     finally{if(previewOperation===controller){previewOperation=undefined;updateActive();}}
   }
   const workspaceListener=vscode.workspace.onDidChangeWorkspaceFolders?.(()=>stop());
-  return {commands:{'zero.runApp':run,'zero.stopApp':stop,'zero.openRunningAppInBrowser':openInBrowser},run,stop,preview,openInBrowser,whenIdle:()=>queue,get canOpenInBrowser(){return !disposed && typeof runtime?.openInBrowser==='function';},get generation(){return generation;},disposables:[{dispose(){disposed=true;stop({quiet:true});workspaceListener?.dispose();problems?.dispose();}}]};
+  return {commands:{'zero.runInBrowser':run,'zero.stopApp':stop,'zero.openRunningAppInBrowser':openInBrowser},run,stop,preview,openInBrowser,whenIdle:()=>queue,get canOpenInBrowser(){return !disposed && typeof runtime?.openInBrowser==='function';},get generation(){return generation;},disposables:[{dispose(){disposed=true;stop({quiet:true});workspaceListener?.dispose();problems?.dispose();}}]};
 }
 module.exports={createBrowserRunCommands,sourceDiagnostics};
