@@ -249,7 +249,18 @@ existing builder can already do the job.
   Include the updated baseline, the reason and the effect on existing projects
   in the PR. A file difference alone does not establish that an upgrade is required.
 
-For a change that affects how the editor calls the builder, exercise a copy of
+Browser CI runs `npm run verify:older-coin-game` for browser-impacting PRs and manual
+browser checks. It extracts the checksum-pinned Zero 0.5.91 starter, uses its
+Coin Game example and builds through the candidate editor's saved-project builder.
+Chrome collects a coin using the Right arrow and restarts the game. The Actions
+summary shows build and play separately for the original tools. Only an explicit
+update requirement triggers the same check on a second copy using the real tool
+updater. A compiler or gameplay failure fails CI. A successful second copy is
+reported as requiring an update. For local use, supply standalone Node 22, JDK
+21 and Chrome. An existing official ZIP can be selected with `ZERO_OLDER_STARTER_ZIP`;
+the same checksum applies. Retain this fixture across editor releases.
+
+For changes beyond this Coin Game scenario, exercise a copy of
 a representative project created with the previous shipped kit. Keep its saved
 tools intact for the first export and open the result in a browser. If the
 change needs updated tools, also exercise the update on a copy and repeat the
