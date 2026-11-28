@@ -1,6 +1,6 @@
 # Zero release ledger
 
-Last reconciled 2026-11-27 (America/Toronto). This is a dated working record,
+Last reconciled 2026-11-28 (America/Toronto). This is a dated working record,
 not proof of current live status. Before reporting or releasing, check the live
 service, exact source revision and applicable release gates. Do not infer
 permission to publish from this ledger.
@@ -8,11 +8,28 @@ permission to publish from this ledger.
 | Surface | Last verified state | What's next |
 | --- | --- | --- |
 | GitHub manual kit | [Zero 0.5.91](https://github.com/codepetca/zero/releases/tag/v0.5.91) is public. Its three anonymous downloads match preparation run 46031790255. | Preserve the published kit, starter and VSIX. |
-| Website | Download and updater metadata select the verified 0.5.92 Mac installer and sealed build 91 feed. [Downloads](https://zero.codepet.ca/downloads) | Verify the live download link and feed after deployment. |
-| Mac installer | [0.5.92](https://github.com/codepetca/zero/releases/tag/setup-v0.5.92) is public. Its signed, stapled DMG and both Git source archives match the sealed files. | Preserve the published DMG and source companions. |
-| Windows Store | Partner Center accepted Zero Studio 1.5.92.0 x64 for certification with automatic publishing. The last verified public package is 1.5.91.0. [Candidate Windows run](https://github.com/codepetca/zero/actions/runs/46046954607) | Verify the new version in the public catalog and on a clean Windows runner before advancing the website version. |
+| Website | This promotion selects the verified 0.5.93 Mac installer and signed build 92 feed. [Downloads](https://zero.codepet.ca/downloads) | Verify the live download link and feed after deployment. |
+| Mac installer | [0.5.93](https://github.com/codepetca/zero/releases/tag/setup-v0.5.93) is public. Its signed, stapled DMG and both Git source archives match the sealed files. | Preserve the published DMG and source companions. |
+| Windows Store | The Canadian catalog lists 1.5.92.0 x64. Partner Center accepted 1.5.93.0 x64 for certification with automatic publication on approval. [0.5.93 candidate Windows run](https://github.com/codepetca/zero/actions/runs/46172406360) | Verify 1.5.93.0 in the public catalog and on a clean Windows runner before advancing the website version. |
 | Windows Portable | The [0.5.91 Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.91) and [0.5.91 staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.91) both embed the exact kit from run 46031790255. | The school stages its preferred ZIP under its existing device policy. |
 | Windows standalone download | [0.5.77 unsigned preview](https://github.com/codepetca/zero/releases/tag/windows-preview-v0.5.77) and its [matching manual kit](https://github.com/codepetca/zero/releases/tag/windows-manual-v0.5.77) are public. | Hosted setup and JavaFX passed. Physical and school-managed Windows devices remain untested. |
+
+## Zero 0.5.93 Mac release — 2026-11-28
+
+[PR #448](https://github.com/codepetca/zero/pull/448) passed all 12 GitHub
+checks. The signed Mac installer was built from the reviewed source
+`441db2c70977dcdaac6a75c049c2c48a75e9f4ee`. Apple accepted notarization
+`15bf0284-7332-4df5-8948-a0a42369b194` and the stapled installer passed
+Gatekeeper and payload verification. The [public Mac release](https://github.com/codepetca/zero/releases/tag/setup-v0.5.93)
+targets seal `ba0f1a7d81a48e4cb6e2e45f9ff26cd349d854f2`. The DMG and both Git
+source archives matched the sealed bytes on authenticated draft and anonymous
+public downloads. This promotion carries the exact signed build 92 appcast.
+
+The [Windows candidate](https://github.com/codepetca/zero/actions/runs/46172406360)
+passed installation and first run with a separate test-signed copy. Partner
+Center validated the original 1.5.93.0 x64 MSIX and accepted submission 27
+(`1152921505702535342`) for certification. Its publishing hold and schedule
+are both configured for publication as soon as possible after approval.
 
 ## Zero 0.5.92 sidebar fix — 2026-11-27
 
