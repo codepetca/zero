@@ -245,7 +245,7 @@ test('cancellation after partial installation restores absent, empty, and partia
  }
 });
 
-test('cancellation preserves new unexpected files and edited installation files beside the original backup',async t=>{
+test('cancellation preserves new unexpected files and edited installation files in an ignored recovery folder',async t=>{
  for(const condition of ['extra','edit','truncate']){
   const {project}=await missingRuntime(t),builder=path.join(project,'.zero-build');
   const plan=await upgrade.planUpgrade({projectRoot:project,extensionPath});let raced=false,kept;
@@ -258,12 +258,47 @@ test('cancellation preserves new unexpected files and edited installation files 
    raced=true;kept=path.join(builder,condition==='extra'?'student.txt':'builder.json');
    const bytes=condition==='truncate'?(await fs.readFile(kept)).subarray(0,10):Buffer.from('keep student edit');
    await fs.writeFile(kept,bytes);throw Error('cancelled with edit');
-  }}),/cancelled with edit.*original builder remains at/i);
+  }}),/cancelled with edit.*interrupted browser tools were kept at/i);
   assert.equal(raced,true);
-  assert.ok((await fs.readFile(kept)).length);
+  const incomplete=(await fs.readdir(project)).find(name=>name.startsWith('.zero-build-incomplete-'));
+  assert.ok((await fs.readFile(path.join(project,incomplete,'.zero-build',path.basename(kept)))).length);
+  assert.equal(await fs.readFile(path.join(project,incomplete,'.gitignore'),'utf8'),'*\n');
+  assert.equal((await upgrade.planUpgrade({projectRoot:project,extensionPath})).oldProfileHash,plan.oldProfileHash);
   const backup=(await fs.readdir(project)).find(name=>name.startsWith('.zero-build-backup-'));
   assert.equal((await upgrade.planUpgrade({projectRoot:path.join(project,backup),extensionPath})).oldProfileHash,plan.oldProfileHash);
  }
+});
+
+test('rollback preserves same-inode edits made after cleanup captures file bytes',async t=>{
+ const {project,builder}=await missingRuntime(t),plan=await upgrade.planUpgrade({projectRoot:project,extensionPath});
+ const read=fs.readFile,rename=fs.rename;let cleaning=false,edited=false,expected,writer;
+ try {
+  fs.readFile=async (where,...args)=>{
+   const bytes=await read(where,...args);
+   if(cleaning&&!edited&&where===path.join(builder,'builder.json')){
+    edited=true;expected=Buffer.alloc(bytes.length,120);writer=await fs.open(where,'r+');await writer.writeFile(expected);
+   }
+   return bytes;
+  };
+  fs.rename=async (from,...args)=>{
+   // Exercise the old read/check/delete gap at the equivalent cleanup point.
+   if(cleaning&&from===builder)await fs.readFile(path.join(builder,'builder.json'));
+   return rename(from,...args);
+  };
+  await assert.rejects(upgrade.applyUpgrade(plan,{assertCurrent:async()=>{
+   const backup=(await fs.readdir(project)).find(name=>name.startsWith('.zero-build-backup-'));
+   if(!backup||!(await fs.stat(path.join(project,backup,'.zero-build')).catch(()=>null)))return;
+   if((await fs.readdir(builder).catch(()=>[])).includes('builder.json')){cleaning=true;throw Error('cancelled for cleanup');}
+  }}),/cancelled for cleanup.*interrupted browser tools were kept at/i);
+  assert.equal(edited,true);
+  const incomplete=(await fs.readdir(project)).find(name=>name.startsWith('.zero-build-incomplete-'));
+  const kept=path.join(project,incomplete,'.zero-build','builder.json');
+  assert.deepEqual(await fs.readFile(kept),expected);
+  // An editor retaining the file handle can still save after rollback finishes.
+  await writer.truncate(0);await writer.write(Buffer.from('saved after rollback'),0,20,0);
+  assert.equal(await fs.readFile(kept,'utf8'),'saved after rollback');
+  assert.equal((await upgrade.planUpgrade({projectRoot:project,extensionPath})).oldProfileHash,plan.oldProfileHash);
+ }finally {fs.readFile=read;fs.rename=rename;await writer?.close();}
 });
 
 test('a destination created during staging remains untouched',async t=>{
