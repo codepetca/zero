@@ -9,7 +9,7 @@ compatibility checks and compilation.
 Students write ordinary Java and JavaFX in local VS Code and learn to share
 playable browser builds through GitHub Pages. Run App uses the project Maven wrapper to open a native desktop
 window. Browser compilation is deferred to Publish app or the explicit advanced
-Export for web action. Their computer performs the pinned WebFX/GWT compilation;
+Export for web action. The Command Palette also offers **Zero: Run in Browser** to build and play locally. Their computer performs the pinned WebFX/GWT compilation;
 GitHub owns source and Pages hosts static apps. Cloud development, hosted Java
 compilation and online playgrounds are outside scope.
 
@@ -70,12 +70,15 @@ source and Maven setup. A newer editor reads bounded metadata on open and leaves
 those files unchanged. An explicit browser action in a trusted workspace verifies
 the saved closure, runs a frozen copy with a separate Node/JDK process, withholds
 GitHub credentials, and checks its inputs and output before accepting the build.
-If inventoried files are missing from otherwise unchanged current browser
-tools, the Zero sidebar shows **Some browser tools are missing.** Choose
-**Repair and continue** to restore them and retry the original browser action.
-Zero verifies the installed inventory and keeps the incomplete tools folder as
-a local backup. Zero Output shows the backup location. Other incomplete or modified tool sets still stop
-with recovery guidance.
+**Run in Browser**, **Export for Web**, **Publish**, and **Publish to Jam**
+automatically restore missing project browser tools from the installed Zero
+bundle before building. This works when the whole `.zero-build` folder is
+absent or when its remaining files match the installed tools. The action
+continues after repair. For a partially missing folder, Zero Output lists the
+local backup. A complete toolset from a different version still shows the
+**Update Browser Tools** prompt. If an incomplete folder contains unfamiliar or
+modified files, Zero stops so the student can recover them from Git or a backup.
+Publishing uses its usual source upload and submission confirmations.
 Current runtime requirements and standalone commands live in that project's
 `.zero-build/README.md`; no central historical-kit database is required.
 

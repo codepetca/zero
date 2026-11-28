@@ -128,7 +128,7 @@ available through manual reporting.
 
 The sidebar shows the current error and an action when one is available.
 It offers **Show Problems** for diagnostic locations and **Repair and continue**
-for eligible browser-tool repair. The sidebar menu offers **Show Output** and **Report a problem**. The Start Page displays the installed Zero version.
+when enabling browser checks needs a repair. Run in Browser, Export, and Publish repair eligible missing tools automatically. The sidebar menu offers **Show Output** and **Report a problem**. The Start Page displays the installed Zero version.
 
 Manual merge reports distinguish checking from changes attempted after Merge
 confirmation. The unreadable merge history and unclassified native task exit

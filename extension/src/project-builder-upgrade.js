@@ -1,5 +1,5 @@
 'use strict';
-// Explicit, data-only replacement of a project's complete saved browser builder.
+// Data-only replacement/restoration using the installed trusted browser builder.
 // The caller owns workspace trust, user review, editor-buffer and build locks.
 const fs=require('node:fs/promises');
 const path=require('node:path');
@@ -88,7 +88,7 @@ async function readPartialBuilder(root,next) {
  const files=[],directories=[],seen=new Set();
  const invalid=()=>Error('The partial browser builder differs from the installed browser tools.');
  async function visit(folder,prefix) {
-  await ordinary(folder,{directory:true});
+  const beforeDirectory=await ordinary(folder,{directory:true});
   for await(const entry of await fs.opendir(folder)){
    const name=prefix+entry.name,location=path.join(folder,entry.name);
    if(seen.has(name)||seen.size>=parents.size+expected.size)throw invalid();
@@ -119,9 +119,11 @@ async function readPartialBuilder(root,next) {
    } finally {await handle.close();}
    files.push(reference);
   }
+  const afterDirectory=await ordinary(folder,{directory:true});
+  if(!sameNode(beforeDirectory,afterDirectory)||beforeDirectory.mtimeMs!==afterDirectory.mtimeMs)throw invalid();
  }
  await visit(builder,'');
- if(files.length>=expected.size||!files.some(file=>file.path==='builder.json'))throw invalid();
+ if(files.length>=expected.size)throw invalid();
  const names=files.map(file=>file.path).sort();
  const profileHash=format.sha256(Buffer.from(JSON.stringify([next.profileHash,names,directories.sort()])));
  return {files,directories,profileHash,repairing:true};
@@ -130,6 +132,49 @@ async function reviewedBuilder(root,plan,next) {
  const before=plan.repairing?await readPartialBuilder(root,next):await readSavedBuilder(root);
  if(before.profileHash!==plan.oldProfileHash)throw Error('The project browser builder changed. Review the upgrade again.');
  return before;
+}
+const sameNode=(left,right)=>left.dev===right.dev&&left.ino===right.ino;
+// Track directories exclusively created by this operation. On failure preserve
+// the installation intact: file verification followed by unlink cannot protect
+// an in-place edit or an open writer racing the final unlink.
+function ownedTree(root,parentIdentity) {
+ const directories=new Map();
+ async function checkDirectories() {
+  if(!sameNode(await ordinary(path.dirname(root),{directory:true}),parentIdentity))throw Error('The project folder changed.');
+  for(const [name,identity] of directories){
+   if(!sameNode(await ordinary(name,{directory:true}),identity))throw Error('The browser builder destination changed.');
+  }
+ }
+ async function directory(name) {
+  if(directories.has(name)){await checkDirectories();return;}
+  if(name!==root)await directory(path.dirname(name));
+  await checkDirectories();
+  await fs.mkdir(name);
+  directories.set(name,await ordinary(name,{directory:true}));
+ }
+ async function write(file) {
+  const destination=path.join(root,...file.path.split('/'));
+  await directory(path.dirname(destination));await checkDirectories();
+  const handle=await fs.open(destination,constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|(constants.O_NOFOLLOW||0),0o644);
+  try {
+   const identity=await handle.stat();
+   await handle.writeFile(file.bytes);
+   if(!sameNode(await ordinary(destination,{maxBytes:file.bytes.length}),identity))throw Error('The browser builder destination changed.');
+  } finally {await handle.close();}
+ }
+ async function preserve() {
+  if(!directories.has(root))return {vacated:true};
+  try {
+   if(!sameNode(await ordinary(path.dirname(root),{directory:true}),parentIdentity))throw Error('The project folder changed.');
+   if(!sameNode(await ordinary(root,{directory:true}),directories.get(root)))throw Error('The browser builder destination changed.');
+   const container=await fs.mkdtemp(path.join(path.dirname(root),'.zero-build-incomplete-'));
+   await fs.writeFile(path.join(container,'.gitignore'),'*\n',{flag:'wx'});
+   if(!sameNode(await ordinary(path.dirname(root),{directory:true}),parentIdentity)||!sameNode(await ordinary(root,{directory:true}),directories.get(root)))throw Error('The browser builder destination changed.');
+   const kept=path.join(container,'.zero-build');await fs.rename(root,kept);
+   return {vacated:true,path:kept};
+  }catch{return {vacated:false};}
+ }
+ return {directory,write,preserve,checkDirectories};
 }
 async function planUpgrade({projectRoot,extensionPath}) {
  const root=await rootPath(projectRoot),next=await loadBundledBuilder(extensionPath);
@@ -159,12 +204,18 @@ async function applyUpgrade(plan,{assertCurrent=async()=>{}}={}) {
  const next=await loadBundledBuilder(plan.extensionPath);
  if(next.profileHash!==plan.newProfileHash)throw Error('The installed browser builder changed. Review the upgrade again.');
  const root=fresh.projectRoot;
+ const projectIdentity=await ordinary(root,{directory:true}),checkCurrent=assertCurrent;
+ assertCurrent=async()=>{
+  if(!sameNode(await ordinary(root,{directory:true}),projectIdentity))throw Error('The project folder changed.');
+  await checkCurrent();
+  if(!sameNode(await ordinary(root,{directory:true}),projectIdentity))throw Error('The project folder changed.');
+ };
  if(plan.repairing){
   await assertCurrent();
   await reviewedBuilder(root,plan,next);
  }
  const stage=await fs.mkdtemp(path.join(root,'.zero-build-stage-'));
- let backup,oldMoved=false,newMoved=false;
+ let backup,oldMoved=false,installation;
  try {
   await fs.writeFile(path.join(stage,'.gitignore'),'*\n',{flag:'wx'});
   const staged=path.join(stage,'.zero-build');await fs.mkdir(staged);
@@ -181,40 +232,42 @@ async function applyUpgrade(plan,{assertCurrent=async()=>{}}={}) {
    if(plan.repairing)await reviewedBuilder(root,plan,next);
    backup=await fs.mkdtemp(path.join(root,'.zero-build-backup-'));
    await fs.writeFile(path.join(backup,'.gitignore'),'*\n',{flag:'wx'});
-   if(!plan.repairing)await reviewedBuilder(root,plan,next);
    await assertCurrent();
-   if(plan.repairing)await reviewedBuilder(root,plan,next);
+   await reviewedBuilder(root,plan,next);
    await fs.rename(path.join(root,'.zero-build'),path.join(backup,'.zero-build'));oldMoved=true;
-   if(plan.repairing)await reviewedBuilder(backup,plan,next);
+   await reviewedBuilder(backup,plan,next);
   }
   // Reserve the destination exclusively; never rename over a newly created folder.
   await assertCurrent();
-  const target=path.join(root,'.zero-build');await fs.mkdir(target);newMoved=true;
+  const target=path.join(root,'.zero-build');installation=ownedTree(target,projectIdentity);await installation.directory(target);
   for(const file of next.files){
    await assertCurrent();
-   const destination=path.join(target,...file.path.split('/'));
-   await fs.mkdir(path.dirname(destination),{recursive:true});
-   await fs.copyFile(path.join(staged,...file.path.split('/')),destination,require('node:fs').constants.COPYFILE_EXCL);
+   await installation.write(file);
   }
   const installed=await readSavedBuilder(root);
   if(installed.profileHash!==plan.newProfileHash)throw Error('The installed browser builder differs from the reviewed builder.');
   await assertCurrent();
+  await installation.checkDirectories();
+  if((await readSavedBuilder(root)).profileHash!==plan.newProfileHash)throw Error('The installed browser builder changed before completion.');
   const cleanupWarning=await cleanupStage(stage,next.files);
   return {projectRoot:root,backupPath:backup?path.join(backup,'.zero-build'):null,oldProfileHash:plan.oldProfileHash,newProfileHash:plan.newProfileHash,...(cleanupWarning?{cleanupWarning}:{})};
  } catch(error) {
-  if(oldMoved&&!newMoved){
+  const preserved=installation?await installation.preserve():{vacated:true};
+  if(preserved.path)error.message+=' The interrupted browser tools were kept at '+preserved.path+'.';
+  if(oldMoved&&preserved.vacated){
    try {await fs.lstat(path.join(root,'.zero-build'));}
    catch(missing) {if(missing.code==='ENOENT')try {
     const saved=await reviewedBuilder(backup,plan,next);
-    const target=path.join(root,'.zero-build');await fs.mkdir(target);
-    for(const dir of saved.directories||[])await fs.mkdir(path.join(target,...dir.split('/')),{recursive:true});
-    for(const file of saved.files){const dest=path.join(target,...file.path.split('/'));await fs.mkdir(path.dirname(dest),{recursive:true});await fs.copyFile(path.join(backup,'.zero-build',...file.path.split('/')),dest,require('node:fs').constants.COPYFILE_EXCL);}
+    const target=path.join(root,'.zero-build'),recovery=ownedTree(target,projectIdentity);await recovery.directory(target);
+    for(const dir of saved.directories||[])await recovery.directory(path.join(target,...dir.split('/')));
+    for(const file of saved.files)await recovery.write(file);
     await reviewedBuilder(root,plan,next);
     oldMoved=false;
    }catch(recovery){error.message+=' Automatic recovery failed: '+recovery.message;}}
   }
   if(oldMoved)error.message+=' The original builder remains at '+path.join(backup,'.zero-build')+'.';
-  else if(newMoved&&plan.oldProfileHash===null)error.message+=' The incomplete .zero-build folder was retained; inspect and move it aside before trying again.';
+  else if(installation&&!preserved.vacated)error.message+=' The changed .zero-build folder was retained; inspect and move it aside before trying again.';
+  await cleanupStage(stage,next.files);
   throw error;
  }
 }

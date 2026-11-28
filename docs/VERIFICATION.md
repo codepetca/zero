@@ -1,3 +1,32 @@
+# Automatic repair on browser actions — 2026-11-28
+
+On macOS, the registered Export for Web command repaired a disposable Zero
+0.5.91 Coin Game from the published starter after its saved builder README
+was removed. In a stubbed VS Code host the command ran once, saved the prior
+incomplete folder, restored the installed tools and completed a real WebFX
+build. Chrome 158 collected a coin and restarted the game (score 0 → 1 → 0).
+
+All 33 command integration tests passed. They exercise absent and partial
+tools through Run in Browser, Export, Publish, Publish & Open, and the Jam
+destination with simulated GitHub and Jam services. Separate tests cover
+cancellation and publication consent. All 25 builder upgrade and recovery
+tests passed. The candidate's saved browser tool files match the reviewed
+baseline and the shipped 0.5.92 VSIX. Windows and live publication were
+outside this local verification.
+
+The full macOS suite passed 2,839 tests with 155 skips and zero failures.
+The [hosted Windows command log](https://github.com/codepetca/zero/actions/runs/46164885106/job/141040168235)
+also recorded both Jam cases passing. Each restored the expected tools and
+reached Jam confirmation once without a Repair click. Two separate fixture
+teardowns then encountered locked temporary folders. The test now disposes
+the extension before removing the project and retries transient Windows locks.
+
+Independent Terra medium review of `011ddb4e9` found the command paths and
+publication confirmations intact. Sol high filesystem review identified a
+rollback race with a concurrent file edit. The follow-up review of
+`51d58f4a8` verified the fix and its regression test. Interrupted installations
+are retained intact in an ignored recovery folder.
+
 # Older project build and play in CI — 2026-11-28
 
 The macOS run used the checksum-pinned Zero 0.5.91 starter, the shipped Coin

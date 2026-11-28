@@ -31,6 +31,14 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           npm ci
           dotnet tool restore
+      - name: Verify Publish to Jam repairs missing tools and continues on Windows
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm run prepare:starter
+          node --input-type=module -e "import {prepareExtensionAssets} from './scripts/prepare-extension-assets.mjs'; prepareExtensionAssets(process.cwd());"
+          node --test extension/test/mandatory-browser-update.test.js
       - name: Select Java 21 for extracted kit compilation
         shell: powershell
         run: |

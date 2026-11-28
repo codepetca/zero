@@ -76,13 +76,13 @@ test('an unexpected builder created after review is never replaced',async t=>{
  const plan=await upgrade.planUpgrade({projectRoot:root,extensionPath});await fs.mkdir(path.join(root,'.zero-build'));await fs.writeFile(path.join(root,'.zero-build','student.txt'),'keep');
  await assert.rejects(upgrade.applyUpgrade(plan));assert.equal(await fs.readFile(path.join(root,'.zero-build','student.txt'),'utf8'),'keep');
 });
-test('partial copy preserves the old builder and identifies its backup',async t=>{
- const {project}=await fixture(t),plan=await upgrade.planUpgrade({projectRoot:project,extensionPath}),copy=fs.copyFile;let copies=0;
- try {fs.copyFile=async (...args)=>{if(++copies===2)throw Error('simulated copy interruption');return copy(...args);};await assert.rejects(upgrade.applyUpgrade(plan),/simulated copy interruption.*original builder remains at/i);}
- finally {fs.copyFile=copy;}
+test('a failed file installation restores the old builder and keeps its backup',async t=>{
+ const {project}=await fixture(t),plan=await upgrade.planUpgrade({projectRoot:project,extensionPath}),open=fs.open;let writes=0;
+ try {fs.open=async (where,...args)=>{if(String(where).startsWith(path.join(project,'.zero-build')+path.sep)&&++writes===2)throw Error('simulated file interruption');return open(where,...args);};await assert.rejects(upgrade.applyUpgrade(plan),/simulated file interruption/);}
+ finally {fs.open=open;}
  const backup=(await fs.readdir(project)).find(name=>name.startsWith('.zero-build-backup-'));
  assert.ok(backup);assert.equal((await readSavedBuilder(path.join(project,backup))).profileHash,plan.oldProfileHash);
- await assert.rejects(readSavedBuilder(project));
+ assert.equal((await readSavedBuilder(project)).profileHash,plan.oldProfileHash);
 });
 test('an older builder requires an update before starting a build or cached check',async t=>{
  const {project}=await fixture(t),builder=path.join(project,'.zero-build');
@@ -126,10 +126,10 @@ test('cleanup failure reports success and retains the staging ignore file',async
 });
 
 async function missingRuntime(t) {
- const {project}=await fixture(t,{current:true});
+ const {project,root}=await fixture(t,{current:true});
  const builder=path.join(project,'.zero-build');
  await fs.unlink(path.join(builder,'runtime-lock.json'));
- return {project,builder};
+ return {project,builder,root};
 }
 
 test('explicit repair restores missing runtime-lock and preserves the reviewed partial backup',async t=>{
@@ -144,13 +144,12 @@ test('explicit repair restores missing runtime-lock and preserves the reviewed p
  await assert.rejects(fs.access(path.join(result.backupPath,'runtime-lock.json')),{code:'ENOENT'});
 });
 
-test('partial tooling with changed, linked, undeclared, or missing manifest entries is ineligible',async t=>{
- for(const condition of ['changed','symlink','hardlink','undeclared','unknown-directory','manifest','no-manifest']){
+test('partial tooling with changed, linked, undeclared, or changed manifest entries is ineligible',async t=>{
+ for(const condition of ['changed','symlink','hardlink','undeclared','unknown-directory','manifest']){
   const {project,builder}=await missingRuntime(t);
   const name=path.join(builder,'README.md');
   if(condition==='changed')await fs.appendFile(name,'edited');
   if(condition==='manifest')await fs.appendFile(path.join(builder,'builder.json'),' ');
-  if(condition==='no-manifest')await fs.unlink(path.join(builder,'builder.json'));
   if(condition==='undeclared')await fs.writeFile(path.join(builder,'other'),'stay');
   if(condition==='unknown-directory')await fs.mkdir(path.join(builder,'other'));
   if(condition==='symlink'||condition==='hardlink'){
@@ -200,4 +199,130 @@ test('an interrupted repair restores the original partial inventory including em
  const restored=await upgrade.planUpgrade({projectRoot:project,extensionPath});
  assert.equal(restored.oldProfileHash,plan.oldProfileHash);
  await assert.rejects(fs.access(path.join(builder,'runtime-lock.json')),{code:'ENOENT'});
+});
+
+test('missing manifest, an empty builder, and an absent builder restore only trusted installed bytes',async t=>{
+ for(const condition of ['no-manifest','empty','absent']){
+  const {project}=await fixture(t,{current:true}),builder=path.join(project,'.zero-build');
+  if(condition==='no-manifest')await fs.unlink(path.join(builder,'builder.json'));
+  else {await fs.rm(builder,{recursive:true});if(condition==='empty')await fs.mkdir(builder);}
+  const plan=await upgrade.planUpgrade({projectRoot:project,extensionPath});
+  assert.equal(plan.changed,true);
+  assert.equal(plan.repairing,condition==='absent'?undefined:true);
+  const result=await upgrade.applyUpgrade(plan);
+  assert.equal((await readSavedBuilder(project)).profileHash,plan.newProfileHash);
+  if(condition==='empty')assert.deepEqual(await fs.readdir(result.backupPath),[]);
+  if(condition==='no-manifest')await assert.rejects(fs.access(path.join(result.backupPath,'builder.json')),{code:'ENOENT'});
+  if(condition==='absent')assert.equal(result.backupPath,null);
+ }
+});
+
+test('older complete or incomplete bytes never become an automatic repair',async t=>{
+ const {project}=await fixture(t),builder=path.join(project,'.zero-build');
+ const plan=await upgrade.planUpgrade({projectRoot:project,extensionPath});
+ assert.equal(plan.changed,true);assert.equal(plan.repairing,undefined);assert.ok(plan.oldProfileHash);
+ await fs.unlink(path.join(builder,'builder.json'));
+ await assert.rejects(upgrade.planUpgrade({projectRoot:project,extensionPath}),{code:'ZERO_BUILDER_UNAVAILABLE'});
+});
+
+test('cancellation after partial installation restores absent, empty, and partial builder inventories',async t=>{
+ for(const condition of ['absent','empty','partial']){
+  const {project}=await fixture(t,{current:true}),builder=path.join(project,'.zero-build');
+  if(condition==='partial')await fs.unlink(path.join(builder,'builder.json'));
+  else {await fs.rm(builder,{recursive:true});if(condition==='empty')await fs.mkdir(builder);}
+  const plan=await upgrade.planUpgrade({projectRoot:project,extensionPath});let cancelled=false;
+  await assert.rejects(upgrade.applyUpgrade(plan,{assertCurrent:async()=>{
+   // A stage exists throughout installation; a backup exists only after the
+   // original subset has moved, so its full starting inventory cannot trigger.
+   const names=await fs.readdir(project);
+   if(!names.some(name=>name.startsWith('.zero-build-stage-')))return;
+   if(condition!=='absent'&&!names.some(name=>name.startsWith('.zero-build-backup-')))return;
+   if((await fs.readdir(builder).catch(()=>[])).includes('builder.json')){cancelled=true;throw Error('cancelled after writing');}
+  }}),/cancelled after writing/);
+  assert.equal(cancelled,true,condition);
+  if(condition==='absent')await assert.rejects(fs.access(builder),{code:'ENOENT'});
+  else assert.equal((await upgrade.planUpgrade({projectRoot:project,extensionPath})).oldProfileHash,plan.oldProfileHash,condition);
+ }
+});
+
+test('cancellation preserves new unexpected files and edited installation files in an ignored recovery folder',async t=>{
+ for(const condition of ['extra','edit','truncate']){
+  const {project}=await missingRuntime(t),builder=path.join(project,'.zero-build');
+  const plan=await upgrade.planUpgrade({projectRoot:project,extensionPath});let raced=false,kept;
+  await assert.rejects(upgrade.applyUpgrade(plan,{assertCurrent:async()=>{
+   const names=await fs.readdir(project);
+   const backup=names.find(name=>name.startsWith('.zero-build-backup-'));
+   if(!backup||!(await fs.stat(path.join(project,backup,'.zero-build')).catch(()=>null)))return;
+   const files=await fs.readdir(builder).catch(()=>[]);
+   if(!files.includes('builder.json'))return;
+   raced=true;kept=path.join(builder,condition==='extra'?'student.txt':'builder.json');
+   const bytes=condition==='truncate'?(await fs.readFile(kept)).subarray(0,10):Buffer.from('keep student edit');
+   await fs.writeFile(kept,bytes);throw Error('cancelled with edit');
+  }}),/cancelled with edit.*interrupted browser tools were kept at/i);
+  assert.equal(raced,true);
+  const incomplete=(await fs.readdir(project)).find(name=>name.startsWith('.zero-build-incomplete-'));
+  assert.ok((await fs.readFile(path.join(project,incomplete,'.zero-build',path.basename(kept)))).length);
+  assert.equal(await fs.readFile(path.join(project,incomplete,'.gitignore'),'utf8'),'*\n');
+  assert.equal((await upgrade.planUpgrade({projectRoot:project,extensionPath})).oldProfileHash,plan.oldProfileHash);
+  const backup=(await fs.readdir(project)).find(name=>name.startsWith('.zero-build-backup-'));
+  assert.equal((await upgrade.planUpgrade({projectRoot:path.join(project,backup),extensionPath})).oldProfileHash,plan.oldProfileHash);
+ }
+});
+
+test('rollback preserves same-inode edits made after cleanup captures file bytes',async t=>{
+ const {project,builder}=await missingRuntime(t),plan=await upgrade.planUpgrade({projectRoot:project,extensionPath});
+ const read=fs.readFile,rename=fs.rename;let cleaning=false,edited=false,expected,writer;
+ try {
+  fs.readFile=async (where,...args)=>{
+   const bytes=await read(where,...args);
+   if(cleaning&&!edited&&where===path.join(builder,'builder.json')){
+    edited=true;expected=Buffer.alloc(bytes.length,120);writer=await fs.open(where,'r+');await writer.writeFile(expected);
+   }
+   return bytes;
+  };
+  fs.rename=async (from,...args)=>{
+   // Exercise the old read/check/delete gap at the equivalent cleanup point.
+   if(cleaning&&from===builder)await fs.readFile(path.join(builder,'builder.json'));
+   return rename(from,...args);
+  };
+  await assert.rejects(upgrade.applyUpgrade(plan,{assertCurrent:async()=>{
+   const backup=(await fs.readdir(project)).find(name=>name.startsWith('.zero-build-backup-'));
+   if(!backup||!(await fs.stat(path.join(project,backup,'.zero-build')).catch(()=>null)))return;
+   if((await fs.readdir(builder).catch(()=>[])).includes('builder.json')){cleaning=true;throw Error('cancelled for cleanup');}
+  }}),/cancelled for cleanup.*interrupted browser tools were kept at/i);
+  assert.equal(edited,true);
+  const incomplete=(await fs.readdir(project)).find(name=>name.startsWith('.zero-build-incomplete-'));
+  const kept=path.join(project,incomplete,'.zero-build','builder.json');
+  assert.deepEqual(await fs.readFile(kept),expected);
+  // An editor retaining the file handle can still save after rollback finishes.
+  await writer.truncate(0);await writer.write(Buffer.from('saved after rollback'),0,20,0);
+  assert.equal(await fs.readFile(kept,'utf8'),'saved after rollback');
+  assert.equal((await upgrade.planUpgrade({projectRoot:project,extensionPath})).oldProfileHash,plan.oldProfileHash);
+ }finally {fs.readFile=read;fs.rename=rename;await writer?.close();}
+});
+
+test('a destination created during staging remains untouched',async t=>{
+ const {project}=await fixture(t,{current:true}),builder=path.join(project,'.zero-build');await fs.rm(builder,{recursive:true});
+ const plan=await upgrade.planUpgrade({projectRoot:project,extensionPath});let raced=false;
+ await assert.rejects(upgrade.applyUpgrade(plan,{assertCurrent:async()=>{
+  if(raced||!(await fs.readdir(project)).some(name=>name.startsWith('.zero-build-stage-')))return;
+  raced=true;await fs.mkdir(builder);await fs.writeFile(path.join(builder,'student.txt'),'keep');
+ }}),{code:'EEXIST'});
+ assert.equal(await fs.readFile(path.join(builder,'student.txt'),'utf8'),'keep');
+});
+
+test('a linked replacement during installation is retained without writing or cleaning through it',async t=>{
+ const {project,root}=await missingRuntime(t),builder=path.join(project,'.zero-build'),external=path.join(root,'external'),moved=path.join(project,'moved');
+ await fs.mkdir(external);await fs.writeFile(path.join(external,'student.txt'),'keep');
+ const plan=await upgrade.planUpgrade({projectRoot:project,extensionPath});let raced=false;
+ await assert.rejects(upgrade.applyUpgrade(plan,{assertCurrent:async()=>{
+  if(raced)return;
+  const backup=(await fs.readdir(project)).find(name=>name.startsWith('.zero-build-backup-'));
+  if(!backup||!(await fs.stat(path.join(project,backup,'.zero-build')).catch(()=>null)))return;
+  if(!(await fs.readdir(builder).catch(()=>[])).includes('builder.json'))return;
+  raced=true;await fs.rename(builder,moved);await fs.symlink(external,builder);
+ }}),/symbolic links.*original builder remains at/i);
+ assert.equal(raced,true);assert.equal((await fs.lstat(builder)).isSymbolicLink(),true);
+ assert.deepEqual(await fs.readdir(external),['student.txt']);assert.equal(await fs.readFile(path.join(external,'student.txt'),'utf8'),'keep');
+ assert.ok((await fs.readdir(moved)).includes('builder.json'));
 });
