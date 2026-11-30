@@ -14,6 +14,13 @@ permission to publish from this ledger.
 | Windows Portable | The [0.5.93 Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.93) and [0.5.93 staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.93) both embed the exact kit from run 46172584662. | The school stages its preferred ZIP under its existing device policy. |
 | Windows standalone download | [0.5.77 unsigned preview](https://github.com/codepetca/zero/releases/tag/windows-preview-v0.5.77) and its [matching manual kit](https://github.com/codepetca/zero/releases/tag/windows-manual-v0.5.77) are public. | Hosted setup and JavaFX passed. Physical and school-managed Windows devices remain untested. |
 
+## Zero 0.5.94 local Game Jam sign-in candidate — 2026-11-30
+
+This candidate shows progress before opening the browser and allows recovery
+from a stalled sign-in on the Start Page. The published 0.5.93 kit remains the
+download fallback. The release candidate still needs a live sign-in trial with
+an existing GitHub account on the affected platform.
+
 ## Zero 0.5.93 full release — 2026-11-28
 
 [PR #448](https://github.com/codepetca/zero/pull/448) passed all 12 GitHub

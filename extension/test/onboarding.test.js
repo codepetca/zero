@@ -17,7 +17,7 @@ const settle = async predicate => {
     await new Promise(resolve=>setImmediate(resolve));
   }
 };
-async function fixture(t, {workosReceipt=false, workosRequired=workosReceipt, boundReceipt=false, studentExplorer=false, lesson=true, lessonFile='00-hello-world.md', activeEditor=false, zeroLaunch=false, openTabs=[], trackPanelTabs=false, tabsDuringPreparation=false, remembered=new Map(), practice=false, tutorial=false, setupCheck=false, externalResult=true, integratedBrowser=false, empty=false, profile, initialSession, repository=false, trusted, uploadMode, githubAccess=async()=>{}, unpublishedTutorials=false, staleTutorials=false, information=async()=>undefined, pick=async()=>undefined, input=async()=>'my-project', clone=async()=>undefined, create=async()=>({repository:{html_url:'https://github.com/student/my-project'}}), execute=async()=>undefined, openDialog, dispatchRegistered=false, reportChoice}={}) {
+async function fixture(t, {workosReceipt=false, workosRequired=workosReceipt, boundReceipt=false, studentExplorer=false, lesson=true, lessonFile='00-hello-world.md', activeEditor=false, zeroLaunch=false, openTabs=[], trackPanelTabs=false, tabsDuringPreparation=false, remembered=new Map(), practice=false, tutorial=false, setupCheck=false, externalResult=true, integratedBrowser=false, empty=false, profile, initialSession, repository=false, trusted, uploadMode, githubAccess=async()=>{}, unpublishedTutorials=false, staleTutorials=false, information=async()=>undefined, pick=async()=>undefined, input=async()=>'my-project', clone=async()=>undefined, create=async()=>({repository:{html_url:'https://github.com/student/my-project'}}), execute=async()=>undefined, openDialog, dispatchRegistered=false, reportChoice, realProvider=false, gameJamRequest, beforeReceiptRead}={}) {
   const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'zero-onboarding-')));
   if (typeof profile === 'function') profile=profile(root);
   t.after(()=>fs.rm(root,{recursive:true,force:true}));
@@ -41,7 +41,7 @@ async function fixture(t, {workosReceipt=false, workosRequired=workosReceipt, bo
   }
   if(lesson && !practice) {await fs.mkdir(path.join(root,'lessons')); await fs.writeFile(path.join(root,'lessons',lessonFile),'# First lesson');if(lessonFile==='00-hello-world.md')await fs.writeFile(path.join(root,'lessons/01-quiz.md'),'# Quiz');}
   const commands=new Map(),calls=[],errors=[],starts=[],ends=[],processEnds=[],launches=[],subscriptions=[],panels=[];
-  let webviewProvider, folderChanged, trustGranted, configurationChanged, sessionChanged, tabReads=0;
+  let webviewProvider, folderChanged, trustGranted, configurationChanged, sessionChanged, uriHandler, tabReads=0;
   let receiptChanged, receiptReads=0, savedReceipt=workosReceipt && {version:1,clientId:'client_01M70QJARN1KNAAYZS71R3C2HJ',id:'user_fixture',...(boundReceipt?{githubId:'17'}:{})};
   let session=initialSession, interactiveSession, authFailure=false;
   const authCalls=[],notices=[];
@@ -56,8 +56,9 @@ async function fixture(t, {workosReceipt=false, workosRequired=workosReceipt, bo
     tasks:{onDidStartTask:fn=>{starts.push(fn);return disposable();},onDidEndTask:fn=>{ends.push(fn);return disposable();},onDidEndTaskProcess:fn=>{processEnds.push(fn);return disposable();},registerTaskProvider:disposable,
       executeTask:async task=>{const active={task,terminate(){processEnds.forEach(fn=>fn({execution:active,exitCode:undefined}));ends.forEach(fn=>fn({execution:active}));}};launches.push(active);starts.forEach(fn=>fn({execution:active}));return active;}},
     ViewColumn:{One:1,Beside:2},Task,TaskScope:{Workspace:2},TaskGroup:{Build:{}},TaskRevealKind:{Always:1},TaskPanelKind:{Dedicated:2},ProcessExecution:class{},ShellExecution:class{},
-    EventEmitter:class{event(){}fire(){}dispose(){}},env:{openExternal:async uri=>{calls.push(['openExternal',uri]);return externalResult;}},Uri:{file:fsPath=>({fsPath}),parse:value=>({value})}
+    EventEmitter:class{event(){return disposable();}fire(){}dispose(){}},env:{openExternal:async uri=>{calls.push(['openExternal',uri]);return externalResult;}},Uri:{file:fsPath=>({fsPath}),parse:value=>({value})}
   };
+  vscode.window.registerUriHandler=handler=>{uriHandler=handler;return disposable();};
   if(reportChoice) {
     vscode.ConfigurationTarget={Global:1};
     vscode.workspace.getConfiguration=section=>({
@@ -88,12 +89,22 @@ async function fixture(t, {workosReceipt=false, workosRequired=workosReceipt, bo
     else delete project.template.scaffoldSha256;}
   }
   await fs.writeFile(path.join(extensionPath,'media/lesson-projects.json'),JSON.stringify(bundle));
-  const secrets=workosRequired ? {get:async()=>{receiptReads++;return savedReceipt && JSON.stringify(savedReceipt);},onDidChange:fn=>{receiptChanged=fn;return disposable();}} : undefined;
-  extension.activate({extensionPath,subscriptions,extensionMode:workosRequired?1:2,secrets,...(reportChoice?{globalStorageUri:{fsPath:path.join(root,'report-choice')}}:{}),globalState:profile?{get:key=>profile.get(key),update:async(key,value)=>profile.set(key,value)}:undefined,workspaceState:{get:key=>remembered.get(key),update:async(key,value)=>remembered.set(key,value)}},{repositoryLedgerFactory,env:zeroLaunch?{ZERO_KIT_DIR:root}:{},provider:appSessions(vscode,{dispose(){},async removeSession(){session=undefined;}}),repositories:{checkSetup:githubAccess,async create(value,options){calls.push(['createRepository',value]);return create(value,options);}},cloneRepository:async({signal,...value})=>{assert.ok(signal instanceof AbortSignal);calls.push(['cloneRepository',value]);return clone({...value,signal});}});
+  const secrets=workosRequired ? {
+    async get(key) {
+      receiptReads++;
+      if (key !== require('../src/desktop.cjs').STORAGE_KEY) return;
+      await beforeReceiptRead?.();
+      return savedReceipt ? JSON.stringify(savedReceipt) : undefined;
+    },
+    onDidChange:fn=>{receiptChanged=fn;return disposable();}
+  } : undefined;
+  const provider=realProvider?undefined:appSessions(vscode,{dispose(){},async removeSession(){session=undefined;}});
+  const globalStorageUri=(reportChoice||realProvider)?{scheme:'file',fsPath:path.join(root,'extension-storage')}:undefined;
+  extension.activate({extensionPath,subscriptions,extensionMode:workosRequired?1:2,secrets,globalStorageUri,globalState:profile?{get:key=>profile.get(key),update:async(key,value)=>profile.set(key,value)}:undefined,workspaceState:{get:key=>remembered.get(key),update:async(key,value)=>remembered.set(key,value)}},{repositoryLedgerFactory,env:zeroLaunch?{ZERO_KIT_DIR:root}:{},provider,gameJamRequest,repositories:{checkSetup:githubAccess,async create(value,options){calls.push(['createRepository',value]);return create(value,options);}},cloneRepository:async({signal,...value})=>{assert.ok(signal instanceof AbortSignal);calls.push(['cloneRepository',value]);return clone({...value,signal});}});
   const webview={html:'',onDidReceiveMessage:disposable};webviewProvider.resolveWebviewView({webview,onDidDispose:disposable});
   if(!empty && !profile)await settle(()=>remembered.has('zero.sidebarShown'));
   const finish=(active,exitCode)=>{processEnds.forEach(fn=>fn({execution:active,exitCode}));ends.forEach(fn=>fn({execution:active}));};
-  return {root,commands,calls,errors,outputLines,launches,webview,panels,get startPage(){return panels.find(panel=>panel.type==='zero.startPage');},get startState(){return this.startPage?.restored?.state;},remembered,finish,vscode,notices,authCalls,subscriptions,receiptReads:()=>receiptReads,setSession(value){session=value;sessionChanged({provider:{id:'zero-github'}});},setInteractiveSession(value){interactiveSession=value;},setFailure(value){authFailure=value;},tabReads:()=>tabReads,folderChanged:event=>folderChanged(event),grantTrust(){vscode.workspace.isTrusted=true;trustGranted();},setUploadMode(value){uploadMode=value;configurationChanged({affectsConfiguration:key=>key==='zero.uploadMode'});},clearWorkOSReceipt(){savedReceipt=undefined;receiptChanged({key:require('../src/desktop.cjs').STORAGE_KEY});}};
+  return {root,commands,calls,errors,outputLines,launches,webview,panels,get startPage(){return panels.find(panel=>panel.type==='zero.startPage');},get startState(){return this.startPage?.restored?.state;},remembered,finish,vscode,notices,authCalls,subscriptions,openUri:uri=>uriHandler.handleUri(uri),receiptReads:()=>receiptReads,setSession(value){session=value;sessionChanged({provider:{id:'zero-github'}});},setInteractiveSession(value){interactiveSession=value;},setFailure(value){authFailure=value;},tabReads:()=>tabReads,folderChanged:event=>folderChanged(event),grantTrust(){vscode.workspace.isTrusted=true;trustGranted();},setUploadMode(value){uploadMode=value;configurationChanged({affectsConfiguration:key=>key==='zero.uploadMode'});},clearWorkOSReceipt(){savedReceipt=undefined;receiptChanged({key:require('../src/desktop.cjs').STORAGE_KEY});}};
 }
 const identitySession = {id:'app', account:{id:'17', label:'student'}, accessToken:'MOCK_ONLY'};
 const identityConfigured = f => f.outputLines.includes('Set the missing Git commit identity for this project.');
@@ -275,7 +286,7 @@ test('saved first-use receipt permits offline local project open',async t=>{
   const f=await fixture(t,{empty:true,workosReceipt:true});
   await settle(()=>f.startState?.phase==='connect');
   assert.equal(f.startState.accountId,undefined);
-  await f.startPage.message({type:'action',action:'connect',token:f.startPage.restored.token});
+  await f.startPage.message({type:'action',action:'connect',signInToken:f.startPage.restored.signInToken});
   assert.ok(f.calls.some(([id])=>id==='zero.signInToGitHub'));
   await f.commands.get('zero.openLocalProject')();
   assert.ok(f.calls.some(([id,uri])=>id==='vscode.openFolder'&&uri.fsPath===f.root));
@@ -420,10 +431,10 @@ test('Start Page sign-in is explicit and retry needs no project or welcome modal
     f.errors.push(message);
     return 'Show Details';
   };
-  f.setFailure(true);await f.startPage.message({type:'action',action:'signIn',token:f.startPage.restored.token});assert.match(f.errors.at(-1),/cancelled or unavailable/);assert.doesNotMatch(f.errors.at(-1),/PRIVATE/);
+  f.setFailure(true);await f.startPage.message({type:'action',action:'signIn',signInToken:f.startPage.restored.signInToken});assert.match(f.errors.at(-1),/cancelled or unavailable/);assert.doesNotMatch(f.errors.at(-1),/PRIVATE/);
   assert.equal(f.outputLines.at(-1),null,'Show Details should open Zero Output');
   assert.match(f.outputLines.at(-2),/^If GitHub says “Sudo authentication failed”.*https:\/\/github\.com\/password_reset/);
-  f.setFailure(false);f.setInteractiveSession({id:'retry',account:{id:'18',label:'retry'},accessToken:'MOCK_ONLY'});await f.startPage.message({type:'action',action:'signIn',token:f.startPage.restored.token});assert.equal(f.startState.phase,'ready');assert.equal(f.startState.accountId,'18');assert.equal(f.startState.status,'');assert.doesNotMatch(f.webview.html,/data-command="zero.newProject"|data-command="zero.startProject"/);
+  f.setFailure(false);f.setInteractiveSession({id:'retry',account:{id:'18',label:'retry'},accessToken:'MOCK_ONLY'});await f.startPage.message({type:'action',action:'signIn',signInToken:f.startPage.restored.signInToken});assert.equal(f.startState.phase,'ready');assert.equal(f.startState.accountId,'18');assert.equal(f.startState.status,'');assert.doesNotMatch(f.webview.html,/data-command="zero.newProject"|data-command="zero.startProject"/);
   assert.equal(f.calls.filter(([id])=>id==='openExternal'||id==='createRepository').length,0);assert.equal(await fs.readFile(path.join(f.root,'zero.json'),'utf8'),'{}');
 });
 
@@ -778,6 +789,71 @@ test('an open Zero project shows its sidebar before sign-in and retains navigati
   assert.equal(sidebarReveals(), 3);
   assert.equal(f.notices.length, 1);
   assert.equal(f.launches.length, 0);
+});
+
+test('a student opening a Game Jam can cancel browser sign-in and retry from the same page', async t => {
+  const {followWorkOSLaunch} = require('./fixtures/workos-browser.cjs');
+  const event = {id:'jam-42',type:'game',title:'Moon Jam',rules:'Build a game.',revision:'a'.repeat(64),registrationOpen:true};
+  for (const [scenario,workosReceipt,boundReceipt] of [
+    ['new student',false,false], ['legacy Zero account',true,false], ['saved GitHub identity',true,true]
+  ]) await t.test(scenario, async t => {
+    let receiptGate, releaseReceipt;
+    t.after(()=>releaseReceipt?.());
+    const f = await fixture(t, {empty:true,workosRequired:true,workosReceipt,boundReceipt,realProvider:true,dispatchRegistered:true,
+      reportChoice:workosReceipt ? undefined : {updates:[]},
+      beforeReceiptRead:()=>receiptGate,
+      gameJamRequest:async url=>Response.json(url.endsWith('view=overview') ? {configured:true,event} : {configured:true,events:[event]})});
+    let launchUrl, cancelNotification;
+    f.vscode.ProgressLocation = {Notification:15};
+    f.vscode.window.withProgress = async (options, run) => {
+      assert.equal(options.cancellable,true);
+      return run({}, {onCancellationRequested(callback) {cancelNotification=callback;return disposable();}});
+    };
+    f.vscode.env.openExternal = async uri => {
+      const authorize = await followWorkOSLaunch(uri.value);
+      assert.equal(authorize.hostname,'api.workos.com');
+      launchUrl=uri.value;
+      return true;
+    };
+    await f.openUri({scheme:'vscode',authority:'zero.zero',path:'/jam/jam-42'});
+    const phase = workosReceipt ? 'connect' : 'signed-out';
+    const action = workosReceipt ? 'connect' : 'signIn';
+    await settle(()=>f.startState?.phase===phase);
+    const send = message => {
+      const {token,signInToken} = f.startPage.restored;
+      return f.startPage.message({...message,token,signInToken});
+    };
+    if (!workosReceipt) await send({type:'finishSetup',reporting:false});
+    receiptGate = new Promise(resolve=>{releaseReceipt=resolve;});
+    const first = send({type:'action',action});
+    await settle(()=>f.startState.signInProgress?.message==='Checking your saved GitHub connection…');
+    assert.equal(f.startState.signInProgress.canCancel,false);
+    assert.equal(f.startState.busy,true);
+    assert.equal(launchUrl,undefined);
+    releaseReceipt();
+    await settle(()=>launchUrl && f.startState.signInProgress?.message==='Finish signing in in your browser.');
+    const firstId = f.startState.signInProgress.id;
+    assert.equal(f.startState.signInProgress.canCancel,true);
+    assert.equal(f.startState.linkedJam.details.title,'Moon Jam');
+    assert.equal(f.startState.busy,true);
+    await send({type:'cancelSignIn',id:firstId});
+    await first;
+    await assert.rejects(fetch(launchUrl,{redirect:'manual'}));
+    assert.equal(f.startState.signInProgress,undefined);
+    assert.equal(f.startState.busy,false);
+    assert.equal(f.startState.linkedJam.details.title,'Moon Jam');
+
+    launchUrl=undefined;
+    const second = send({type:'action',action});
+    await settle(()=>launchUrl && f.startState.signInProgress);
+    assert.notEqual(f.startState.signInProgress.id,firstId);
+    await send({type:'cancelSignIn',id:firstId});
+    assert.equal((await fetch(new URL('/unavailable',launchUrl))).status,404);
+    cancelNotification();
+    await second;
+    assert.equal(f.startState.busy,false);
+    assert.equal(f.startState.phase,phase);
+  });
 });
 
 test('fresh setup shows the Start Page before sign-in and saves reporting without a popup', async t => {

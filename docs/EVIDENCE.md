@@ -1,3 +1,20 @@
+# Game Jam sign-in progress — 2026-11-30
+
+The Start Page shows browser sign-in progress beside its account action and
+can cancel the attempt while keeping the linked Game Jam open. Local source
+work is based on `655159d8f`. GPT-6.1 Terra at medium reasoning found that a
+jam update could discard a Cancel click. The targeted re-review confirmed the
+attempt-specific guard. One initial and one targeted review covered one fix
+batch. The [verification record](VERIFICATION.md#game-jam-sign-in-progress--2026-11-30)
+documents the local checks.
+
+GPT-6.2 Astra at high reasoning reproduced a sign-in click lost during a jam
+refresh and a reopened Start Page that stayed disabled after cancellation.
+A delayed saved-account read also left the Start Page busy with no status.
+The 0.5.94 local candidate scopes the click to the eligible account action,
+updates the open page when an attempt ends, and shows the saved-connection
+check before the browser starts.
+
 # Zero 0.5.93 full release — 2026-11-28
 
 Automatic browser-tool repair passed the [hosted Windows Jam check](https://github.com/codepetca/zero/actions/runs/46166607535/job/141045481904).

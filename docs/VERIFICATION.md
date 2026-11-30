@@ -1,3 +1,28 @@
+# Game Jam sign-in progress — 2026-11-30
+
+The registered Game Jam link and Start Page sign-in command were exercised on
+macOS with a stubbed editor and the real loopback listener. A new profile, a
+legacy Zero account and a saved GitHub identity all reached the browser
+handoff. Start Page cancellation closed the listener and kept the linked jam
+open for retry. The original notification could cancel the retried attempt.
+A page refresh could neither discard cancellation of the current attempt nor
+allow an old attempt to cancel a new one.
+
+The production Start Page renderer in the Zero Dev Chromium preview showed
+the waiting message, accepted **Cancel sign-in**, and re-enabled **Connect to
+GitHub** at 320 px with simulated sign-in state. All 215 focused extension
+tests and `npm run check` passed. The full `npm test` suite passed 2,844 tests
+with 155 skips after removing inherited Git configuration overrides from the
+test process.
+
+For the 0.5.94 candidate, regression tests dispatch a click after the jam list
+changes, reject a replay after account eligibility changes, and cancel from a
+replacement Start Page before retrying. The registered command also shows
+its preflight status during a delayed SecretStorage read, then makes Cancel
+available once the browser handoff starts. All 217 focused tests passed.
+Live sign-in with an existing GitHub account on the student's device needs
+separate verification.
+
 # Automatic repair on browser actions — 2026-11-28
 
 On macOS, the registered Export for Web command repaired a disposable Zero

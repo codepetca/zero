@@ -188,7 +188,8 @@ function activate(context, services = {}) {
   const sharedGitHubGrant = workOSConfiguration.required && workOSConfiguration.clientId &&
     workOSConfiguration.clientId === resolveWorkOSFirstUseConfiguration().clientId;
   let appProvider;
-  const firstUse = createWorkOSFirstUse({vscode, context, ...workOSConfiguration,
+  const trackSignIn = cancel => startPage?.trackSignIn(cancel);
+  const firstUse = createWorkOSFirstUse({vscode, context, ...workOSConfiguration, trackSignIn,
     ...(sharedGitHubGrant ? {connectGitHub:(authenticate, signal, reportProgress) =>
       appProvider?.connectWithWorkOS ? appProvider.connectWithWorkOS(authenticate, signal, reportProgress) : authenticate(signal)} : {}),
   });
@@ -424,7 +425,7 @@ function activate(context, services = {}) {
   let gitIdentityAccount, gitIdentityGeneration = 0, gitIdentityRequest;
   const appConfiguration = githubAppConfiguration();
   appProvider = services.provider || (appConfiguration ? createGitHubAppProvider({
-    vscode, context, configuration:appConfiguration,
+    vscode, context, configuration:appConfiguration, trackSignIn,
     ...(firstUse.enabled ? {assertBinding:firstUse.assertBinding} : {}),
     ...(sharedGitHubGrant ? {requestWorkOSGrant:firstUse.requestGitHubGrant,disconnectWorkOS:firstUse.disconnectUnderLock} : {}),
     onDiagnostic:message=>output.appendLine(message),
@@ -617,20 +618,29 @@ function activate(context, services = {}) {
   }
   async function signIn(changeAccount = false) {
     if (disposed || isBusy()) return;
-    signingIn = true; refresh();
+    signingIn = true;
+    const showPreflight = trackSignIn();
     try {
+      showPreflight?.('Checking your saved GitHub connection…');
+      refresh();
       if (disposed) return;
       if (!appProvider) throw new Error('The Codepet GitHub App is not configured in this Zero release. Local running still works.');
       if (changeAccount && auth.sessionId) {await appProvider.removeSession(auth.sessionId);await auth.refresh();}
       if (sharedGitHubGrant) startPage.show();
       else await actions['zero.startPage']();
       await auth.refresh();
+      if (disposed) return;
       if (!auth.signedIn) await auth.signIn(false);
+      showPreflight?.();
       await configureProjectGitIdentity();
       if (!disposed) {await githubReadiness.refresh();output.appendLine(auth.status);try {await rememberOpened({projectPath:await project()});}catch{}}
     } catch (error) {
       if (!disposed) throw error;
-    } finally { signingIn = false; if (!disposed) refresh(); }
+    } finally {
+      signingIn = false;
+      showPreflight?.();
+      if (!disposed) refresh();
+    }
   }
   async function recheckGitHubConnection() {
     if (disposed || isBusy() || !auth.verificationUnavailable) return;
