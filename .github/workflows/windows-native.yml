@@ -22,7 +22,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PREPARATION_RUN: ${{ inputs.preparation_run_id }}
-          SOURCE_SHA: 21716d30a4244185ac42a21f2996386d000aa907
+          SOURCE_SHA: 929e7d129e5e8e8a2b2c4643c7e7ee4b4932b2df
         run: |
           $ErrorActionPreference = 'Stop'
           if ($env:PREPARATION_RUN -notmatch '^[0-9]+$') { throw 'Invalid run ID.' }
@@ -39,7 +39,7 @@ jobs:
       - name: Trial exact bundle cold and warm
         shell: powershell
         env:
-          SOURCE_SHA: 21716d30a4244185ac42a21f2996386d000aa907
+          SOURCE_SHA: 929e7d129e5e8e8a2b2c4643c7e7ee4b4932b2df
         run: |
           $bundle = @(Get-ChildItem prepared -Filter '*-bundled-x64.zip')
           if ($bundle.Count -ne 1) { throw 'Expected one Complete ZIP.' }
