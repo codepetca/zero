@@ -10,6 +10,9 @@ import {selectJamPagesBinding} from './jam-pages-policy.mjs';
 import {createLocalJamAuthority,createHostedJamAuthority} from './jams-local-authority.mjs';
 
 const unavailable=()=>{throw new JamError(503,'The production jam authority is unavailable.');};
+const connectionTimeoutMs=5_000;
+// Leave time for the identity query after a slow connection or pool checkout.
+const identityTimeoutMs=connectionTimeoutMs+1_000;
 const hosted=['VERCEL','VERCEL_ENV','AWS_LAMBDA_FUNCTION_NAME','AWS_EXECUTION_ENV','K_SERVICE','K_REVISION','FUNCTION_TARGET','FUNCTION_NAME','CF_PAGES','CF_WORKER','NETLIFY','DYNO','RENDER','FLY_APP_NAME','RAILWAY_ENVIRONMENT'];
 const keys=['ZERO_JAMS_PRODUCTION_AUTHORITY','ZERO_JAMS_PRODUCTION_PROJECT_REF','ZERO_JAMS_PRODUCTION_CREATOR_OID','ZERO_JAMS_PRODUCTION_ADMIN_OID','ZERO_JAMS_PRODUCTION_PG_HOST','ZERO_JAMS_PRODUCTION_PG_PORT','ZERO_JAMS_PRODUCTION_PG_DATABASE','ZERO_JAMS_PRODUCTION_PG_ROLE','ZERO_JAMS_PRODUCTION_PG_EPOCH','ZERO_JAMS_PRODUCTION_PG_CA_PEM','ZERO_JAMS_PRODUCTION_PG_URI'];
 const forbidden=env=>Object.keys(env).some(key=>/^PG[A-Z0-9_]*$/.test(key)||/^ZERO_JAMS_LOCAL_/.test(key)||/^ZERO_JAMS_STAGING_/.test(key)||/^NEXT_PUBLIC_ZERO_JAMS_PRODUCTION_/.test(key));
@@ -120,14 +123,14 @@ export function createProductionPostgresAuthoritySelector({env=process.env,now=D
   }
   Object.freeze(facade);
   async function checkIdentity(){
-    let client,released=false,stopped=false,timer;const expires=performance.now()+2000;
+    let client,released=false,stopped=false,timer;const expires=performance.now()+identityTimeoutMs;
     const release=destroy=>{if(client&&!released){released=true;client.release(destroy);}};
     const check=()=>{guard();if(stopped||performance.now()>=expires)unavailable();};
     const work=Promise.resolve().then(()=>{check();return pool.connect();}).then(async value=>{
       client=value;if(stopped){release(true);unavailable();}
       check();return client.query(identitySql,[pinned.creatorOid,pinned.adminOid]);
     });
-    const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>{stopped=true;try{release(true);}catch{}reject(new Error('Production identity timed out.'));},2000);});
+    const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>{stopped=true;try{release(true);}catch{}reject(new Error('Production identity timed out.'));},identityTimeoutMs);});
     try{
       const result=await Promise.race([work,deadline]);check();
       const rows=result?.rows,row=rows?.[0];
@@ -145,7 +148,7 @@ export function createProductionPostgresAuthoritySelector({env=process.env,now=D
       let timer;const expires=performance.now()+2000;
       const creation=Promise.resolve().then(()=>{guard();if(performance.now()>=expires)unavailable();return poolFactory({host:pinned.host,port:Number(pinned.port),database:pinned.database,user:pinned.user,password:()=>pinned.password,
         ssl:{ca:pinned.ca,rejectUnauthorized:true,servername:pinned.host,checkServerIdentity,minVersion:'TLSv1.2'},application_name:'zerojams-production',
-        max:2,connectionTimeoutMillis:2000,idleTimeoutMillis:10000,allowExitOnIdle:true,query_timeout:5000});});
+        max:2,connectionTimeoutMillis:connectionTimeoutMs,idleTimeoutMillis:10000,allowExitOnIdle:true,query_timeout:5000});});
       const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Production pool setup timed out.')),2000);});
       let value;
       try{value=await Promise.race([creation,deadline]);if(performance.now()>=expires)unavailable();}
