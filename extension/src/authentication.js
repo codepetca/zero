@@ -59,6 +59,14 @@ function ownedProviderApi(provider, binding) {
       await binding?.assertBinding(created.account.id);
       return created;
     },
+    async renewRejectedSession(providerId, requestedScopes, rejectedSession, signal) {
+      if (providerId !== 'zero-github') throw new Error('Unsupported authentication provider');
+      if (!provider?.renewRejectedSession) return undefined;
+      await binding?.assertBinding(rejectedSession.accountId);
+      const session = await provider.renewRejectedSession(rejectedSession, requestedScopes, signal);
+      if (session) await binding?.assertBinding(session.account.id);
+      return session;
+    },
     onDidChangeSessions(listener) {
       return provider ? provider.onDidChangeSessions(() => listener({provider:{id:'zero-github'}})) : {dispose(){}};
     }
@@ -75,17 +83,28 @@ function createAuthentication(api, onChange = () => {}, requestedScopes = scopes
     pendingRequests++;
     const next = queue.then(async () => {
       if (disposed) return;
+      const rejectedSession = options.rejectedSession;
+      if (rejectedSession && (options.signal?.aborted || current && current.accountId !== rejectedSession.accountId)) return;
       let session;
       try {
         const lookupOptions = account ? {...options,account} : options;
-        const source = expected && api.getSessionForOperation
-          ? await api.getSessionForOperation(providerId, sessionScopes, expected, lookupOptions)
-          : await api.getSession(providerId, sessionScopes, lookupOptions);
+        let source;
+        if (rejectedSession && api.renewRejectedSession) {
+          source = await api.renewRejectedSession(providerId, sessionScopes, rejectedSession, options.signal);
+        } else if (expected && api.getSessionForOperation) {
+          source = await api.getSessionForOperation(providerId, sessionScopes, expected, lookupOptions);
+        } else {
+          source = await api.getSession(providerId, sessionScopes, lookupOptions);
+        }
+        if (!source && rejectedSession && options.signal?.aborted) return;
         session = snapshot(source);
         if (session) verifiedSessions.set(session, source);
         unavailable = false; lastError = undefined;
       }
-      catch (error) { unavailable = true; lastError = error; }
+      catch (error) {
+        if (rejectedSession && options.signal?.aborted) return;
+        unavailable = true; lastError = error;
+      }
       if (disposed) return;
       if (!same(current, session)) revision++;
       current = session; onChange();
@@ -131,6 +150,13 @@ function createAuthentication(api, onChange = () => {}, requestedScopes = scopes
       await request({silent:true}, undefined, 'capture');
       if (!current) throw new Error(changedMessage);
       return Object.freeze({session: current, revision});
+    },
+    async renewRejected(ticket, signal) {
+      if (!api.renewRejectedSession || !verifiedSessions.has(ticket.session)) throw new Error(changedMessage);
+      signal?.throwIfAborted();
+      const session = await request({silent:true, rejectedSession:ticket.session, signal}, undefined, 'capture');
+      if (!session || !same(current, session)) throw new Error(changedMessage);
+      return Object.freeze({session, revision});
     },
     async assertCurrent(ticket) {
       assertCurrentNow(ticket);

@@ -8,6 +8,7 @@ const {createGitHubAppProvider}=require('../src/github-app/provider');
 const {githubAppConfiguration}=require('../src/github-app/config');
 const {SECRET_KEY}=require('../src/github-app/credential-store');
 const {createAuthentication,ownedProviderApi}=require('../src/authentication');
+const {createHubPublishListing}=require('../src/hub-publish-listing');
 const {createDesktopAccounts,STORAGE_KEY}=require('../src/desktop.cjs');
 const {createWorkOS}=require('../src/workos.cjs');
 const {createWorkOSFirstUse}=require('../src/workos-first-use');
@@ -57,6 +58,32 @@ test('real browser client/server modules complete PKCE, store a separate browser
  f.advance();const [renewed]=await f.provider.getSessions([]);assert.equal(renewed.accessToken,'ghu_rotatedabcdefgh');assert.equal(f.refreshes,1);
  saved=JSON.parse(f.data.get(SECRET_KEY));assert.equal(saved.flow,'browser');assert.equal(saved.refreshToken,'ghr_rotatedabcdefgh');
  assert.equal(f.calls.some(url=>url==='https://github.com/login/oauth/access_token'),false);
+});
+
+test('a rejected ZeroHub listing renews its still-unexpired GitHub token and resends the same Pages run',async t=>{
+ const f=await fixture(t);
+ const auth=createAuthentication(ownedProviderApi(f.provider));
+ t.after(()=>auth.dispose());
+ await auth.signIn();
+ const attempts=[];
+ const list=createHubPublishListing(auth,async(url,options)=>{
+  if(url.endsWith('/capability'))return Response.json({enabled:true});
+  attempts.push(options);
+  return attempts.length===1
+   ? Response.json({code:'github-user-token-rejected'},{status:401})
+   : Response.json({status:'listed'});
+ });
+ const saved={account:'42',sha:'a'.repeat(40),url:'https://learner.github.io/app/',
+  resume:{repository:'https://github.com/learner/app',repositoryId:3,runId:7}};
+ const result=await list(saved,{signal:new AbortController().signal,beforeSend:()=>{}});
+ assert.equal(result.status,'listed');
+ assert.equal(attempts.length,2);
+ assert.equal(attempts[0].headers.Authorization,'Bearer '+pair.access_token);
+ assert.equal(attempts[1].headers.Authorization,'Bearer ghu_rotatedabcdefgh');
+ assert.equal(attempts[0].body,attempts[1].body);
+ assert.equal(JSON.parse(f.data.get(SECRET_KEY)).accessToken,'ghu_rotatedabcdefgh');
+ assert.equal(f.refreshes,1);
+ assert.equal(f.opens.length,1);
 });
 
 test('one WorkOS callback connects Zero and GitHub, and saved access renews without a browser',async t=>{

@@ -1,3 +1,19 @@
+# ZeroHub listing credential recovery — 2026-11-30
+
+Focused editor authentication, publishing, Game Jam and website suites passed
+276 tests with two skips. The separately exercised listing suite passed all
+17 tests against a disposable Postgres instance. Website typecheck and root
+`npm run check` passed. Browser tools matched the reviewed baseline,
+`origin/main`, and the shipped Zero 0.5.93 VSIX.
+
+The tests exercise renewal of an unexpired token after a confirmed rejection,
+the exact same Pages receipt on retry, account changes, cancellation, and a
+queued sign-out between credential capture and sending the request. The
+provider-error test distinguishes invalid tokens from GitHub App authentication
+and throttling responses. Production accepted both newly issued and renewed
+credentials. The Pages proof used the maintainer's live fixture and an in-memory
+test store. Classroom accounts and Windows remain unverified. This change is local.
+
 # Game Jam sign-in progress — 2026-11-30
 
 The registered Game Jam link and Start Page sign-in command were exercised on
