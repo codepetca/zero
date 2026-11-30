@@ -81,6 +81,23 @@ test('management uses the signed-in owner and rejects cross-origin or bearer man
   assert.deepEqual(await response.json(), {status:'listed'});
 });
 
+test('desktop listings distinguish an invalid user token from an unavailable GitHub App token check', async () => {
+  for (const [githubStatus, expected] of [[404,401], [401,503], [422,503], [429,503]]) {
+    const request = new Request(origin+'/api/hub/listings', {
+      method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer '+token},
+      body:JSON.stringify({action:'publish', ...receipt})
+    });
+    const response = await hubListingsResponse(request, {
+      env, getStore:()=>({savePublication:async()=>assert.fail('A failed token check cannot create a listing')}),
+      verify:async()=>assert.fail('A failed token check cannot authorize Pages verification'),
+      tokenOwner:(token, config, signal)=>checkListingToken(token, config, signal,
+        async()=>new Response(null, {status:githubStatus}))
+    });
+    assert.equal(response.status, expected, `GitHub returned ${githubStatus}`);
+    assert.equal((await response.json()).code, githubStatus===404 ? 'github-user-token-rejected' : undefined);
+  }
+});
+
 test('public listing reads exclude transferred, newly held and concurrently unlisted projects', async () => {
   const entries = Array.from({length:4}, (_,i)=>({order:String(i+1), repositoryId:String(21+i),
     repositoryUrl:'https://github.com/student/game-'+i, accountId:'6', title:'game-'+i,

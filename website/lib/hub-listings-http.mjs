@@ -10,7 +10,7 @@ import {jamsPreviewAvailable} from './jams-visibility.mjs';
 import {createHubRequestDeadline} from './hub-request-deadline.mjs';
 
 const unavailable = () => json({error:'ZeroHub app listings are temporarily unavailable. Try again.'}, 503);
-const authRequired = () => json({error:'Sign in with GitHub to manage your apps.'}, 401);
+const authRequired = code => json({error:'Sign in with GitHub to manage your apps.', ...(code ? {code} : {})}, 401);
 const invalid = () => json({error:'Invalid app listing request.'}, 400);
 const validCursor = value => listingId(value) && BigInt(value) <= 9223372036854775807n;
 const manageActions = new Set(['protect', 'unprotect', 'move', 'unlist', 'list']);
@@ -184,8 +184,22 @@ export async function hubListingsResponse(request, {
     if (desktop) {
       const receipt = listingReceipt(body);
       if (body?.action !== 'publish' || !receipt) return invalid();
-      account = await tokenOwner(token, config, signal);
-      if (!account) return authRequired();
+      try {
+        account = await tokenOwner(token, config, signal);
+      } catch (error) {
+        if (env.VERCEL_ENV === 'production') {
+          // Log only fixed categories and a provider status, never the receipt
+          // or credentials. A provider failure is distinct from token rejection.
+          const githubStatus = error?.code === 'github-app-token-check' &&
+            Number.isInteger(error.status) && error.status >= 100 && error.status <= 599 ? error.status : undefined;
+          console.warn('ZeroHub listing token check unavailable', {githubStatus});
+        }
+        return unavailable();
+      }
+      if (!account) {
+        if (env.VERCEL_ENV === 'production') console.warn('ZeroHub listing user token rejected');
+        return authRequired('github-user-token-rejected');
+      }
       const publication = await verify(receipt, {account, token, signal});
       if (!publication) return json({error:'The published app could not be verified.'}, 409);
       signal.throwIfAborted();

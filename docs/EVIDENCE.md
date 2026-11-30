@@ -1,3 +1,30 @@
+# ZeroHub listing credential recovery — 2026-11-30
+
+Live Projects discovery returned 11 listed apps and one maintained example
+with no continuation. Six production listing requests returned HTTP 401
+immediately after successful capability checks. Those logs contain neither
+the upstream reason nor a count of distinct students. Game Jam submissions use
+a separate route and remain private until the gallery reveal.
+
+Production accepted freshly issued and renewed Codepet Zero GitHub App user
+tokens during owner-account checks. A deliberately incorrect repository ID
+stopped each check before a listing write. The owner's actual Pages receipt
+passed the local handler with live GitHub verification and a test store.
+
+The website now distinguishes a rejected user token from a GitHub App token
+check outage. Server logs report the outcome and provider status without
+recording credentials or receipts. The editor can renew a rejected token for
+the same owner and retry the saved Pages receipt once. If manual reconnection
+is needed, it keeps the receipt and directs the student to sign out and back
+in. See [verification](VERIFICATION.md#zerohub-listing-credential-recovery--2026-11-30).
+
+Against `e747c4daf`, initial reviews by GPT-6.1 Sol and GPT-6.1 Terra at high
+reasoning found a retry dispatch race and unclear reconnect guidance. One fix
+batch moved the credential check to just before dispatch and corrected the
+guidance. One targeted Sol review at high reasoning accepted source and test
+diff `8d90cef34db0ff40732484392eab23ef3f5e373a` with no new findings. Three
+review turns covered this follow-up. Per-review token usage was unavailable.
+
 # Game Jam sign-in progress — 2026-11-30
 
 The Start Page shows browser sign-in progress beside its account action and

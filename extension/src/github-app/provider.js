@@ -87,16 +87,18 @@ function createGitHubAppProvider({vscode, context, configuration, fetchImpl = gl
     if (pendingRemovals) throw failure('connection-removing', 'Zero is signing out of GitHub. Wait for sign-out to finish before signing in again.');
   }
   const recordKey = record => JSON.stringify(configurationKey(record));
-  async function load(signal, expected) {
+  async function load(signal, expected, rejection) {
     assertAvailable(signal);
     return withLock(async () => {
       assertAvailable(signal);
+      if (rejection?.signal?.aborted) return [];
       // Always reread under the cross-window lock, including after a waiter wins.
       let record;
       try { record = await store.read(); }
       catch (error) { invalidate(); throw error; }
       assertAvailable(signal);
       if (!record) { invalidate(); return []; }
+      if (rejection && record.account.id !== rejection.session.accountId) return [];
       await assertBinding(record.account.id);
       assertAvailable(signal);
       if (record.state !== 'active' || record.refreshExpiresAt <= now()) { invalidate(); return []; }
@@ -120,12 +122,15 @@ function createGitHubAppProvider({vscode, context, configuration, fetchImpl = gl
         assertAvailable(signal);
         return [expected];
       }
-      if (record.expiresAt <= now() + 60000) {
+      const rejected = rejection?.session;
+      const renewRejected = rejected?.id === record.sessionId && rejected.accessToken === record.accessToken;
+      if (renewRejected || record.expiresAt <= now() + 60000) {
         const original = record;
         // This write precedes dispatch: a crash/timeout has an uncertain outcome,
         // so restart must reconnect rather than reuse a rotating refresh token.
         await assertBinding(record.account.id);
         assertAvailable(signal);
+        if (rejection?.signal?.aborted) return [];
         await store.write({...record, state:'refreshing'});
         assertAvailable(signal);
         try {
@@ -307,6 +312,12 @@ function createGitHubAppProvider({vscode, context, configuration, fetchImpl = gl
       assertAvailable();
       const sessions = await operation(controller => load(controller.signal, expected));
       return options?.account ? sessions.filter(value => value.account.id === options.account.id) : sessions;
+    },
+    async renewRejectedSession(session, scopes, signal) {
+      supportedScopes(scopes);
+      if (!configuration || disposed) return undefined;
+      const sessions = await operation(controller => load(controller.signal, undefined, {session, signal}));
+      return sessions[0];
     },
     // First use already owns an editor progress notification. Run the same
     // credential transaction around that explicit WorkOS browser connection.
