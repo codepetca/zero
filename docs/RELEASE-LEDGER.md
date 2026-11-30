@@ -1,18 +1,41 @@
 # Zero release ledger
 
-Last reconciled 2026-11-28 (America/Toronto). This is a dated working record,
+Last reconciled 2026-11-30 (America/Toronto). This is a dated working record,
 not proof of current live status. Before reporting or releasing, check the live
 service, exact source revision and applicable release gates. Do not infer
 permission to publish from this ledger.
 
 | Surface | Last verified state | What's next |
 | --- | --- | --- |
-| GitHub manual kit | [Zero 0.5.93](https://github.com/codepetca/zero/releases/tag/v0.5.93) is public. Its three downloads match preparation run 46172584662. | Preserve the published kit, starter and VSIX. |
-| Website | This promotion selects the verified 0.5.93 Mac installer and signed build 92 feed. [Downloads](https://zero.codepet.ca/downloads) | Verify the live download link and feed after deployment. |
-| Mac installer | [0.5.93](https://github.com/codepetca/zero/releases/tag/setup-v0.5.93) is public. Its signed, stapled DMG and both Git source archives match the sealed files. | Preserve the published DMG and source companions. |
+| GitHub manual kit | [Zero 0.5.95](https://github.com/codepetca/zero/releases/tag/v0.5.95) is public. Its three downloads match preparation run 46515277004. | Preserve the published kit, starter and VSIX. |
+| Website | The 0.5.95 Mac installer and signed build 94 appcast are live. The Windows Store remains on its separate release cycle. [Downloads](https://zero.codepet.ca/downloads) | Verify the matching 0.5.95 Portable download links after metadata deployment. |
+| Mac installer | [0.5.95](https://github.com/codepetca/zero/releases/tag/setup-v0.5.95) is public. Its signed, stapled DMG and both Git source archives match the sealed files. | Preserve the published DMG and source companions. |
 | Windows Store | Zero Studio 1.5.93.0 x64 is public. A clean Windows runner installed the exact Store-signed package and passed first run with Git. [Public installation run](https://github.com/codepetca/zero/actions/runs/46176375076) | Verify the website update feed after deployment. |
-| Windows Portable | The [0.5.93 Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.93) and [0.5.93 staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.93) both embed the exact kit from run 46172584662. | The school stages its preferred ZIP under its existing device policy. |
+| Windows Portable | The [0.5.95 Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.95) and [0.5.95 staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.95) both embed the exact kit from run 46515277004. | The school stages its preferred ZIP under its existing device policy. |
 | Windows standalone download | [0.5.77 unsigned preview](https://github.com/codepetca/zero/releases/tag/windows-preview-v0.5.77) and its [matching manual kit](https://github.com/codepetca/zero/releases/tag/windows-manual-v0.5.77) are public. | Hosted setup and JavaFX passed. Physical and school-managed Windows devices remain untested. |
+
+## Zero 0.5.95 ZeroHub publishing recovery — 2026-11-30
+
+[PR #455](https://github.com/codepetca/zero/pull/455) deployed the ZeroHub
+token-check fix from `1f82095ec`. Production returned the new credential
+rejection code on a controlled invalid-token request. The editor and version
+change passed their reviewed source gates in [PR #456](https://github.com/codepetca/zero/pull/456).
+
+[Preparation run 46515277004](https://github.com/codepetca/zero/actions/runs/46515277004)
+sealed the kit, starter, VSIX, and Windows Portable candidates at `929e7d129`.
+Project → New passed with the current public starter. The [exact Windows trial](https://github.com/codepetca/zero/actions/runs/46515389763)
+passed cold and warm launch with the Complete ZIP above. The prior and current
+bundles had 5,896 byte-identical tool and license files. The new source companion
+verified all 68 corresponding archives. Public Portable and kit downloads
+matched the sealed sizes and hashes.
+
+The Mac build source `21716d30` has the same tree as `929e7d129`. Apple accepted
+notarization `4713af6f-f55e-4a35-87bb-0148e0dd03b4`. The published stapled DMG
+and source archives matched their sealed bytes on anonymous download. Its
+embedded VSIX matched the one installed in the isolated verification editor.
+[PR #457](https://github.com/codepetca/zero/pull/457) deployed the signed feed,
+and the live appcast matched the sealed SHA-256. A live editor publish that
+creates a new public ZeroHub card awaits interactive acceptance.
 
 ## Zero 0.5.94 local Game Jam sign-in candidate — 2026-11-30
 
