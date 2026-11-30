@@ -15,6 +15,12 @@ The 0.5.94 local candidate scopes the click to the eligible account action,
 updates the open page when an attempt ends, and shows the saved-connection
 check before the browser starts.
 
+Astra at high reasoning re-reviewed `a9da4ae66` and found all three findings
+resolved. The first CI run found that the saved-commit sync test double needed
+the new Start Page interface. Updating that fixture kept the production code
+unchanged. The focused sync, onboarding and Start Page rerun passed 282 tests
+with 11 skips.
+
 # Zero 0.5.93 full release — 2026-11-28
 
 Automatic browser-tool repair passed the [hosted Windows Jam check](https://github.com/codepetca/zero/actions/runs/46166607535/job/141045481904).
