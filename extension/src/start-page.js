@@ -19,6 +19,7 @@ const COMMANDS = Object.freeze({
 });
 const CLOUD = new Set(['new', 'clone', 'joinGameJam']);
 const JAM_ACTIONS = new Set(['joinGameJam','continueGameJam','selectGameJam','continueLinkedJam']);
+const SIGN_IN_ACTIONS = new Set(['signIn','connect']);
 
 // This view owns navigation only. The existing commands retain setup, account,
 // destination and project checks; recent entries come only from the host's list.
@@ -29,9 +30,23 @@ function createStartPage(vscode, {getState = () => ({}), listRecent = async () =
   updateRecovery = nativeUpdateRecovery()} = {}) {
   let panel, disposed = false, ready = false, inFlight = false, revision = 0;
   let token, signature, choiceSignature, recentAccount, recent = [], recentState = 'empty', recentRequest = 0, loading;
+  let signInToken, publishedSignInAction;
   let failure, retry;
   let jams = [], jamState = 'loading', jamRequest, jamCheckedAt = 0;
   let linkedJam, linkRequest;
+  const signIns = new Map();
+  let signInSequence = 0;
+  const activeSignIn = () => [...signIns.values()].at(-1);
+
+  function trackSignIn(cancel) {
+    const id = ++signInSequence;
+    return message => {
+      if (disposed) return;
+      if (message) signIns.set(id, {id, message, cancel});
+      else signIns.delete(id);
+      publish();
+    };
+  }
 
   let savingChoice = false, choiceError = '';
   const choices = new Map();
@@ -50,10 +65,12 @@ function createStartPage(vscode, {getState = () => ({}), listRecent = async () =
     const disconnected = phase === 'signed-out' || phase === 'connect';
     const accountId = !disconnected && /^[1-9]\d*$/.test(String(value.accountId || '')) ? String(value.accountId) : undefined;
     const jamReview = accountId && typeof value.jamReview?.title === 'string' ? value.jamReview : null;
+    const signIn = activeSignIn();
     return {
       phase, accountId,
       accountLabel: accountId && typeof value.accountLabel === 'string' ? value.accountLabel : '',
-      busy: Boolean(value.busy || inFlight),
+      busy: Boolean(value.busy || inFlight || signIn),
+      signInProgress: signIn && {id:signIn.id, message:signIn.message, canCancel:Boolean(signIn.cancel)},
       firstLaunch: savingChoice || needsFirstRunChoice(),
       savingChoice,
       choiceError,
@@ -82,6 +99,11 @@ function createStartPage(vscode, {getState = () => ({}), listRecent = async () =
       token = crypto.randomBytes(18).toString('hex');
       revision++;
     }
+    const nextSignInAction = signInAction(snapshot);
+    if (publishedSignInAction !== nextSignInAction) {
+      publishedSignInAction = nextSignInAction;
+      signInToken = nextSignInAction && crypto.randomBytes(18).toString('hex');
+    }
     const nextChoices = JSON.stringify([snapshot.accountId, items]);
     if (nextChoices !== choiceSignature) {
       choiceSignature = nextChoices;
@@ -91,7 +113,7 @@ function createStartPage(vscode, {getState = () => ({}), listRecent = async () =
     data.recent = data.recent.map((item, index) => ({...item, id: [...choices.keys()][index]}));
     if (ready && (force || next !== lastSent)) {
       lastSent = next;
-      try {Promise.resolve(target.webview.postMessage({type:'state', token, revision, state:data})).catch(() => {});} catch {}
+      try {Promise.resolve(target.webview.postMessage({type:'state', token, signInToken, revision, state:data})).catch(() => {});} catch {}
     }
   }
   let lastSent;
@@ -193,6 +215,12 @@ function createStartPage(vscode, {getState = () => ({}), listRecent = async () =
     return loading || Promise.resolve();
   }
 
+  function signInAction(snapshot) {
+    if (snapshot.busy || snapshot.firstLaunch) return;
+    if (snapshot.phase === 'signed-out') return 'signIn';
+    if (snapshot.phase === 'connect') return 'connect';
+  }
+
   function allowed(action, snapshot) {
     if (snapshot.busy) return false;
     if (action === 'continueGameJam') return snapshot.phase==='ready' && Boolean(snapshot.jamReview);
@@ -200,8 +228,7 @@ function createStartPage(vscode, {getState = () => ({}), listRecent = async () =
       (linkedJam?.details?.registrationOpen || linkedJam?.details?.projectsOpen));
     if (CLOUD.has(action) || action === 'selectGameJam') return snapshot.phase === 'ready' && Boolean(snapshot.accountId);
     if (action === 'local' || action === 'tutorials') return Boolean(snapshot.accountId);
-    if (action === 'signIn') return snapshot.phase === 'signed-out';
-    if (action === 'connect') return snapshot.phase === 'connect';
+    if (SIGN_IN_ACTIONS.has(action)) return signInAction(snapshot) === action;
     if (action === 'setup') return snapshot.phase === 'verification-unavailable' || Boolean(snapshot.accountId) && ['install', 'unavailable'].includes(snapshot.phase);
     return false;
   }
@@ -254,12 +281,29 @@ function createStartPage(vscode, {getState = () => ({}), listRecent = async () =
     } finally {
       inFlight = false;
       if (current(target)) await refresh({recent:true});
+      else publish();
     }
   }
 
   async function receive(target, message) {
     if (!current(target) || !message || typeof message !== 'object') return;
     if (message.type === 'ready') {ready = true;publish(true);return;}
+    if (message.type === 'cancelSignIn') {
+      // A jam or progress update can change the page token while this button
+      // is still visible. Only the currently displayed attempt can be stopped.
+      const signIn = activeSignIn();
+      if (ready && signIn && message.id === signIn.id) signIn.cancel?.();
+      return;
+    }
+    if (message.type === 'action' && SIGN_IN_ACTIONS.has(message.action)) {
+      // The page token also tracks Jam results. A sign-in click only depends
+      // on the visible account action and its eligibility at dispatch time.
+      if (ready && signInToken && message.signInToken === signInToken && message.action === publishedSignInAction) {
+        return dispatch(target, message.action);
+      }
+      publish();
+      return;
+    }
     if (message.token !== token || typeof token !== 'string') return;
     // Detect drift even when the caller has not refreshed the view yet.
     const snapshot = state();
@@ -303,7 +347,7 @@ function createStartPage(vscode, {getState = () => ({}), listRecent = async () =
       publish();
       try {await executeAction('zero.checkForUpdates');}
       catch (error) {report('Could not check for updates.', error?.message || String(error));}
-      finally {inFlight = false;if (current(target)) publish();}
+      finally {inFlight = false;publish();}
     }
     if (message.type === 'retry' && retry && !retry.checkForUpdates && retry.accountId === snapshot.accountId) {
       return dispatch(target, retry.action, retry.choice, retry.jamId);
@@ -317,6 +361,8 @@ function createStartPage(vscode, {getState = () => ({}), listRecent = async () =
     panel = target;
     ready = false;
     signature = undefined;
+    publishedSignInAction = undefined;
+    signInToken = undefined;
     choiceSignature = undefined;
     lastSent = undefined;
     choiceError = '';
@@ -371,10 +417,10 @@ function createStartPage(vscode, {getState = () => ({}), listRecent = async () =
   });
 
   return {
-    show, refresh, showStarterMismatch, showLinkedJam,
+    show, refresh, showStarterMismatch, showLinkedJam, trackSignIn,
     isOpen: () => Boolean(panel) && !disposed,
     owns: tab => Boolean(panel) && (tab === panel || tab?.input?.viewType === 'zero.startPage'),
-    dispose() {if (disposed) return;disposed = true;recentRequest++;choices.clear();serializer?.dispose();panel?.dispose();panel = undefined;reportOpen();}
+    dispose() {if (disposed) return;disposed = true;recentRequest++;choices.clear();signIns.clear();serializer?.dispose();panel?.dispose();panel = undefined;reportOpen();}
   };
 }
 
@@ -456,6 +502,7 @@ button.jam-close{flex:none;color:var(--vscode-foreground);font-size:1.5em;line-h
 <div class="start-actions">
 <button class="primary" data-action="signIn" hidden>${icon('CircleUserRound')}<span>Sign in to Zero</span></button>
 <button class="primary" data-action="connect" hidden>${icon('CircleUserRound')}<span>Connect to GitHub</span></button>
+<div id="sign-in-progress" hidden><p id="sign-in-status" role="status"></p><button type="button" class="secondary" id="cancel-sign-in">Cancel sign-in</button></div>
 <div class="project-actions" id="project-actions">
   <button class="secondary zero-menu-trigger" id="project-button" aria-haspopup="menu" aria-expanded="false" aria-controls="project-menu" disabled>Project ${icon('ChevronDown')}</button>
   <div class="zero-menu" id="project-menu" role="menu" aria-labelledby="project-button" hidden>
@@ -493,7 +540,7 @@ button.jam-close{flex:none;color:var(--vscode-foreground);font-size:1.5em;line-h
   const publishProgressDetails = ${publishProgressDetails.toString()};
   const updatePublishProgress = ${updatePublishProgress.toString()};
   const vscode = acquireVsCodeApi();
-  let token, revision = -1, recentKey, jamsKey, linkedJamId;
+  let token, signInToken, revision = -1, recentKey, jamsKey, linkedJamId, signInId;
   const byId = id => document.getElementById(id);
   const buttons = Array.from(document.querySelectorAll('[data-action]'));
   function dropdown(prefix) {
@@ -538,10 +585,12 @@ button.jam-close{flex:none;color:var(--vscode-foreground);font-size:1.5em;line-h
   }};
   }
   const dropdowns = [dropdown('project')];
-  const send = message => vscode.postMessage({...message, token});
+  const send = message => vscode.postMessage({...message, token, signInToken});
   for (const button of buttons) button.addEventListener('click', () => {for (const menu of dropdowns) if (menu.contains(button)) menu.close(true);send({type:'action',action:button.dataset.action});});
   byId('retry').addEventListener('click', () => send({type:'retry'}));
   byId('check-for-updates').addEventListener('click', () => send({type:'checkForUpdates'}));
+  const cancelSignIn = byId('cancel-sign-in');
+  cancelSignIn.addEventListener('click', () => send({type:'cancelSignIn',id:signInId}));
   byId('retry-recent').addEventListener('click', () => send({type:'retryRecent'}));
   byId('refresh-jams').addEventListener('click', () => send({type:'refreshJams'}));
   byId('retry-linked-jam').addEventListener('click', () => send({type:'retryLinkedJam'}));
@@ -551,7 +600,7 @@ button.jam-close{flex:none;color:var(--vscode-foreground);font-size:1.5em;line-h
   window.addEventListener('message', event => {
     const message = event.data;
     if (!message || message.type !== 'state' || message.revision < revision) return;
-    revision = message.revision;token = message.token;
+    revision = message.revision;token = message.token;signInToken = message.signInToken;
     const state = message.state;
     const setup = byId('first-launch');
     const wasInSetup = !setup.hidden;
@@ -584,6 +633,13 @@ button.jam-close{flex:none;color:var(--vscode-foreground);font-size:1.5em;line-h
       }
     }
     for (const menu of dropdowns) menu.refresh(state.busy || !signedIn);
+    const signInStatus = state.signInProgress?.message || '';
+    signInId = state.signInProgress?.id;
+    const wasCancellingSignIn = document.activeElement === cancelSignIn;
+    byId('sign-in-progress').hidden = !signInStatus;
+    cancelSignIn.hidden = !state.signInProgress?.canCancel;
+    if (byId('sign-in-status').textContent !== signInStatus) byId('sign-in-status').textContent = signInStatus;
+    if (cancelSignIn.hidden && wasCancellingSignIn) byId('start-title').focus({preventScroll:true});
     byId('account').textContent = state.accountLabel;
     byId('github-profile').hidden = state.firstLaunch || !state.accountLabel;
     if (wasInSetup && !state.firstLaunch) byId('start-title').focus({preventScroll:true});
