@@ -9,6 +9,7 @@ const crypto = require('node:crypto');
 const {createReadStream,constants} = require('node:fs');
 const {assertShareable, isLocalPracticeMarker} = require('./lesson-projects');
 const {prepareUpload, assertNoUrlRewrites, validBranch} = require('./github');
+const {preserveSanitizedGitProblem} = require('./problem-report-contract');
 const {finishMessage,readFinishedBranch,validFinishedBranch}=require('./finished-change-marker');
 const {mergeGitDiagnostic} = require('./merge-git-diagnostic');
 const {refuseGitlinks, indexEntriesByPath, deletedSource, replacesRegularFile} = require('./git-path-review');
@@ -25,7 +26,7 @@ const nativeUpdateHandoff = message => Object.assign(new Error(message), {native
 const drift = () => new Error('The project, branch, main, repository, or files changed after review. Review this step again. Your commits are preserved.');
 function keepMergeDiagnostic(error, cause) {
   if (cause?.mergeGitDetail) error.mergeGitDetail = cause.mergeGitDetail;
-  return error;
+  return preserveSanitizedGitProblem(cause, error);
 }
 function safeRunner(run, describeMerge = false) {
   return async (root, args, options) => {
@@ -36,7 +37,7 @@ function safeRunner(run, describeMerge = false) {
       const error = new Error('Git could not inspect or update this project. Check native Source Control, then review again. Your files and commits are preserved.');
       error.code = failure.code;
       if (describeMerge) error.mergeGitDetail = mergeGitDiagnostic(args[index], failure);
-      throw error;
+      throw preserveSanitizedGitProblem(failure, error);
     }
   };
 }
@@ -216,8 +217,10 @@ async function network(networkRun, root, args) {
   try { return await networkRun(root, args); }
   catch (error) {
     const detail = String(error.stderr || error.message || '');
-    if (/non-fast-forward|fetch first|rejected.*behind|changes missing locally/i.test(detail)) throw Object.assign(new Error('GitHub main changed and refused this upload. Your feature remains checked out and your commits are preserved. Update from main, run the app, then merge again.'),{kind:'behind'});
-    throw Object.assign(new Error('GitHub could not complete this step. Check your native GitHub sign-in, repository access and network, then review again. Your feature and commits are preserved; no upload was confirmed.'),{kind:error.kind||'network'});
+    const safe = /non-fast-forward|fetch first|rejected.*behind|changes missing locally/i.test(detail)
+      ? Object.assign(new Error('GitHub main changed and refused this upload. Your feature remains checked out and your commits are preserved. Update from main, run the app, then merge again.'),{kind:'behind'})
+      : Object.assign(new Error('GitHub could not complete this step. Check your native GitHub sign-in, repository access and network, then review again. Your feature and commits are preserved; no upload was confirmed.'),{kind:error.kind||'network'});
+    throw preserveSanitizedGitProblem(error, safe);
   }
 }
 async function remoteBranch(current, branch, networkRun) {
@@ -972,7 +975,7 @@ async function syncPrepared(plan, options = {}) {
   const unchanged = await ancestor(opts.run, plan.root, remoteHead, current.head);
   if (!unchanged) {
     try { await opts.run(plan.root, ['merge-base', current.head, remoteHead]); }
-    catch { throw new Error(`GitHub ${plan.remoteBranch||'main'} and this project have unrelated histories. Check the connected repository before syncing.`); }
+    catch (error) { throw preserveSanitizedGitProblem(error, new Error(`GitHub ${plan.remoteBranch||'main'} and this project have unrelated histories. Check the connected repository before syncing.`)); }
     await preserveIgnored(current, remoteHead, opts.run);
     const expectedMerge = !opts.fastForwardOnly && await recovery.preview(current, remoteHead, opts.run);
     // Only an understood conflict can become guided recovery. Save the exact
@@ -989,7 +992,7 @@ async function syncPrepared(plan, options = {}) {
     const finalAuthority=opts.beforeMutationNow?.();
     if(finalAuthority&&typeof finalAuthority.then==='function')throw drift();
     try { await opts.run(plan.root, ['-c', `core.hooksPath=${os.devNull}`, '-c', 'merge.conflictStyle=merge', '-c', 'merge.autoStash=false', '-c', 'rerere.enabled=false', 'merge', opts.fastForwardOnly?'--ff-only':'--ff', '--no-gpg-sign', '--no-edit', '--no-overwrite-ignore', remoteHead]); }
-    catch {
+    catch (error) {
       let pending = false;
       try { await opts.run(plan.root, ['rev-parse', '--verify', 'MERGE_HEAD']); pending = true; } catch {}
       if (pending) {
@@ -997,7 +1000,7 @@ async function syncPrepared(plan, options = {}) {
         plans.delete(plan);
         return {synced: false, updated: false, branch: plan.branch, remote: plan.remote, remoteBranch: plan.remoteBranch, remoteHead, recovery: managed};
       }
-      throw new Error('Git could not update this branch. Check native Source Control and Git identity, then review again. Your files and commits are preserved.');
+      throw preserveSanitizedGitProblem(error, new Error('Git could not update this branch. Check native Source Control and Git identity, then review again. Your files and commits are preserved.'));
     }
   }
   const final = await state(plan.root, opts.run, {full: true});

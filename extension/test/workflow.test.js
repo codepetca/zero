@@ -6,6 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const core = require('../src/core');
 const workflow = require('../src/workflow');
+const {gitError} = require('../src/github');
+const {sanitizedGitProblemCode} = require('../src/problem-report-contract');
 const remote = 'https://github.com/student/workflow.git';
 async function write(root, filename, content) { await fs.writeFile(path.join(root, filename), content); }
 async function commit(root, filename, content) {
@@ -890,6 +892,34 @@ test('drift introduced during pinned fetch stops before main/feature mutation', 
   await assert.rejects(workflow.prepareSync(f.root, f.options), /changed after review/);
   assert.equal(await core.git(f.root, ['branch', '--show-current']), 'main');
   await assert.rejects(core.git(f.root, ['show-ref', '--verify', 'refs/heads/feature']));
+});
+test('sidebar-style update retains internal diagnostics during download and application', async t => {
+  for (const stage of ['download', 'application']) {
+    await t.test(stage, async t => {
+      const f = await fixture(t);
+      const head = await core.git(f.root, ['rev-parse', 'HEAD']);
+      await remoteChange(f, 'Remote.java', 'class Remote {}');
+      f.setHook(async (_, args) => {
+        if (stage === 'download' && args[0] === 'fetch') {
+          throw gitError(new TypeError('private diagnostic'), 'download the GitHub branch');
+        }
+      });
+      const options = {...f.options, fastForwardOnly:true, run:async (cwd, args, options) => {
+        if (stage === 'application' && args.includes('merge') && args.includes('--ff-only')) {
+          throw new TypeError('private diagnostic');
+        }
+        return f.run(cwd, args, options);
+      }};
+      const attempt = async () => workflow.syncPrepared(await workflow.prepareSync(f.root, options), options);
+      await assert.rejects(attempt(), error => {
+        assert.equal(sanitizedGitProblemCode(error), 'ZERO_INTERNAL_TYPE_ERROR');
+        assert.match(error.message, stage === 'download' ? /GitHub could not complete/ : /Git could not update this branch/);
+        assert.doesNotMatch(error.message, /private diagnostic/);
+        return true;
+      });
+      assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), head);
+    });
+  }
 });
 test('unsafe/duplicate names, unborn/main/detached and pending-operation guards are actionable', async t => {
   const f = await fixture(t);
