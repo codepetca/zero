@@ -405,7 +405,7 @@ test('Manage projects edits only the owner’s Game Jam display name and keeps t
 
   const publish=(operationId,entryRevision,runId)=>service.mutate({id,actor:participant,operationId,
     action:'submit',revision,publication:{repositoryId,pagesUrl,commit,runId,entryRevision,projectRevision:''}},
-  {verifyPublication:async()=>({pagesUrl})});
+  {verifyPublication:async({pagesUrl,commit,runId})=>({pagesUrl,commit,runId})});
   const initial=(await publish('named-first-publish','','30')).revision;
   const originalEntry=(await service.readOverview(id,participant)).entry;
   assert.equal(originalEntry.title,'Night Bus');
