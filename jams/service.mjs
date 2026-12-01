@@ -691,7 +691,8 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     return Object.values(state.entries).flatMap(history=>history.filter(entry=>entry.status==='active'&&
       state.proposals.some(proposal=>proposal.revision===entry.eventRevision&&proposal.status==='approved')).reverse().map(entry=>{
       const entryState=repoLightEntryState(state,history,entry),hasReceipt=!!entry.publicationReceipt;
-      return {participantId:entry.participantId,revision:entry.revision,title:entry.title,login:entry.login,
+      const title=entryState==='current'?entryWithProjectTitle(state,entry).title:entry.title;
+      return {participantId:entry.participantId,revision:entry.revision,title,login:entry.login,
         repositoryName:entry.repository.fullName.split('/')[1],acceptedAt:entry.submittedAt,hasReceipt,state:entryState,
         canAnalyze:hasReceipt&&entryState==='current'&&state.moderation.status==='active'};
     }));

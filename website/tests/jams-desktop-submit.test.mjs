@@ -241,6 +241,8 @@ test('publishing another linked project preserves each accepted revision receipt
   assert.equal((await service.readRepoLightSource(event.eventId,creator,{participantId:participant.id,revision:a.revision,replayOnly:true})).receipt.repositoryId,repositoryId);
   assert.equal((await service.readRepoLightSource(event.eventId,creator,{participantId:participant.id,revision:b.revision,replayOnly:false})).receipt.repositoryId,'203');
   await service.mutate({id:event.eventId,actor:participant,action:'rename-project',operationId:'rename-second-entry',repositoryId:'203',projectRevision:registration.projectRevision,title:'Renamed game',previousTitle:''},{joinChannel:'editor'});
+  const afterRename=await service.readRepoLightEntries(event.eventId,creator);
+  assert.deepEqual(afterRename.map(row=>[row.revision,row.title]),[[b.revision,'Renamed game'],[a.revision,'project']]);
   await service.mutate({id:event.eventId,actor:participant,action:'remove-project',operationId:'remove-second-entry',repositoryId:'203',projectRevision:registration.projectRevision},{joinChannel:'editor'});
   assert.equal((await service.readRepoLightSource(event.eventId,creator,{participantId:participant.id,revision:b.revision,replayOnly:true})).state,'withdrawn');
   await assert.rejects(service.readRepoLightSource(event.eventId,creator,{participantId:participant.id,revision:b.revision,replayOnly:false}),{status:409});
