@@ -158,14 +158,18 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
     const result = await listPublication(saved, {signal:controller.signal, beforeSend:()=>assertPublishCurrentNow(expected)});
     if (controller.signal.aborted || disposed) return saved;
     let listingMessage;
+    let retry = false;
     if (result.status === 'listed') {
       listingMessage = typeof result.replaced === 'string' ? `Added to ZeroHub, replacing ${result.replaced}` : 'Added to ZeroHub';
     } else if (result.status === 'unlisted') {
       listingMessage = result.reason === 'protected' ? 'Your protected app kept its spot on ZeroHub' : 'App is off ZeroHub';
+    } else if (result.status === 'sign-in-required') {
+      listingMessage = 'Sign out and back in to add this app to ZeroHub';
+      retry = true;
     } else if (result.status === 'pending' || result.status === 'unavailable') {
       listingMessage = result.status === 'pending' ? 'ZeroHub app listing pending' : 'ZeroHub app listings unavailable';
+      retry = true;
     }
-    const retry = result.status === 'pending' || result.status === 'unavailable';
     if (listingMessage) output?.appendLine(retry
       ? `${listingMessage}. Choose Publish & open app to retry.`
       : `${listingMessage}. Open My Projects at https://zero.codepet.ca/hub/listings`);

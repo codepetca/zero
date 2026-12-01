@@ -6,7 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const core = require('../src/core');
-const {prepareUpload, uploadPrepared} = require('../src/github');
+const {checkUpload, gitError, prepareUpload, syncExistingHead, uploadPrepared} = require('../src/github');
+const {sanitizedGitProblemCode} = require('../src/problem-report-contract');
 async function project(t) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'zero-upload-')));
   t.after(() => fs.rm(root, {recursive: true, force: true}));
@@ -298,6 +299,41 @@ test('branch-head sync refuses drift before transmission and records unconfirmed
  await assert.rejects(require('../src/github').syncExistingHead(plan,{networkRun:async()=>{calls++;return '';}}),/changed after review/);assert.equal(calls,0);
  plan=await prepareUpload(root);await assert.rejects(require('../src/github').syncExistingHead(plan,{networkRun:async(_root,args)=>{if(args[0]==='push')return '';throw Error('offline');}}),error=>{assert.equal(error.uploadRecovery.pushStarted,true);assert.equal(error.uploadRecovery.kind,'unconfirmed');assert.equal(error.uploadRecovery.branch,'feature');return true;});
  assert.equal(await fs.readFile(path.join(root,'Main.java'),'utf8'),'changed');
+});
+
+test('real Sync helpers keep only allowlisted diagnostics across Git error sanitization', async t => {
+  const root = await project(t);
+  await core.git(root, ['add', 'zero.json', 'Main.java']);
+  await core.git(root, ['commit', '-m', 'Initial']);
+  const plan = await prepareUpload(root);
+  const privateDetail = 'private https://github.com/student/test';
+  const transportFailure = error => gitError(error, 'check GitHub');
+  const unexpected = () => transportFailure(new TypeError(privateDetail));
+  const record = {...plan, committed:false, pushStarted:false};
+  const cases = [
+    ['branch check', () => checkUpload(root, record, {networkRun:async () => { throw unexpected(); }}),
+      'network', 'ZERO_INTERNAL_TYPE_ERROR'],
+    ['local destination', () => checkUpload(root, record, {run:async () => { throw new ReferenceError(privateDetail); }}),
+      'changed', 'ZERO_INTERNAL_REFERENCE_ERROR'],
+    ['confirmation', () => syncExistingHead(plan, {networkRun:async (_root, args) => {
+      if (args[0] === 'push') return '';
+      throw unexpected();
+    }}), 'unconfirmed', 'ZERO_INTERNAL_TYPE_ERROR'],
+    ['ordinary timeout', () => checkUpload(root, record, {networkRun:async () => {
+      throw transportFailure(new TypeError(privateDetail, {cause:{code:'ETIMEDOUT'}}));
+    }}), 'network', undefined]
+  ];
+  for (const [name, attempt, kind, code] of cases) {
+    await t.test(name, async () => {
+      await assert.rejects(attempt(), error => {
+        assert.equal(error.kind, kind);
+        assert.equal(sanitizedGitProblemCode(error), code);
+        assert.equal(error.cause, undefined);
+        assert.doesNotMatch(error.message, /private|github\.com\/student/);
+        return true;
+      });
+    });
+  }
 });
 
 test('unverified successful local commits are reported without inventing a sync head',async t=>{

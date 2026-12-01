@@ -1173,12 +1173,13 @@ test('View published app respects simulation, current project and repository gua
  h.active='/other';await assert.rejects(h.api.commands['zero.viewPublishedWeb'](),/Publish this project/);assert.equal(h.busy,false);
 });
 
-test('verified publish lists automatically and reusing the same app retries only its pending listing', async t=>{
+test('verified publish reuses the same Pages run after a pending listing or rejected sign-in', async t=>{
   const listings=[];
+  const outcomes=[{status:'pending'}, {status:'sign-in-required'}, {status:'listed',replaced:'older-game'}];
   const h=fixture(t,{listPublication:async (saved,{beforeSend})=>{
     beforeSend();
     listings.push(saved.resume.runId);
-    return listings.length === 1 ? {status:'pending'} : {status:'listed',replaced:'older-game'};
+    return outcomes.shift();
   }});
   h.choices.push('Publish app');
   await h.api.publish();
@@ -1188,9 +1189,14 @@ test('verified publish lists automatically and reusing the same app retries only
   await h.api.publishAndOpen();
   assert.deepEqual(listings,[42,42]);
   assert.equal(h.published,1);
+  assert.match(h.states.at(-1),/App opened · Sign out and back in to add this app to ZeroHub/);
+  assert.equal(h.stored.get('zero.webPublish.lastLive').listingPending,true);
+  await h.api.publishAndOpen();
+  assert.deepEqual(listings,[42,42,42]);
+  assert.equal(h.published,1);
   assert.match(h.states.at(-1),/Added to ZeroHub, replacing older-game/);
   await h.api.publishAndOpen();
-  assert.deepEqual(listings,[42,42]);
+  assert.deepEqual(listings,[42,42,42]);
 });
 
 test('failed deployment and the saved Open published app action leave ZeroHub alone', async t=>{
@@ -1210,14 +1216,14 @@ test('failed deployment and the saved Open published app action leave ZeroHub al
 
 test('desktop listing checks availability before acquiring or sending its token', async ()=>{
   const {createHubPublishListing}=require('../src/hub-publish-listing');
-  let enabled=false, captured=0;
+  let enabled=false, captured=0, status=200;
   const calls=[];
   const client=createHubPublishListing({
     capture:async()=>{captured++;return {};},
     assertCurrentNow:()=>({accountId:'1',accessToken:'ghu_fixtureTokenForTest'})
   },async (url,options)=>{
     calls.push({url,options});
-    return url.endsWith('/capability') ? Response.json({enabled}) : Response.json({status:'listed'});
+    return url.endsWith('/capability') ? Response.json({enabled}) : Response.json({status:'listed'},{status});
   });
   const saved={resume:{repositoryId:3,runId:42,repository:'https://github.com/student/game'},
     account:'1',sha:'a'.repeat(40),url:'https://student.github.io/game/'};
@@ -1231,6 +1237,55 @@ test('desktop listing checks availability before acquiring or sending its token'
   assert.equal(calls[2].url,'https://zero.codepet.ca/api/hub/listings');
   assert.equal(JSON.parse(calls[2].options.body).pagesUrl,saved.url);
   assert.equal(calls[2].options.redirect,'error');
+  status=401;
+  assert.deepEqual(await client(saved, options),{status:'sign-in-required'});
+  status=503;
+  assert.deepEqual(await client(saved, options),{status:'pending'});
+});
+
+test('desktop listing retries the exact verified publication with one replacement credential for its owner', async t=>{
+  const {createHubPublishListing}=require('../src/hub-publish-listing');
+  const saved={resume:{repositoryId:3,runId:42,repository:'https://github.com/student/game'},
+    account:'1',sha:'a'.repeat(40),url:'https://student.github.io/game/'};
+  const original={accountId:'1',accessToken:'ghu_originalTestToken'};
+  const renewed={accountId:'1',accessToken:'ghu_renewedTestToken'};
+  for (const scenario of [
+    {name:'renewed credential', replacement:renewed, sends:2, status:'listed'},
+    {name:'replacement also rejected', replacement:renewed, sends:2, status:'sign-in-required', rejectReplacement:true},
+    {name:'different account', replacement:{...renewed,accountId:'2'}, sends:1, status:'sign-in-required'},
+    {name:'unchanged credential', replacement:original, sends:1, status:'sign-in-required'},
+    {name:'cancelled before retry', replacement:renewed, sends:1, status:'pending', cancel:true},
+    {name:'dispatch happens before a queued account change', replacement:renewed, sends:2, status:'listed', invalidate:true}
+  ]) await t.test(scenario.name, async()=>{
+    const controller=new AbortController();
+    let captures=0, guards=0, invalidated=false;
+    const posts=[];
+    const list=createHubPublishListing({
+      capture:async()=>{
+        if (++captures===1) return original;
+        if (scenario.cancel) controller.abort();
+        return scenario.replacement;
+      },
+      assertCurrentNow:ticket=>{
+        if (scenario.invalidate && ticket===renewed) queueMicrotask(()=>{invalidated=true;});
+        return ticket;
+      }
+    },async (url,options)=>{
+      if (url.endsWith('/capability')) return Response.json({enabled:true});
+      posts.push({...options,observedInvalidation:invalidated});
+      assert.equal(guards,posts.length===1 ? 1 : 3);
+      if (posts.length===1 || scenario.rejectReplacement) return new Response(null,{status:401});
+      return Response.json({status:'listed'});
+    });
+    assert.deepEqual(await list(saved,{signal:controller.signal,beforeSend:()=>{guards++;}}),{status:scenario.status});
+    assert.equal(posts.length,scenario.sends);
+    assert.equal(posts[0].headers.Authorization,'Bearer '+original.accessToken);
+    if (scenario.sends===2) {
+      assert.equal(posts[1].observedInvalidation,false);
+      assert.equal(posts[1].headers.Authorization,'Bearer '+renewed.accessToken);
+      assert.equal(posts[1].body,posts[0].body);
+    }
+  });
 });
 test('deployment result reports only the stable failure code and suppresses cancellation',async t=>{
   const reports=[],stages=[];

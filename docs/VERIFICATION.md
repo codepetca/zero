@@ -1,3 +1,70 @@
+# Sync problem reporting — 2026-11-30
+
+The registered sidebar Sync and saved-commit Sync commands were exercised with
+the real opted-in reporter and a fake report endpoint. An injected internal
+error in each command sent the existing `sync` / `git` report with an internal
+type-error code and with no raw message, repository URL, or local path. Both
+cases failed on the unpatched source. Tests also exercised the real Git helpers
+through destination checks, push confirmation, and incoming branch updates,
+preserving only the approved diagnostic code across error sanitization. A
+handled network failure and a Source Control handoff preserved Sync context for
+**Report a problem**. No
+production reports were sent. The reported student failure remains unreproduced.
+
+# Game Jam Neon connection timeout — 2026-11-30
+
+The desktop destination regression simulated a 3.5-second Neon acquisition.
+The previous selector returned HTTP 503. The candidate returned the linked Jam
+with submissions open using both the legacy and current desktop queries.
+The fixture uses a test pool and a simulated clock.
+
+Focused Game Jam, authority, Hub listings and editor publishing checks passed
+208 tests with two skips for filesystem behavior and opt-in Postgres. The
+repository check and browser-tool comparisons against the reviewed baseline
+and `origin/main` passed. Live Neon timing and publishing from a previously
+shipped editor remain unverified.
+
+# ZeroHub listing credential recovery — 2026-11-30
+
+Focused editor authentication, publishing, Game Jam and website suites passed
+276 tests with two skips. The separately exercised listing suite passed all
+17 tests against a disposable Postgres instance. Website typecheck and root
+`npm run check` passed. Browser tools matched the reviewed baseline,
+`origin/main`, and the shipped Zero 0.5.93 VSIX.
+
+The tests exercise renewal of an unexpired token after a confirmed rejection,
+the exact same Pages receipt on retry, account changes, cancellation, and a
+queued sign-out between credential capture and sending the request. The
+provider-error test distinguishes invalid tokens from GitHub App authentication
+and throttling responses. Production accepted both newly issued and renewed
+credentials. The Pages proof used the maintainer's live fixture and an in-memory
+test store. Classroom accounts and Windows remain unverified. This change is local.
+
+# Game Jam sign-in progress — 2026-11-30
+
+The registered Game Jam link and Start Page sign-in command were exercised on
+macOS with a stubbed editor and the real loopback listener. A new profile, a
+legacy Zero account and a saved GitHub identity all reached the browser
+handoff. Start Page cancellation closed the listener and kept the linked jam
+open for retry. The original notification could cancel the retried attempt.
+A page refresh could neither discard cancellation of the current attempt nor
+allow an old attempt to cancel a new one.
+
+The production Start Page renderer in the Zero Dev Chromium preview showed
+the waiting message, accepted **Cancel sign-in**, and re-enabled **Connect to
+GitHub** at 320 px with simulated sign-in state. All 215 focused extension
+tests and `npm run check` passed. The full `npm test` suite passed 2,844 tests
+with 155 skips after removing inherited Git configuration overrides from the
+test process.
+
+For the 0.5.94 candidate, regression tests dispatch a click after the jam list
+changes, reject a replay after account eligibility changes, and cancel from a
+replacement Start Page before retrying. The registered command also shows
+its preflight status during a delayed SecretStorage read, then makes Cancel
+available once the browser handoff starts. All 217 focused tests passed.
+Live sign-in with an existing GitHub account on the student's device needs
+separate verification.
+
 # Catalog refresh Blob verification — 2026-11-29
 
 The publisher adapter fixture counted two metadata checks and two delivery

@@ -1,3 +1,69 @@
+# Game Jam Neon connection timeout — 2026-11-30
+
+Two production destination checks returned HTTP 503 after spending about two
+seconds beyond their GitHub calls. A public Jam directory request returned 503
+after 2.01 seconds with no outgoing HTTP requests. These timings point to the
+Neon connection or identity check. The logs did not identify the precise
+database operation or confirm a compute wake-up.
+
+The reviewed change allows five seconds to acquire a Neon
+connection and six seconds for the complete identity check. The overall
+desktop HTTP deadline remains 18 seconds. GPT-6.1 Terra at medium reasoning
+reviewed the complete code and test diff, then checked its interaction with
+the GitHub token change from PR #455 after rebasing. Both passes found no
+actionable issues. The [verification record](VERIFICATION.md#game-jam-neon-connection-timeout--2026-11-30)
+covers the local regression.
+
+# ZeroHub listing credential recovery — 2026-11-30
+
+Live Projects discovery returned 11 listed apps and one maintained example
+with no continuation. Six production listing requests returned HTTP 401
+immediately after successful capability checks. Those logs contain neither
+the upstream reason nor a count of distinct students. Game Jam submissions use
+a separate route and remain private until the gallery reveal.
+
+Production accepted freshly issued and renewed Codepet Zero GitHub App user
+tokens during owner-account checks. A deliberately incorrect repository ID
+stopped each check before a listing write. The owner's actual Pages receipt
+passed the local handler with live GitHub verification and a test store.
+
+The website now distinguishes a rejected user token from a GitHub App token
+check outage. Server logs report the outcome and provider status without
+recording credentials or receipts. The editor can renew a rejected token for
+the same owner and retry the saved Pages receipt once. If manual reconnection
+is needed, it keeps the receipt and directs the student to sign out and back
+in. See [verification](VERIFICATION.md#zerohub-listing-credential-recovery--2026-11-30).
+
+Against `e747c4daf`, initial reviews by GPT-6.1 Sol and GPT-6.1 Terra at high
+reasoning found a retry dispatch race and unclear reconnect guidance. One fix
+batch moved the credential check to just before dispatch and corrected the
+guidance. One targeted Sol review at high reasoning accepted source and test
+diff `8d90cef34db0ff40732484392eab23ef3f5e373a` with no new findings. Three
+review turns covered this follow-up. Per-review token usage was unavailable.
+
+# Game Jam sign-in progress — 2026-11-30
+
+The Start Page shows browser sign-in progress beside its account action and
+can cancel the attempt while keeping the linked Game Jam open. Local source
+work is based on `655159d8f`. GPT-6.1 Terra at medium reasoning found that a
+jam update could discard a Cancel click. The targeted re-review confirmed the
+attempt-specific guard. One initial and one targeted review covered one fix
+batch. The [verification record](VERIFICATION.md#game-jam-sign-in-progress--2026-11-30)
+documents the local checks.
+
+GPT-6.2 Astra at high reasoning reproduced a sign-in click lost during a jam
+refresh and a reopened Start Page that stayed disabled after cancellation.
+A delayed saved-account read also left the Start Page busy with no status.
+The 0.5.94 local candidate scopes the click to the eligible account action,
+updates the open page when an attempt ends, and shows the saved-connection
+check before the browser starts.
+
+Astra at high reasoning re-reviewed `a9da4ae66` and found all three findings
+resolved. The first CI run found that the saved-commit sync test double needed
+the new Start Page interface. Updating that fixture kept the production code
+unchanged. The focused sync, onboarding and Start Page rerun passed 282 tests
+with 11 skips.
+
 # Zero 0.5.93 full release — 2026-11-28
 
 Automatic browser-tool repair passed the [hosted Windows Jam check](https://github.com/codepetca/zero/actions/runs/46166607535/job/141045481904).

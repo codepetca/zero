@@ -450,8 +450,12 @@ export async function checkGitHubAppUserToken(token, config, signal, fetchImpl =
   });
   if (response.status !== 200) {
     await response.body?.cancel();
-    if ([401, 404, 422].includes(response.status)) return null;
-    throw new Error('GitHub connection unavailable');
+    // This endpoint authenticates the App with Basic credentials. GitHub
+    // reports an invalid user token as 404 and can use 422 for throttling.
+    if (response.status === 404) return null;
+    throw Object.assign(new Error('GitHub connection unavailable'), {
+      code:'github-app-token-check', status:response.status
+    });
   }
   const {user, app} = await boundedJson(response);
   return Number.isSafeInteger(user?.id) && user.id > 0 && app?.client_id === config.clientId ? String(user.id) : null;

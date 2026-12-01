@@ -4,6 +4,7 @@ const {randomUUID} = require('node:crypto');
 const {refreshTokens, requestJson, failure} = require('./device-flow');
 const {browserFlow,refreshBrowserTokens}=require('./browser-flow');
 const {SECRET_KEY, binding, validateRecord, createCredentialStore, createCredentialLock} = require('./credential-store');
+const {withSignInProgress} = require('../sign-in-progress');
 function session(record) {
   return Object.freeze({id:record.sessionId, account:Object.freeze({...record.account}), accessToken:record.accessToken, scopes:Object.freeze([])});
 }
@@ -33,7 +34,7 @@ async function accountFor(record, fetchImpl, signal) {
   }
   return {id:String(user.id), label:user.login};
 }
-function createGitHubAppProvider({vscode, context, configuration, fetchImpl = globalThis.fetch, now = Date.now, onDiagnostic = () => {}, browserOptions = {}, assertBinding = async()=>{}, requestWorkOSGrant, disconnectWorkOS}) {
+function createGitHubAppProvider({vscode, context, configuration, fetchImpl = globalThis.fetch, now = Date.now, onDiagnostic = () => {}, browserOptions = {}, assertBinding = async()=>{}, requestWorkOSGrant, disconnectWorkOS, trackSignIn}) {
   const emitter = new vscode.EventEmitter();
   let disposed = false, cached, signInPromise, verifiedConfiguration, pendingRemovals = 0;
   let identityRevision = 0;
@@ -86,16 +87,18 @@ function createGitHubAppProvider({vscode, context, configuration, fetchImpl = gl
     if (pendingRemovals) throw failure('connection-removing', 'Zero is signing out of GitHub. Wait for sign-out to finish before signing in again.');
   }
   const recordKey = record => JSON.stringify(configurationKey(record));
-  async function load(signal, expected) {
+  async function load(signal, expected, rejection) {
     assertAvailable(signal);
     return withLock(async () => {
       assertAvailable(signal);
+      if (rejection?.signal?.aborted) return [];
       // Always reread under the cross-window lock, including after a waiter wins.
       let record;
       try { record = await store.read(); }
       catch (error) { invalidate(); throw error; }
       assertAvailable(signal);
       if (!record) { invalidate(); return []; }
+      if (rejection && record.account.id !== rejection.session.accountId) return [];
       await assertBinding(record.account.id);
       assertAvailable(signal);
       if (record.state !== 'active' || record.refreshExpiresAt <= now()) { invalidate(); return []; }
@@ -119,12 +122,15 @@ function createGitHubAppProvider({vscode, context, configuration, fetchImpl = gl
         assertAvailable(signal);
         return [expected];
       }
-      if (record.expiresAt <= now() + 60000) {
+      const rejected = rejection?.session;
+      const renewRejected = rejected?.id === record.sessionId && rejected.accessToken === record.accessToken;
+      if (renewRejected || record.expiresAt <= now() + 60000) {
         const original = record;
         // This write precedes dispatch: a crash/timeout has an uncertain outcome,
         // so restart must reconnect rather than reuse a rotating refresh token.
         await assertBinding(record.account.id);
         assertAvailable(signal);
+        if (rejection?.signal?.aborted) return [];
         await store.write({...record, state:'refreshing'});
         assertAvailable(signal);
         try {
@@ -269,26 +275,16 @@ function createGitHubAppProvider({vscode, context, configuration, fetchImpl = gl
     emitter.fire({added:[result], changed:[], removed:[]});
     return result;
   }
-  async function signIn(controller) {
-    const run = async (progress, cancellation) => {
-      const cancellationSubscription = cancellation?.onCancellationRequested(() => controller.abort());
-      try {
-        if (cancellation?.isCancellationRequested) controller.abort();
-        return await completeSignIn(controller.signal, async signal => {
-          if (requestWorkOSGrant) return workOSPair(requestWorkOSGrant, signal, message => progress.report({message}));
-          await assertBinding();
-          assertAvailable(signal);
-          await verifyApp(configuration, fetchImpl, signal);
-          const pair = await browserFlow({
-            ...browserOptions, configuration, vscode, fetchImpl, now, signal,
-            onProgress:message=>progress.report({message}),
-          });
-          return {pair};
-        });
-      } finally { cancellationSubscription?.dispose(); }
-    };
+  function signIn(controller) {
     const title = requestWorkOSGrant ? 'Signing in to Zero' : 'Connecting Zero to GitHub';
-    return vscode.window.withProgress({location:vscode.ProgressLocation.Notification, title, cancellable:true}, run);
+    return withSignInProgress(vscode, title, controller, reportProgress => completeSignIn(controller.signal, async signal => {
+      if (requestWorkOSGrant) return workOSPair(requestWorkOSGrant, signal, reportProgress);
+      await assertBinding();
+      assertAvailable(signal);
+      await verifyApp(configuration, fetchImpl, signal);
+      const pair = await browserFlow({...browserOptions, configuration, vscode, fetchImpl, now, signal, onProgress:reportProgress});
+      return {pair};
+    }), trackSignIn);
   }
   async function removeConnection(action) {
     pendingRemovals++;
@@ -316,6 +312,12 @@ function createGitHubAppProvider({vscode, context, configuration, fetchImpl = gl
       assertAvailable();
       const sessions = await operation(controller => load(controller.signal, expected));
       return options?.account ? sessions.filter(value => value.account.id === options.account.id) : sessions;
+    },
+    async renewRejectedSession(session, scopes, signal) {
+      supportedScopes(scopes);
+      if (!configuration || disposed) return undefined;
+      const sessions = await operation(controller => load(controller.signal, undefined, {session, signal}));
+      return sessions[0];
     },
     // First use already owns an editor progress notification. Run the same
     // credential transaction around that explicit WorkOS browser connection.

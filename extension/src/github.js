@@ -5,6 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const core = require('./core');
 const {assertShareable} = require('./lesson-projects');
+const {preserveSanitizedGitProblem} = require('./problem-report-contract');
 const {refuseGitlinks, indexEntriesByPath, checkNestedMarker, deletedSource, replacesRegularFile} = require('./git-path-review');
 const reviewedPlans = new WeakSet();
 const localPlans = new WeakSet();
@@ -12,7 +13,7 @@ const localPlans = new WeakSet();
 // Deliberately omit raw Git stderr: credential helpers can include private data.
 function gitError(error, action) {
   const detail = String(error.stderr || error.message || '');
-  const safe = (kind, message) => Object.assign(new Error(message), {kind});
+  const safe = (kind, message) => preserveSanitizedGitProblem(error, Object.assign(new Error(message), {kind}));
   if (/identity unknown|unable to auto-detect email|user\.email|user\.name/i.test(detail)) return safe('changed', 'Git needs your name and email. Configure your Git identity for this student repository, then review the upload again.');
   if (error.kind === 'protected' || /protected branch|protected branch hook|GH006|GH013|repository rule|rule violations|pre-receive hook declined/i.test(detail)) return safe('protected', 'GitHub protected this branch. Your local commit is preserved. Check the repository rules before uploading again.');
   if (error.kind === 'behind' || /non-fast-forward|fetch first|rejected.*behind/i.test(detail)) return safe('behind', 'GitHub has changes that are not in your local branch. Sync from GitHub, resolve any conflicts, then Run and review again. Nothing was confirmed uploaded.');
@@ -346,7 +347,10 @@ async function syncExistingHead(plan,{run=core.git,networkRun,beforeUpload=async
     let localChanged=false;try{const now=await inspect(plan.root,run);localChanged=!sameReview(plan,now);}catch{localChanged=true;}
     return Object.freeze({uploaded:true,committed:false,branch:plan.branch,head:plan.head,page:plan.page,localChanged});
   } catch(error) {
-    let safe=gitError(error,'sync or confirm the GitHub branch');if(pushCompleted&&safe.kind==='network')safe=gitError({kind:'unconfirmed'},'confirm the GitHub branch');
+    let safe=gitError(error,'sync or confirm the GitHub branch');
+    if(pushCompleted&&safe.kind==='network') {
+      safe=preserveSanitizedGitProblem(safe,gitError({kind:'unconfirmed'},'confirm the GitHub branch'));
+    }
     if(error.pushNotStarted)pushStarted=false;
     if(error.recoveryPath){safe.recoveryPath=error.recoveryPath;safe.message=error.message;}
     safe.uploadRecovery=Object.freeze({...recovery,pushStarted,kind:safe.kind});throw safe;
@@ -374,7 +378,7 @@ async function uploadDestination(project, record, run) {
     catch (error) { if (error.code !== 1) throw error; }
     if (partial || await run(root, ['--no-replace-objects', 'cat-file', '-t', record.head]) !== 'commit') throw recoveryChanged();
     return root;
-  } catch { throw recoveryChanged(); }
+  } catch (error) { throw preserveSanitizedGitProblem(error,recoveryChanged()); }
 }
 async function checkUpload(project, record, {run = core.git, networkRun, beforeNetwork = async () => {}} = {}) {
   try {
@@ -398,7 +402,9 @@ async function checkUpload(project, record, {run = core.git, networkRun, beforeN
   } catch (error) {
     // Saved state and local Git failures may contain arbitrary text. Return only
     // bounded diagnostics and never persist a child error or its stderr.
-    const safe = error.kind === 'changed' ? recoveryChanged() : gitError(error, 'confirm the GitHub branch');
+    const safe = error.kind === 'changed'
+      ? preserveSanitizedGitProblem(error,recoveryChanged())
+      : gitError(error, 'confirm the GitHub branch');
     throw safe;
   }
 }

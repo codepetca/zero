@@ -25,7 +25,10 @@ function fake(initial = {phase:'ready', accountId:'42', accountLabel:'student'})
   }};
   const dependencies = {onDidChangeOpen:open=>openChanges.push(open), getState:() => state, listRecent:async accountId => {listings.push(accountId);return [];}, openRecent:async (item, accountId) => opens.push({item, accountId}), report:(...args) => reports.push(args)};
   return {vscode, dependencies, panels, commands, opens, reports, serializers, listings, openChanges, setState:value => {state = value;},
-    message(panel, value) {return panel.receive({...value, token:panel.messages.at(-1)?.token});}};
+    message(panel, value) {
+      const {token, signInToken} = panel.messages.at(-1) || {};
+      return panel.receive({token, signInToken, ...value});
+    }};
 }
 async function open(f) {
   const page = createStartPage(f.vscode, f.dependencies), panel = page.show();
@@ -231,6 +234,110 @@ test('the linked jam survives GitHub setup and passes only its current reviewed 
   await f.message(panel,{type:'action',action:'continueGameJam',id:first,revision:'untrusted'});
   assert.deepEqual(opened,[[linked,'42']]);
   assert.equal(payload(panel).linkedJam,undefined);
+  page.dispose();
+});
+
+test('browser sign-in shows its instructions and a working cancel button on the Start Page',async()=>{
+  const f = fake({phase:'connect'}), stopped = deferred();
+  const {page,panel} = await open(f), browser = domHarness(panel.webview.html);
+  f.vscode.commands.executeCommand = async () => {
+    const preflight = page.trackSignIn();
+    preflight('Checking your saved GitHub connection…');
+    await preflightDone.promise;
+    const report = page.trackSignIn(stopped.resolve);
+    report('Finish signing in in your browser.');
+    await stopped.promise;
+    report();
+    preflight();
+  };
+  const preflightDone = deferred();
+  browser.update(panel.messages.at(-1));
+  const progress = browser.elements.get('sign-in-progress');
+  const connect = browser.buttons.find(button=>button.dataset.action==='connect');
+  assert.equal(progress.hidden,true);
+  connect.click();
+  const pending = panel.receive(browser.sent.at(-1));
+  browser.update(panel.messages.at(-1));
+  assert.equal(connect.disabled,true);
+  assert.equal(progress.hidden,false);
+  assert.equal(browser.elements.get('sign-in-status').textContent,'Checking your saved GitHub connection…');
+  assert.equal(browser.elements.get('cancel-sign-in').hidden,true);
+  preflightDone.resolve();
+  await tick();
+  browser.update(panel.messages.at(-1));
+  assert.equal(browser.elements.get('sign-in-status').textContent,'Finish signing in in your browser.');
+  assert.equal(browser.elements.get('cancel-sign-in').hidden,false);
+  const displayedToken = panel.messages.at(-1).token;
+  f.setState({phase:'connect',status:'Updated in the host'});
+  await page.refresh();
+  assert.notEqual(panel.messages.at(-1).token,displayedToken);
+  browser.elements.get('cancel-sign-in').click();
+  assert.equal(browser.sent.at(-1).token,displayedToken);
+  await panel.receive(browser.sent.at(-1));
+  await pending;
+  browser.update(panel.messages.at(-1));
+  assert.equal(progress.hidden,true);
+  assert.equal(connect.disabled,false);
+  page.dispose();
+});
+
+test('Game Jam updates preserve a visible sign-in click without authorizing stale sign-in actions',async()=>{
+  for (const [phase,action] of [['signed-out','signIn'],['connect','connect']]) {
+    const f = fake({phase}), catalog = deferred();
+    f.dependencies.listOpenJams = () => catalog.promise;
+    const {page,panel} = await open(f);
+    const browser = domHarness(panel.webview.html);
+    const visible = panel.messages.at(-1);
+    browser.update(visible);
+    const button = browser.buttons.find(button=>button.dataset.action===action);
+    catalog.resolve([{id:'jam-42',title:'Moon Jam'}]);
+    await tick();
+    assert.notEqual(panel.messages.at(-1).token,visible.token);
+    assert.equal(panel.messages.at(-1).signInToken,visible.signInToken);
+    button.click();
+    const click = browser.sent.at(-1);
+    await panel.receive(click);
+    await panel.receive(click);
+    assert.deepEqual(f.commands,['zero.signInToGitHub']);
+
+    const next = panel.messages.at(-1);
+    f.setState({phase:'ready',accountId:'42'});
+    await panel.receive({type:'action',action,signInToken:next.signInToken});
+    assert.deepEqual(f.commands,['zero.signInToGitHub']);
+    page.dispose();
+  }
+});
+
+test('cancelling sign-in from a reopened Start Page releases its controls for retry',async()=>{
+  const f = fake({phase:'connect'}), stopped = deferred();
+  const {page,panel} = await open(f);
+  let attempts = 0;
+  f.vscode.commands.executeCommand = async () => {
+    if (++attempts !== 1) return;
+    const report = page.trackSignIn(stopped.resolve);
+    report('Finish signing in in your browser.');
+    await stopped.promise;
+    report();
+    await page.refresh();
+  };
+  const first = f.message(panel,{type:'action',action:'connect'});
+  panel.dispose();
+  const reopened = page.show();
+  await tick();
+  await reopened.receive({type:'ready'});
+  assert.equal(payload(reopened).busy,true);
+  const browser = domHarness(reopened.webview.html);
+  browser.update(reopened.messages.at(-1));
+  browser.elements.get('cancel-sign-in').click();
+  await reopened.receive(browser.sent.at(-1));
+  await first;
+  browser.update(reopened.messages.at(-1));
+  assert.equal(payload(reopened).busy,false);
+  const connect = browser.buttons.find(button=>button.dataset.action==='connect');
+  assert.equal(connect.disabled,false);
+  connect.click();
+  await reopened.receive(browser.sent.at(-1));
+  assert.equal(attempts,2);
   page.dispose();
 });
 
