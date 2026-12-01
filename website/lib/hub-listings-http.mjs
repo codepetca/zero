@@ -13,7 +13,7 @@ const unavailable = () => json({error:'ZeroHub app listings are temporarily unav
 const authRequired = code => json({error:'Sign in with GitHub to manage your apps.', ...(code ? {code} : {})}, 401);
 const invalid = () => json({error:'Invalid app listing request.'}, 400);
 const validCursor = value => listingId(value) && BigInt(value) <= 9223372036854775807n;
-const manageActions = new Set(['protect', 'unprotect', 'move', 'unlist', 'list']);
+const manageActions = new Set(['protect', 'unprotect', 'move', 'unlist', 'list', 'rename']);
 const pagePurpose = 'listing-page';
 let publicRequests = 0;
 
@@ -208,6 +208,18 @@ export async function hubListingsResponse(request, {
       return json(await store.savePublication(account, limit, publication));
     }
     if (!manageActions.has(body?.action) || !listingId(body.repositoryId)) return invalid();
+    if (body.action === 'rename') {
+      if (typeof body.title !== 'string' || typeof body.previousTitle !== 'string' ||
+          !body.previousTitle || Array.from(body.previousTitle).length > 100 ||
+          !body.title.trim() || Array.from(body.title.trim()).length > 100 || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(body.title))
+        return json({error:'Enter a project name on one line, up to 100 characters.'}, 400);
+      signal.throwIfAborted();
+      const outcome = await store.rename(account, body.repositoryId, body.title.trim(), body.previousTitle);
+      if (outcome === 'stale')
+        return json({error:'This project name changed. Refresh your apps before saving again.',code:'stale-title'},409);
+      if (outcome === 'missing') return json({error:'This app listing is unavailable.'},404);
+      return json({status:'updated'});
+    }
     if (body.action === 'list') {
       const receipt = await store.owned(account, body.repositoryId);
       if (!receipt) return json({error:'This app is unavailable.'}, 404);

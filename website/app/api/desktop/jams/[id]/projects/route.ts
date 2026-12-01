@@ -9,6 +9,11 @@ export async function POST(request: Request, context: {params: Promise<{id:strin
   return desktopJamProjectChangeResponse(request,(await context.params).id);
 }
 
+export async function PATCH(request: Request, context: {params: Promise<{id:string}>}) {
+  const hidden = hiddenJamsResponse(); if (hidden) return hidden;
+  return desktopJamProjectChangeResponse(request,(await context.params).id);
+}
+
 export async function DELETE(request: Request, context: {params: Promise<{id:string}>}) {
   const hidden = hiddenJamsResponse(); if (hidden) return hidden;
   return desktopJamProjectChangeResponse(request,(await context.params).id);
