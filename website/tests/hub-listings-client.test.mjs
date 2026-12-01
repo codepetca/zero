@@ -41,3 +41,18 @@ test('a rejected request is reported and an account mismatch cannot reconcile st
   const current=await requestListings({account:'42',before:null,fetcher:async()=>Response.json({account:'42',projects:[],next:null})});
   assert.equal(current.account,'42');
 });
+
+test('renaming sends the display name with the stable repository ID', async () => {
+  let body;
+  const result = await updateListing({csrfToken:'csrf', project:{repositoryId:'21',title:'old'}, action:'rename', title:' New name ',
+    fetcher:async (_url, options)=>{body=JSON.parse(options.body); return Response.json({status:'updated'});}});
+  assert.deepEqual(body, {action:'rename', repositoryId:'21', title:' New name ', previousTitle:'old'});
+  assert.deepEqual(result, {outcome:'confirmed', message:'Project name updated to New name.'});
+});
+
+test('a stale project name keeps the edit recoverable until the owner refreshes', async () => {
+  const result = await updateListing({csrfToken:'csrf', project:{repositoryId:'21',title:'old'}, action:'rename', title:'New name',
+    fetcher:async ()=>Response.json({code:'stale-title'},{status:409})});
+  assert.equal(result.outcome,'conflict');
+  assert.match(result.message,/Refresh your apps/);
+});

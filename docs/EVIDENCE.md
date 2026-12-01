@@ -1,3 +1,30 @@
+# Project display names — 2026-12-01
+
+The local worktree based on `313cfc0e1` adds **Rename game** to Game Jam
+project management and **Change name** to My Projects. Game Jam titles are
+scoped to the linked repository in the event and the existing project
+management window. ZeroHub titles are scoped to the publisher's listing.
+
+GPT-6.2 Astra at high reasoning reviewed the Game Jam operation and
+confirmed the follow-up fix for a title left behind by an older unlink
+writer. GPT-6.2 Sol at high reasoning reviewed the ZeroHub path and
+confirmed the form requires an explicit decision before saving over a newer
+title. Both re-reviews were read-only. See [verification](VERIFICATION.md#project-display-names--2026-12-01).
+
+# Game Jam visitor and organizer views — 2026-12-01
+
+The local change starts at `313cfc0e1`. Game Jam pages show the current
+participation action, kickoff or closing countdown, calendar, and public Play
+Jams gallery. An optional Test publish checkpoint lets organizers see each
+registered entrant's first and latest accepted publish. The final deadline and
+existing submission capacity still apply.
+
+GPT-6.2 Astra at high reasoning reviewed the implementation and verified six
+corrections in a focused second pass. The review covered organizer
+authorization, account state on returning from Zero, and compatibility for
+App Jam drafts, archived demos, and already released galleries. The review
+was read-only. See [verification](VERIFICATION.md#game-jam-visitor-and-organizer-views--2026-12-01).
+
 # Sync completion during Source Control refresh — 2026-12-01
 
 A student reported that Zero 0.5.93 stayed on **Syncing with GitHub…** in an

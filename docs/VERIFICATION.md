@@ -1,3 +1,35 @@
+# Project display names — 2026-12-01
+
+56 focused Jam and editor tests passed, including desktop authentication,
+stale name edits, lost-response settlement, republishing, older writer
+compatibility, and verified gallery and winner bindings. The native menu
+test uses the editor command with a stubbed VS Code host.
+
+22 listing and client tests passed using a disposable PostgreSQL instance.
+The additive migration preserved an existing listing's fallback title.
+Concurrent edits from the same baseline accepted one title, and later
+publishes preserved the saved display name. Local Chrome exercised the real
+My Projects page with fixture responses at 390 px. It verified editing,
+keyboard focus, cancellation, stale refresh, and explicit replacement after
+another action refreshed the listing. Website typecheck and browser-tool
+comparison passed. The local change requires the listings migration before
+the website rollout.
+
+# Game Jam visitor and organizer views — 2026-12-01
+
+Local Chrome exercised the built Next.js pages with fixture data. The released
+visitor gallery opened a sample game in a new tab, and the title opened the
+details. The mobile check covered adjacent closing and checkpoint timers,
+receipt display after acceptance, and organizer navigation and access denial.
+
+All 152 focused tests and website typechecking passed. Coverage includes
+schedule ordering and optional checkpoint edits, accepted
+publish history and retries, signed organizer authorization, calendar clock
+boundaries, and exposed or withheld entry states. The desktop join and publish
+tests exercise the existing handoff and submission contract. Browser tools
+matched the reviewed baseline and `origin/main`. Live GitHub Pages and native
+editor publishing were outside this run. The implementation is local.
+
 # Repeat-preview fallback — 2026-12-01
 
 Disposable local Git histories exercised the optional Vercel ignore command from

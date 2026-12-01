@@ -7,13 +7,18 @@ import {listingSlotsMessage} from '../lib/hub-listings-copy.mjs';
 import {requestListings, updateListing} from '../lib/hub-listings-client.mjs';
 
 type Listing = {repositoryId:string; title:string; pagesUrl:string; listed:boolean; protected:boolean};
-type Action = 'protect' | 'unprotect' | 'move' | 'unlist' | 'list';
+type Action = 'protect' | 'unprotect' | 'move' | 'unlist' | 'list' | 'rename';
 type Listings = {account:string; limit:number|null; projects:Listing[]; next:string|null};
 
 function MyListings({account, csrfToken}:{account:string; csrfToken:string}) {
   const [data, setData] = useState<Listings|null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [editing, setEditing] = useState<{id:string; previousTitle:string}|null>(null);
+  const [title, setTitle] = useState('');
+  const editInput = useRef<HTMLInputElement|null>(null);
+  const editButtons = useRef(new Map<string, HTMLButtonElement>());
+  const restoreFocus = useRef<string|null>(null);
   const [retry, setRetry] = useState(0);
   const [before, setBefore] = useState<string|null>(null);
   const [loading, setLoading] = useState(true);
@@ -22,6 +27,13 @@ function MyListings({account, csrfToken}:{account:string; csrfToken:string}) {
   const pendingOutcome = useRef<{outcome:string;message:string}|null>(null);
   const lifetime = useRef<AbortController|null>(null);
   useEffect(() => {const controller = new AbortController(); lifetime.current = controller; return () => controller.abort();}, []);
+  useEffect(() => {
+    if (editing) editInput.current?.focus();
+    else if (restoreFocus.current && !busy && !stale && !loading) {
+      editButtons.current.get(restoreFocus.current)?.focus();
+      restoreFocus.current = null;
+    }
+  }, [editing, busy, stale, loading]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -32,6 +44,7 @@ function MyListings({account, csrfToken}:{account:string; csrfToken:string}) {
         if (pendingOutcome.current) {
           setMessage(pendingOutcome.current.outcome === 'uncertain'
             ? 'Your apps were refreshed. A delayed change may still appear; check the list before acting.'
+            : pendingOutcome.current.outcome === 'conflict' ? 'Your apps were refreshed. Review the current name before saving again.'
             : pendingOutcome.current.message);
           pendingOutcome.current = null;
         }
@@ -42,21 +55,22 @@ function MyListings({account, csrfToken}:{account:string; csrfToken:string}) {
     return () => controller.abort();
   }, [account, before, retry]);
 
-  async function manage(project:Listing, action:Action) {
+  async function manage(project:Listing, action:Action, title?:string) {
     if (inFlight.current || stale || loading) return;
     inFlight.current = true;
     setBusy(true);
     setMessage('');
     const controller = lifetime.current;
     try {
-      const result = await updateListing({csrfToken, project, action,
+      const result = await updateListing({csrfToken, project, action, title,
         signal:AbortSignal.any([controller!.signal, AbortSignal.timeout(15_000)])});
       if (controller?.signal.aborted) return;
       setMessage(result.message);
       if (result.outcome === 'rejected') return;
+      if (result.outcome === 'confirmed' && action === 'rename') {restoreFocus.current = project.repositoryId; setEditing(null);}
       pendingOutcome.current = result;
       setStale(true);
-      if (result.outcome === 'uncertain') return;
+      if (result.outcome !== 'confirmed') return;
       try {
         const current = await requestListings({before, account,
           signal:AbortSignal.any([controller!.signal, AbortSignal.timeout(10_000)])});
@@ -74,8 +88,31 @@ function MyListings({account, csrfToken}:{account:string; csrfToken:string}) {
     return <button className={styles.retry} type="button" disabled={loading || busy || stale || disabled}
       aria-label={`${label} ${project.title}`} onClick={()=>void manage(project, name)}>{label}</button>;
   }
+  function rename(project:Listing) {
+    if (editing?.id !== project.repositoryId) return <button className={styles.retry} type="button"
+      ref={node=>{if (node) editButtons.current.set(project.repositoryId, node); else editButtons.current.delete(project.repositoryId);}}
+      disabled={loading || busy || stale} onClick={()=>{setEditing({id:project.repositoryId,previousTitle:project.title});setTitle(project.title);}}>
+      Change name<span className="sr-only"> for {project.title}</span></button>;
+    const changed = Boolean(title.trim()) && title.trim() !== project.title;
+    const nameChanged = project.title !== editing.previousTitle;
+    const canSave = !loading && !busy && !stale && changed;
+    return <form onSubmit={event=>{
+      event.preventDefault();
+      if (!nameChanged && canSave) void manage({...project,title:editing.previousTitle}, 'rename', title);
+    }}>
+      <label>Project name <input ref={editInput} value={title} maxLength={100} required disabled={busy || stale}
+        onChange={event=>setTitle(event.target.value)} /></label>{' '}
+      {nameChanged?<>
+        <p role="status">Current name changed to <strong>{project.title}</strong>.</p>
+        <button className={styles.retry} type="button" disabled={!canSave}
+          onClick={()=>void manage(project, 'rename', title)}>Replace current name</button>
+      </>:<button className={styles.retry} type="submit" disabled={!canSave}>Save name</button>}{' '}
+      <button className={styles.retry} type="button" disabled={busy} onClick={()=>{restoreFocus.current = project.repositoryId; setEditing(null);}}>Cancel</button>
+    </form>;
+  }
   function changePage(cursor:string|null) {
     setData(null);
+    setEditing(null);
     setLoading(true);
     setMessage('');
     setBefore(cursor);
@@ -96,11 +133,12 @@ function MyListings({account, csrfToken}:{account:string; csrfToken:string}) {
         {project.protected ? action(project,'unprotect','Clear protection') : action(project,'protect','Do not replace')}
         {active.length > 1 && action(project,'move','Move to back',index === active.length - 1)}
         {action(project,'unlist','Remove from ZeroHub')}
+        {rename(project)}
       </div>
     </li>)}</ol>}
     {!active.length && <p>Publish an app through Zero to add it here.</p>}
     {unlisted.length > 0 && <><h2>Apps not on ZeroHub</h2><ul>{unlisted.map(project=><li key={project.repositoryId}>
-      <a href={project.pagesUrl}>{project.title}</a> {action(project,'list','Add to ZeroHub',data.limit === null)}
+      <a href={project.pagesUrl}>{project.title}</a> {action(project,'list','Add to ZeroHub',data.limit === null)} {rename(project)}
     </li>)}</ul></>}
     {(before || data.next) && <div className="resource-links">
       {before && <button className={styles.retry} disabled={loading || busy || stale} type="button" onClick={()=>changePage(null)}>First page of apps</button>}

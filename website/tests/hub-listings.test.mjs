@@ -52,8 +52,11 @@ test('the listing verifier binds the public repository, Pages site, run and live
 
 test('management uses the signed-in owner and rejects cross-origin or bearer management requests', async () => {
   const {cookie, session} = newSession(token, {id:6, login:'student'}, 3600, hubConfig(env));
-  let write;
-  const options = {env, getStore:()=>({manage:async (...args)=>{write=args; return true;}})};
+  let write, renameResult='updated';
+  const options = {env, getStore:()=>({
+    manage:async (...args)=>{write=args; return true;},
+    rename:async (...args)=>{write=args; return renameResult;}
+  })};
   const request = (headers, body = {action:'protect', repositoryId:'21', account:'7'}) => new Request(origin + '/api/hub/listings', {
     method:'POST', headers:{'Content-Type':'application/json', Cookie:cookie.split(';')[0], 'X-Hub-CSRF':session.csrf, ...headers},
     body:JSON.stringify(body)
@@ -65,6 +68,18 @@ test('management uses the signed-in owner and rejects cross-origin or bearer man
   const managed = {...env, ZERO_WORKOS_ENABLED:'true'};
   assert.equal((await hubListingsResponse(request({Origin:origin}), {...options, env:managed})).status, 401);
   assert.deepEqual(write, ['6','21','protect']);
+  for (const title of ['', ' '.repeat(2), 'a'.repeat(101), 'bad\nname']) {
+    assert.equal((await hubListingsResponse(request({Origin:origin}, {action:'rename',repositoryId:'21',title,previousTitle:'my-game'}), options)).status, 400);
+  }
+  assert.equal((await hubListingsResponse(request({Origin:origin}, {action:'rename',repositoryId:'21',title:'  My Game  ',previousTitle:'my-game',account:'7'}), options)).status, 200);
+  assert.deepEqual(write, ['6','21','My Game','my-game']);
+  renameResult='stale';
+  const stale=await hubListingsResponse(request({Origin:origin}, {action:'rename',repositoryId:'21',title:'Other',previousTitle:'my-game'}), options);
+  assert.equal(stale.status,409);
+  assert.equal((await stale.json()).code,'stale-title');
+  renameResult='missing';
+  assert.equal((await hubListingsResponse(request({Origin:origin}, {action:'rename',repositoryId:'22',title:'Other',previousTitle:'my-game'}), options)).status,404);
+  assert.equal((await hubListingsResponse(request({Origin:'https://elsewhere.test'}, {action:'rename',repositoryId:'21',title:'Other'}), options)).status, 403);
   const publish = request({Authorization:'Bearer '+token}, {action:'publish', ...receipt});
   const verified = {...receipt, title:'my-game'};
   const response = await hubListingsResponse(publish, {...options, tokenOwner:async()=> '6',
@@ -293,11 +308,25 @@ test('Postgres serializes concurrent replacement, protection transfer, update, m
   const active = async owner => (await store.mine(owner)).projects.filter(p=>p.listed).map(p=>p.repositoryId);
 
   assert.deepEqual(await store.savePublication(account, 1, item(21)), {status:'listed'});
+  assert.equal(await store.rename('999999', '21', 'Not owner', 'game-21'), 'missing');
+  assert.equal(await store.rename(account, '21', 'My game', 'game-21'), 'updated');
+  assert.equal(await store.rename(account, '21', 'Older edit', 'game-21'), 'stale');
+  assert.equal((await store.owned(account, '21')).title, 'My game');
+  assert.equal((await store.discover(null, 'My game', [])).some(p=>p.repositoryId==='21' && p.title==='My game'), true);
+  await store.savePublication(account, 1, item(21, 123));
+  assert.equal((await store.owned(account, '21')).title, 'My game');
   await store.manage(account, '21', 'protect');
   assert.deepEqual(await store.savePublication(account, 1, item(22)), {status:'unlisted', reason:'protected'});
   await store.manage(account, '21', 'unprotect');
-  assert.deepEqual(await store.savePublication(account, 1, item(22), {restore:true}), {status:'listed', replaced:'game-21'});
+  assert.deepEqual(await store.savePublication(account, 1, item(22), {restore:true}), {status:'listed', replaced:'My game'});
   assert.deepEqual(await store.savePublication(account, 1, item(21)), {status:'unlisted', alreadyRecorded:true});
+  assert.equal(await store.rename(account, '21', 'Unlisted game', 'My game'), 'updated');
+  assert.equal((await store.owned(account, '21')).title, 'Unlisted game');
+  const racing = await Promise.all([
+    store.rename(account, '21', 'Name from tab one', 'Unlisted game'),
+    store.rename(account, '21', 'Name from tab two', 'Unlisted game')
+  ]);
+  assert.deepEqual(racing.toSorted(), ['stale','updated']);
   assert.deepEqual(await active(account), ['22']);
 
   const pro = String(Number(account)+1);

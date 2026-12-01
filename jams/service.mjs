@@ -87,9 +87,23 @@ function retainProjectHold(state,repositoryId) {
   const retired=state.replacedRepositoryIds??=[];
   if(!retired.includes(repositoryId)) retired.push(repositoryId);
 }
+function entryWithProjectTitle(state,entry) {
+  const title=entry?.repository&&state.registrations[entry.participantId]?.projectTitles?.[entry.repository.id];
+  return title?{...entry,title}:entry;
+}
+function retainLinkedTitles(registration,repositories) {
+  if(!registration.projectTitles)return;
+  const remaining=Object.fromEntries(repositories.flatMap(repo=>{
+    const title=registration.projectTitles[repo.id];
+    return title?[[repo.id,title]]:[];
+  }));
+  if(Object.keys(remaining).length)registration.projectTitles=remaining;
+  else delete registration.projectTitles;
+}
 function assignGameProjects(registration,repositories,revision) {
   registration.repositories=repositories;
   registration.projectRevision=revision;
+  retainLinkedTitles(registration,repositories);
   // Older website and desktop clients can still read the first linked project.
   if(repositories.length) registration.repository=repositories[0];
   else delete registration.repository;
@@ -124,17 +138,28 @@ function recordHostedApproval(state,manifest,revision,stamp) {
   state.accepted={...structuredClone(proposal),approvedBy:null,approvedAt:stamp};
 }
 
+function requireWholeLocalHours(schedule,timezone) {
+  const formatter=new Intl.DateTimeFormat('en',{timeZone:timezone,minute:'2-digit',second:'2-digit'});
+  for(const value of Object.values(schedule)) {
+    if(value===null)continue;
+    const time=Date.parse(value),parts=Object.fromEntries(formatter.formatToParts(time).map(part=>[part.type,part.value]));
+    if(parts.minute!=='00'||parts.second!=='00'||time%1000!==0)fail(400,'Choose whole hours for Game Jam schedule dates.');
+  }
+}
+
 function updatedJamSchedule(schedule,changes,time) {
   let changed=false;
   for(const [field,value] of Object.entries(changes)) {
-    const previous=Date.parse(schedule[field]), next=Date.parse(value);
-    if(previous===next)continue;
+    const previous=Date.parse(schedule[field]), next=value===null?null:Date.parse(value);
+    if(previous===next||value===null&&!Object.hasOwn(schedule,field))continue;
     if(previous<=time)fail(409,'A schedule date has already passed. Reload the jam before trying again.');
-    if(next<=time)fail(400,'Choose future dates and times for the changes.');
+    if(next!==null&&next<=time)fail(400,'Choose future dates and times for the changes.');
     changed=true;
   }
   if(!changed)fail(400,'Change at least one schedule date.');
-  return {...schedule,...changes};
+  const result={...schedule,...changes};
+  if(result.testPublishDueAt===null)delete result.testPublishDueAt;
+  return result;
 }
 
 export function createJamService({store,verifySource,verifyRepository,pagesBindingReader,maintainerIds=[],now=Date.now,limits={},canCreateJam=()=>false,scheduleEditsEnabled=false}={}) {
@@ -196,7 +221,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
   function summary(state,time,visibility,{moderation=false,pagesEligible,pagesUnverified,entryParticipants}={}) {
     const proposal=state.accepted||state.proposals.at(-1), manifest=proposal.manifest;
     const participants=Object.values(state.registrations).filter(item=>item.status==='joined').map(({id,login})=>({id,login}));
-    const entries=Object.values(state.entries).map(history=>history.at(-1)).filter(item=>item?.status==='active'&&state.registrations[item.participantId]?.status==='joined'&&(!entryParticipants||entryParticipants.has(item.participantId))).map(({participantId,login,title,description,demoUrl,instructions,repository,submittedAt,pagesVerification})=>({participantId,login,title,description,demoUrl,instructions,repository,submittedAt,...(pagesVerification?{pagesVerification}:{})}));
+    const entries=Object.values(state.entries).map(history=>history.at(-1)).filter(item=>item?.status==='active'&&state.registrations[item.participantId]?.status==='joined'&&(!entryParticipants||entryParticipants.has(item.participantId))).map(entry=>entryWithProjectTitle(state,entry)).map(({participantId,login,title,description,demoUrl,instructions,repository,submittedAt,pagesVerification})=>({participantId,login,title,description,demoUrl,instructions,repository,submittedAt,...(pagesVerification?{pagesVerification}:{})}));
     const active=!!state.accepted&&state.moderation.status==='active';
     const approvalHistory=state.proposals.filter(proposal=>proposal.status==='approved').map(proposal=>({revision:proposal.revision,approvedAt:proposal.reviewedAt,manifest:structuredClone(proposal.manifest)}));
     const galleryRevealed=!manifest.schedule.galleryRevealAt||time>=Date.parse(manifest.schedule.galleryRevealAt);
@@ -504,7 +529,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     actor=actorIdentity(actor);
     const {signal}=readOptions(options);
     return withDiscoveryDeadline(signal,DISCOVERY_TIMEOUT_MS,async scope=>{
-      const detail=await readScoped(id,actor,scope,undefined,{overview:true});
+      const detail=await readScoped(id,actor,scope,undefined,{overview:true,editor:true});
       if(detail.event.registrationOpen&&await canReplaceGameRepository(detail.event.type,detail.registration,actor,scope)) {
         // An absent binding lets existing editors offer their normal project
         // picker. Only the authenticated join response omits it.
@@ -513,6 +538,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
       detail.canManageProjects=detail.event.type==='game'&&detail.registration?.status==='joined'&&
         detail.event.moderation.status==='active'&&currentTime(now)<Date.parse(detail.event.schedule.submissionsCloseAt);
       if(detail.canManageProjects)detail.leaveRevision=participationRevision(detail.event.revision,detail.registration,detail.entry);
+      else delete detail.projectNames;
       return detail;
     });
   }
@@ -582,7 +608,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
       const time=currentTime(now);
       if(!canPickGameJamWinner(state,time))fail(409,'Pick a winner after submissions close for an active Game Jam.');
       const entries=Object.keys(state.entries).map(participantId=>eligibleGameJamEntry(state,participantId))
-        .filter(Boolean).sort(participantOrder).map(({participantId,revision,title,login,demoUrl})=>({participantId,revision,title,login,demoUrl}));
+        .filter(Boolean).sort(participantOrder).map(entry=>entryWithProjectTitle(state,entry)).map(({participantId,revision,title,login,demoUrl})=>({participantId,revision,title,login,demoUrl}));
       return {winnerSelection:{currentRevision:gameJamWinningEntry(state,time)?.revision??null,entries}};
     });
   }
@@ -592,7 +618,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     const page=pageOptions(options);
     return withDiscoveryDeadline(page.signal,DISCOVERY_TIMEOUT_MS,scope=>readScoped(id,actor,scope,page));
   }
-  async function readScoped(id,actor,scope,page,{overview=false}={}) {
+  async function readScoped(id,actor,scope,page,{overview=false,editor=false}={}) {
     if(actor)actor=actorIdentity(actor);
     if(typeof id!=='string'||!ID.test(id))fail(400,'Invalid jam ID.');
     const discoveryResult=await (page?pageDiscovery(scope,id,page):publicDiscovery(scope,{eventId:id,directory:overview}));
@@ -606,7 +632,11 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     const latestEntry=entryHistory?.at(-1);
     // Keep the durable safety revision compact while returning useful source
     // metadata to the participant whose submission was removed.
-    const entry=latestEntry?.moderatedBy?{...entryHistory.find(entry=>entry.revision===latestEntry.previousRevision),...latestEntry}:latestEntry||null;
+    const ownWinner=latestEntry?.status==='active'&&time>=Date.parse(state.accepted?.manifest.schedule.galleryRevealAt)&&
+      gameJamWinningEntry(state,time)?.revision===latestEntry.revision;
+    const entry=latestEntry?.moderatedBy
+      ?{...entryHistory.find(entry=>entry.revision===latestEntry.previousRevision),...latestEntry}
+      :ownWinner?{...latestEntry,winner:true}:latestEntry||null;
     const proposal=authorized?state.proposals.at(-1):null;
     const event=summary(state,time,visibility,{pagesEligible,pagesUnverified,entryParticipants});
     if(page)event.entries.sort(participantOrder);
@@ -617,8 +647,23 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     const canPickWinner=overview&&actor?.id===state.creator.id&&canPickGameJamWinner(state,time);
     const canHostRemove=!overview&&canHostRemoveEntry(state,actor,time);
     const canEditSchedule=scheduleEditsEnabled&&ownsEditableGameJam(state,actor)&&time<Date.parse(state.accepted.manifest.schedule.galleryRevealAt);
-    const joinAvailability=overview&&actor?{hasRegistrationSpace:!!registration||Object.keys(state.registrations).length<bound.participants}:{};
-    const result=taggedProjection({event,registration:structuredClone(registration),entry:structuredClone(entry),canMaintain,...joinAvailability,...(canHostRemove?{canHostRemoveEntry:true}:{}),...(canPickWinner?{canPickWinner}:{}),...(canEditSchedule?{canEditSchedule}:{}),...(canMaintain&&!overview?{moderationEntries}:{}),...(proposal?{proposal:structuredClone(proposal)}:{})},revision);
+    const joinAvailability=(overview&&actor||page)?{hasRegistrationSpace:!!registration||Object.keys(state.registrations).length<bound.participants}:{};
+    const checkpoint=state.accepted?.manifest.type==='game'&&state.accepted.manifest.schedule.testPublishDueAt;
+    const progressFor=participantId=>{
+      const accepted=(state.entries[participantId]||[]).filter(item=>item.status==='active'&&item.pagesVerification&&Number.isFinite(Date.parse(item.submittedAt)));
+      const firstAcceptedAt=accepted[0]?.submittedAt||null,latestAcceptedAt=accepted.at(-1)?.submittedAt||null;
+      return {firstAcceptedAt,latestAcceptedAt,checkpointMet:checkpoint?!!firstAcceptedAt&&Date.parse(firstAcceptedAt)<=Date.parse(checkpoint):null};
+    };
+    const organizerProgress=state.accepted?.manifest.type==='game'&&state.hosting==='zero'&&actor?.id===state.creator.id
+      ?Object.values(state.registrations).filter(item=>item.status==='joined').map(item=>({participantId:item.id,login:item.login,...progressFor(item.id)})):null;
+    const projectNames=editor&&registration?.status==='joined'?Object.fromEntries(registrationRepositories(registration).map(repo=>{
+      const previousTitle=registration.projectTitles?.[repo.id]??'';
+      const savedTitle=entryHistory?.findLast(entry=>entry.repository?.id===repo.id&&entry.title)?.title;
+      return [repo.id,{title:previousTitle||savedTitle||repo.fullName.split('/')[1],previousTitle}];
+    })):null;
+    const checkpointProgress=checkpoint&&registration?.status==='joined'?progressFor(actor.id):null;
+    const canOpenOrganizer=!!actor&&actor.id===state.creator.id&&(state.accepted||state.proposals.at(-1))?.manifest.type==='game';
+    const result=taggedProjection({event,...(canOpenOrganizer?{canOpenOrganizer:true}:{}),...(organizerProgress?{organizerProgress}:{}),...(checkpointProgress?{checkpointProgress}:{}),registration:structuredClone(registration),entry:structuredClone(entryWithProjectTitle(state,entry)),...(projectNames?{projectNames}:{}),canMaintain,...joinAvailability,...(canHostRemove?{canHostRemoveEntry:true}:{}),...(canPickWinner?{canPickWinner}:{}),...(canEditSchedule?{canEditSchedule}:{}),...(canMaintain&&!overview?{moderationEntries}:{}),...(proposal?{proposal:structuredClone(proposal)}:{})},revision);
     return page?Object.defineProperty(result,JAM_PAGE_METADATA,{value:pageMetadata}):result;
   }
   async function propose(input) {
@@ -633,6 +678,8 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     const proposalRevision=digest({hosting:'zero',creatorId:actor.id,manifest});
     return commitLoop(id,actor,op,payloadDigest,(next,time,stamp)=>{
       if(next.hosting!=='zero'||next.creator.id!==actor.id||next.proposals.length)fail(409,'This jam identifier is already in use.');
+      if(manifest.type==='game')requireWholeLocalHours(manifest.schedule,manifest.timezone);
+      if(manifest.schedule.testPublishDueAt&&Date.parse(manifest.schedule.testPublishDueAt)<=time)fail(400,'Choose a future test publish deadline.');
       if(Date.parse(manifest.schedule.galleryRevealAt)<=time)fail(400,'Choose a future gallery reveal time after the submission deadline.');
       next.creator.login=actor.login;
       recordHostedApproval(next,manifest,proposalRevision,stamp);
@@ -668,7 +715,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     return repository;
   }
   async function mutateScoped(input,callScope,{joinChannel,editorJoinRequired,verifyPublication}) {
-    keys(input,['id','actor','operationId','action','revision','reason','participantId','repositoryUrl','repositoryId','projectRevision','participationRevision','source','title','description','demoUrl','instructions','publication','schedule'],['id','actor','operationId','action']);
+    keys(input,['id','actor','operationId','action','revision','reason','participantId','repositoryUrl','repositoryId','projectRevision','previousTitle','participationRevision','source','title','description','demoUrl','instructions','publication','schedule'],['id','actor','operationId','action']);
     const actor=actorIdentity(input.actor),op=operationId(input.operationId),{id,action}=input;
     const {id:ignoredId,actor:ignoredActor,operationId:ignoredOperation,...publicInput}=input;
     const payload=requestPayload(id,publicInput),payloadDigest=digest(payload);
@@ -755,6 +802,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
         const accepted=next.accepted;
         if(payload.revision!==accepted.revision)fail(409,'The jam schedule changed. Reload the jam before editing.');
         if(next.proposals.length>=bound.proposals)fail(429,'This jam has reached its schedule revision limit.');
+        requireWholeLocalHours(Object.fromEntries(Object.entries(payload.schedule).filter(([field,value])=>value!==accepted.manifest.schedule[field])),accepted.manifest.timezone);
         const schedule=updatedJamSchedule(accepted.manifest.schedule,payload.schedule,time);
         const manifest=hostedManifestData({...accepted.manifest,schedule});
         const revision=digest({action,id,actorId:actor.id,operationId:op,previousRevision:accepted.revision,manifest});
@@ -809,6 +857,16 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
         const member=requireGameProjectManagement(next,actor,time);
         if((member.projectRevision??'')!==reviewedProjects)fail(409,'Your Game Jam projects changed. Open Manage jam projects again.');
         const projects=registrationRepositories(member);
+        retainLinkedTitles(member,projects);
+        if(action==='rename-project') {
+          if(!projects.some(repo=>repo.id===payload.repositoryId&&repo.ownerId===actor.id))
+            fail(409,'Choose a project linked to your Game Jam registration.');
+          const previous=member.projectTitles?.[payload.repositoryId]??'';
+          if(previous!==payload.previousTitle)
+            fail(409,'The project name changed. Open Manage projects again.');
+          member.projectTitles={...member.projectTitles,[payload.repositoryId]:payload.title};
+          return {status:'project-renamed'};
+        }
         const projectRevision=digest({actor:actor.id,operationId:op,payload});
         if(action==='add-project') {
           const index=projects.findIndex(repo=>repo.id===joinedRepository.id);
@@ -824,7 +882,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
           if(entry?.status==='active'&&entry.repository.id===payload.repositoryId) {
             const history=next.entries[actor.id];
             if(history.length>=bound.entryHistory)fail(429,'This entry has reached its revision capacity.');
-            history.push({...structuredClone(entry),status:'withdrawn',withdrawnAt:stamp,previousRevision:entry.revision,
+            history.push({...structuredClone(entryWithProjectTitle(next,entry)),status:'withdrawn',withdrawnAt:stamp,previousRevision:entry.revision,
               revision:digest({actor:actor.id,operationId:op,payload})});
           }
           retainProjectHold(next,payload.repositoryId);
@@ -850,12 +908,18 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
           retainProjectHold(next,replacedRepositoryId);
         }
         if(!registration&&Object.keys(next.registrations).length>=bound.participants)fail(429,`This jam has reached its capacity of ${bound.participants} participants.`);
+        if(registration)retainLinkedTitles(registration,registrationRepositories(registration));
         next.registrations[actor.id]={id:actor.id,login:actor.login,status:'joined',revision:accepted.revision,joinedAt:registration?.joinedAt||stamp,updatedAt:stamp,...(joinedRepository?{repository:joinedRepository}:registration?.repository?{repository:registration.repository}:{})};
         if(Object.hasOwn(registration??{},'repositories')) {
           const projects=registrationRepositories(registration);
+          if(registration.projectTitles)next.registrations[actor.id].projectTitles=registration.projectTitles;
           assignGameProjects(next.registrations[actor.id],joinedRepository?
             [joinedRepository,...projects.filter(repo=>repo.id!==joinedRepository.id&&repo.id!==replacedRepositoryId)]:projects,
             registration.status==='left'?digest({actor:actor.id,operationId:op,payload}):registration.projectRevision);
+        } else if(registration?.projectTitles) {
+          const updated=next.registrations[actor.id];
+          updated.projectTitles=registration.projectTitles;
+          retainLinkedTitles(updated,registrationRepositories(updated));
         }
         return {status:'joined',revision:accepted.revision};
       }
@@ -877,7 +941,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
         const project=verified.repository;
         const authored=payload.publication?history.findLast(item=>item.repository?.id===project.id&&typeof item.title==='string'):payload;
         const repository=payload.publication&&!schedule.galleryRevealAt?{...project,commit:payload.publication.commit}:project;
-        const entry={participantId:actor.id,login:actor.login,title:authored?.title??project.fullName.split('/')[1],
+        const entry={participantId:actor.id,login:actor.login,title:registration.projectTitles?.[project.id]??authored?.title??project.fullName.split('/')[1],
           description:authored?.description??'',demoUrl:payload.publication?.pagesUrl??payload.demoUrl,
           instructions:authored?.instructions??'',repository,...(pagesVerification?{pagesVerification}:{}),submittedAt:stamp,status:'active',
           eventRevision:accepted.revision,revision:digest({actor:actor.id,operationId:op,payload}),previousRevision:history.at(-1)?.revision||null};

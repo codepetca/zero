@@ -104,3 +104,12 @@ test('schedule edits retain untouched precision and convert only changed local d
   assert.deepEqual(result,{changes:{startsAt:'2030-03-16T13:30:00.000Z'},errors:{}});
   assert.match(prepareJamScheduleEdit(schedule,'America/Toronto',{...values,startsAt:'2030-03-10T02:30'}).errors.startsAt,/does not exist/);
 });
+
+test('switching a Game Jam draft to App Jam preserves the draft and omits its checkpoint',async()=>{
+  const {prepareHostedJamDraft}=await import('../lib/jam-draft.mjs');
+  const draft=valid({galleryRevealAt:'2030-03-18T09:00',testPublishDueAt:'2030-03-16T09:00'});
+  assert.ok(prepareHostedJamDraft(draft).manifest.schedule.testPublishDueAt);
+  const app=prepareHostedJamDraft({...draft,type:'app'});
+  assert.deepEqual(app.errors,{});
+  assert.equal(app.manifest.schedule.testPublishDueAt,undefined);
+});

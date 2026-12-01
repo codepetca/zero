@@ -173,8 +173,10 @@ is explicit and remains gated by hosted library acceptance.
 When app listings are enabled, Zero adds an app to ZeroHub after GitHub Pages
 serves the verified publishing run. Free has one app slot. The manual pilot
 can grant ten. When the slots are full, a new app replaces the first unprotected
-app in the queue. An update keeps its place. In **My Projects**, protect one app
-with **Do not replace** or use **Move to back** to keep an app in the Hub longer.
+app in the queue. An update keeps its place. In **My Projects**, use **Change
+name** to set the displayed title for a listed or unlisted app. The name stays
+with its listing through republishing. Protect one app with **Do not replace**
+or use **Move to back** to keep an app in the Hub longer.
 If the only slot is protected, the new app still publishes to GitHub Pages. Clear
 protection and choose **Add to ZeroHub** to give it that slot. Public cards show
 **Play** when Zero can verify the current run at a direct GitHub Pages address.
@@ -196,8 +198,10 @@ student's own; Zero does not write to it.
 The ZeroHub sidebar opens **Jams** when discovery is enabled. The directory
 shows Game Jams and App Jams, with search and a type filter. **How jams work**
 opens in the content pane for everyone. Signed-in accounts with hosting access
-also see **Create a jam**. Selecting a jam opens its rules, schedule, gallery
-and the time remaining until submissions close or the gallery opens.
+also see **Create a jam**. The Game Jam page pairs the current entry action
+with a countdown to kickoff or submissions close. Its calendar marks dates in
+the jam's timezone, and Theme and rules starts expanded. When the gallery
+opens, **Play Jams** uses the same playable cards as Projects.
 
 Free personal use includes joining jams and submitting work. A Pro license is
 required to create a jam for up to 100 participants. Licenses are enabled
@@ -213,9 +217,12 @@ or change the deployed service.
 Local source includes a Zero-hosted Game Jam and App Jam creation flow.
 A Pro creator supplies the public event details without creating a website. New
 Pro jams are automatically approved, and each organizer can have one active jam
-at a time. Game Jam organizers can use **Edit schedule** on their jam page
-to change upcoming dates and times. A date locks when it passes. Schedule
-changes preserve the jam link, registrations, and submitted entries.
+at a time. Game Jam hosts can open **Organizer tools** from their jam page.
+**Edit schedule** changes upcoming dates in the jam's timezone, on the hour.
+A date locks when it passes. Schedule changes preserve the jam link,
+registrations, and submitted entries. The optional **Test publish** deadline
+adds a second countdown and lets the host track checkpoint completion.
+The host can see each registered entrant's first and latest accepted publish.
 The creator can cancel their own automatically approved jam using a
 public reason, even after Pro access ends; cancellation preserves existing
 project holds until the scheduled reveal. Maintainers retain moderation controls;
@@ -223,8 +230,9 @@ historical proposals retain their review records; creators cannot self-cancel hi
 jams. The official Zero page presents the accepted details and
 participation link. The earlier creator-hosted website preparation and submission
 path is retained in source but temporarily unavailable for new proposals; existing
-records remain readable. An open Game Jam's website offers **Open in Zero**.
-Students join, manage projects, leave, and submit in Zero.
+records remain readable. The website shows **Register now**, **Rejoin in Zero**,
+or a project action according to the signed-in entrant's state. Students join,
+manage projects, leave, and submit in Zero.
 If the app link does not open Zero, use **Open
 Game Jams** on the Start Page. The app link opens the selected jam's rules
 and deadlines. Students sign in to Zero, choose **Continue joining**, and
@@ -232,8 +240,10 @@ create a public GitHub project or choose an existing standalone public Zero
 repository. Zero opens the project or offers **Clone & open**.
 
 Returning students can choose **Manage projects** in Zero through the
-submission deadline, including after registration closes. They can add and
-remove their projects while staying registered. Removing a deleted project
+submission deadline, including after registration closes. **Rename game** sets
+the display name for a linked project and updates an existing submission's
+title without another publish. The name is scoped to that jam. Students can
+also add and remove their projects while staying registered. Removing a deleted project
 uses its recorded identity and works without access to the old repository.
 Removing the project that is currently submitted also withdraws its entry.
 **Leave Game Jam** removes the student from the participant list and withdraws
@@ -242,7 +252,8 @@ rejoin during registration with their original repo, or choose a replacement
 when GitHub can no longer find the original. A previously withdrawn entry
 requires a new submission.
 Each student has one current entry. Publishing a different linked project
-replaces that entry. Discovery holds for previously linked projects last
+replaces that entry. Entrants can publish updated builds through the final
+submission window even if they missed Test publish. Discovery holds for previously linked projects last
 until the gallery reveal. After submissions close, membership and entries
 retain the final competition state.
 

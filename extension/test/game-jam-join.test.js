@@ -12,9 +12,9 @@ const JAM = {
   schedule:{registrationClosesAt:'2026-11-25T12:00:00Z',submissionsCloseAt:'2026-11-30T12:00:00Z'}
 };
 
-function fixture({choose='new',choices=[],events=[JAM],send,change,registration=null,hasRegistrationSpace=true,canManageProjects,submittedRepositoryId,leaveRevision,openError,lookup}={}) {
+function fixture({choose='new',choices=[],events=[JAM],send,change,registration=null,hasRegistrationSpace=true,canManageProjects,projectNames,projectNameInput,submittedRepositoryId,leaveRevision,openError,lookup}={}) {
   const ticket = {session:{accountId:'123',accessToken:'ghu_test'}};
-  const calls = {picks:[],prompts:[],writes:[],projectChanges:[],leaves:[],urls:[],status:[],open:[],newProject:0,existing:0,lookups:[]};
+  const calls = {picks:[],inputs:[],prompts:[],writes:[],projectChanges:[],leaves:[],urls:[],status:[],open:[],newProject:0,existing:0,lookups:[]};
   const saved = new Map();
   let chooseJam;
   const authentication = {
@@ -28,6 +28,7 @@ function fixture({choose='new',choices=[],events=[JAM],send,change,registration=
         const action=choices.shift()??choose;
         return items.find(item=>chooseJam && item.id===chooseJam || item.action===action) || items[0];
       },
+      async showInputBox(options) {calls.inputs.push(options);return projectNameInput;},
       async showInformationMessage(message,options,accept) {calls.prompts.push({message,options});return accept;},
       async showWarningMessage(message,options,accept) {calls.prompts.push({message,options});return accept;}
     }},
@@ -69,12 +70,12 @@ function fixture({choose='new',choices=[],events=[JAM],send,change,registration=
         const body=JSON.parse(options.body);
         calls.projectChanges.push({method:options.method,...body});
         if(change)await change(calls.projectChanges.length);
-        return Response.json({configured:true,eventId:id,operationId:body.operationId,status:options.method==='POST'?'project-added':'project-removed',
+        return Response.json({configured:true,eventId:id,operationId:body.operationId,status:options.method==='POST'?'project-added':options.method==='PATCH'?'project-renamed':'project-removed',
           ...(options.headers['X-Zero-Check-Project-Change']==='1'?{settlement:'applied'}:{})});
       }
       assert.equal(url,`https://zero.codepet.ca/api/desktop/jams/${id}/join`);
       if (options.method==='GET') return Response.json({configured:true,event:events.find(event=>event.id===id),registration,
-        hasRegistrationSpace,canManageProjects,projectRevision:'',submittedRepositoryId,leaveRevision});
+        hasRegistrationSpace,canManageProjects,projectRevision:'',projectNames,submittedRepositoryId,leaveRevision});
       if(options.method==='DELETE') {
         const body=JSON.parse(options.body),check=options.headers['X-Zero-Check-Project-Change']==='1';
         calls.leaves.push({body,check});
@@ -290,4 +291,25 @@ test('a replaced registered full name falls back to discovery of only the origin
   assert.deepEqual(f.calls.lookups,['https://github.com/student/old-moon-game']);
   assert.equal(f.calls.existing,1);
   assert.deepEqual(f.calls.open,[{repositoryUrl:REPO,preferredPath:undefined}]);
+});
+
+test('Manage projects renames the game for the correct linked repo and recovers a lost response',async()=>{
+  const f=fixture({choices:['jam','rename'],events:[{...JAM,participants:[{id:'123'}]}],canManageProjects:true,
+    projectNames:{'456':{title:'Moon Game',previousTitle:'Moon Game'}},projectNameInput:'  Moon Arcade  ',
+    registration:{status:'joined',repositories:[{id:'456',ownerId:'123',fullName:'student/moon-game'}]},
+    change(count){if(count===1)throw Error('Connection lost');}});
+  await assert.rejects(f.run(),/Check project change/);
+  assert.ok(f.calls.picks.some(items=>items.some(item=>item.label==='Rename game…')));
+  assert.ok(f.calls.picks.some(items=>items.some(item=>item.label==='Moon Game'&&item.detail==='student/moon-game')));
+  assert.equal(f.calls.inputs[0].value,'Moon Game');
+  assert.equal(f.calls.inputs[0].validateInput('  Moon Arcade  '),undefined);
+  assert.match(f.calls.inputs[0].validateInput('x'.repeat(121)),/120 characters/);
+  const {operationId,...patch}=f.calls.projectChanges[0];
+  assert.ok(operationId);
+  assert.deepEqual(patch,{method:'PATCH',repositoryId:'456',projectRevision:'',title:'Moon Arcade',previousTitle:'Moon Game'});
+  assert.equal(f.calls.open.length,0);
+  await f.run();
+  assert.deepEqual(f.calls.projectChanges,[f.calls.projectChanges[0],f.calls.projectChanges[0]]);
+  assert.match(f.calls.status.at(-1),/Project name saved/);
+  assert.equal([...f.saved.values()].filter(Boolean).length,0);
 });

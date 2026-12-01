@@ -135,3 +135,33 @@ test('real service pages verify bounded entries and reject a cursor after regist
   const stale=await getJamResponse(request(eventId,nextQuery),eventId,options);
   assert.equal(stale.status,409);assert.doesNotMatch(await stale.text(),new RegExp(head));assert.equal(proofs,9);
 });
+
+test('organizer tools require the host or maintainer browser identity and reserve roster data for the host',async()=>{
+  const f=fixture();
+  const proposal=await f.service.propose({actor:creator,operationId:'organizer-proposal-01',manifest:hostedManifest()});
+  const eventId=proposal.eventId;
+  const observedAt=Date.parse('2030-01-03T12:00:00Z');
+  f.setTime(observedAt);
+  const options={env,service:f.service,now:()=>observedAt};
+  const url=request(eventId,'view=organizer').url;
+  function browserRequest(actor) {
+    if(!actor)return new Request(url);
+    const session=newSession('ghu_'+'a'.repeat(24),{id:Number(actor.id),login:actor.login},28800,hubConfig(env),observedAt);
+    return new Request(url,{headers:{Cookie:session.cookie.split(';')[0]}});
+  }
+  const read=actor=>getJamResponse(browserRequest(actor),eventId,options);
+  assert.equal((await read()).status,401);
+  const visitor=await read({id:'100',login:'somebody'});
+  assert.equal(visitor.status,403);
+  assert.equal(Object.hasOwn(await visitor.json(),'organizerProgress'),false);
+  const organizer=await read(creator);
+  assert.equal(organizer.status,200);
+  assert.equal(organizer.headers.get('cache-control'),'no-store');
+  const detail=await organizer.json();
+  assert.equal(detail.canOpenOrganizer,true);
+  assert.deepEqual(detail.organizerProgress,[]);
+  assert.equal(Object.hasOwn(detail.event,'entries'),false);
+  const review=await read(maintainer);
+  assert.equal(review.status,200);
+  assert.equal(Object.hasOwn(await review.json(),'organizerProgress'),false);
+});

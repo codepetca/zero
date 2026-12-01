@@ -7,6 +7,8 @@ const ORIGIN = 'https://zero.codepet.ca';
 const JAM_ID = /^jam-(?:[1-9][0-9]{0,19}|zero-[a-f0-9]{32})$/;
 const REVISION = /^[a-f0-9]{64}$/;
 const validRepositoryId = id => typeof id==='string' && /^[1-9][0-9]{0,19}$/.test(id);
+const validProjectName = (name, allowEmpty=false) => typeof name==='string' &&
+  name.trim().length<=120 && (allowEmpty||Boolean(name.trim())) && !/[\u0000-\u001f\u007f\u2028\u2029]/.test(name);
 
 const validJamId = id => typeof id === 'string' && JAM_ID.test(id) && !/\s/u.test(id);
 
@@ -182,10 +184,11 @@ function createGameJamJoin({vscode,authentication,projects,projectPicker,reposit
         if(item.method==='DELETE'&&typeof item.body.participationRevision==='string'&&REVISION.test(item.body.participationRevision))pending.set(item.id,item);
         continue;
       }
-      if(!['POST','DELETE'].includes(item.method)||!validRepositoryId(item.body.repositoryId)||
+      if(!['POST','DELETE','PATCH'].includes(item.method)||!validRepositoryId(item.body.repositoryId)||
           !(item.body.projectRevision===''||typeof item.body.projectRevision==='string'&&REVISION.test(item.body.projectRevision)))continue;
       try {
         if(item.method==='POST'&&parseRepositoryUrl(item.body.repositoryUrl).page!==item.body.repositoryUrl)continue;
+        if(item.method==='PATCH'&&(!validProjectName(item.body.title)||!validProjectName(item.body.previousTitle,true)))continue;
         pending.set(item.id,item);
       } catch { /* An invalid local record cannot block other jams. */ }
     }
@@ -283,10 +286,11 @@ function createGameJamJoin({vscode,authentication,projects,projectPicker,reposit
   }
 
   async function changeProject(ticket,event,projectRevision,method,project,signal) {
-    const {repositoryId,repositoryUrl}=project;
+    const {repositoryId,repositoryUrl,title,previousTitle}=project;
     if(!validRepositoryId(repositoryId))throw Error('Choose your Game Jam project again.');
     const body={operationId:randomUUID(),repositoryId,projectRevision,
-      ...(method==='POST'?{repositoryUrl:parseRepositoryUrl(repositoryUrl).page}:{})};
+      ...(method==='POST'?{repositoryUrl:parseRepositoryUrl(repositoryUrl).page}:{}),
+      ...(method==='PATCH'?{title,previousTitle}:{})};
     return saveChange(ticket,{id:event.id,title:event.title,method,body},signal);
   }
 
@@ -309,7 +313,7 @@ function createGameJamJoin({vscode,authentication,projects,projectPicker,reposit
       if(globalState.get(key)?.body?.operationId===body.operationId)await globalState.update(key,undefined);
     };
     let response,result;
-    const leaving=action==='leave',adding=method==='POST';
+    const leaving=action==='leave',adding=method==='POST',renaming=method==='PATCH';
     const retry=leaving?'Zero could not confirm that you left. Open this Game Jam again to check.':
       'Zero could not confirm the change. Choose Check project change before trying again.';
     try {
@@ -329,7 +333,7 @@ function createGameJamJoin({vscode,authentication,projects,projectPicker,reposit
         'The earlier project change didn’t apply. Choose Manage jam projects to try again.');
       return false;
     }
-    if(!confirmed||result.status!==(leaving?'left':adding?'project-added':'project-removed')||check&&result.settlement!=='applied') {
+    if(!confirmed||result.status!==(leaving?'left':adding?'project-added':renaming?'project-renamed':'project-removed')||check&&result.settlement!=='applied') {
       if(result?.configured===true&&typeof result.error==='string'&&[400,403,404,409,413,429].includes(response.status)) {
         if(!check)await clear();
         throw Error(result.error.slice(0,400));
@@ -343,7 +347,7 @@ function createGameJamJoin({vscode,authentication,projects,projectPicker,reposit
       report(`You left ${title}.`);
     } else {
       if(adding)await onJoined({account:ticket.session.accountId,repository:body.repositoryUrl,repositoryId:body.repositoryId,id});
-      report(`${adding?'Added project to':'Removed project from'} ${title}.`);
+      report(renaming?`Project name saved for ${title}.`:`${adding?'Added project to':'Removed project from'} ${title}.`);
     }
     return true;
   }
@@ -366,7 +370,27 @@ function createGameJamJoin({vscode,authentication,projects,projectPicker,reposit
     else if(choice.action==='existing')await onExisting();
   }
 
-  async function reopenRegistration(ticket,{event,registration,canManageProjects,projectRevision,submittedRepositoryId,leaveRevision}) {
+  async function renameProject(ticket,event,projectRevision,projects,projectNames) {
+    const project=projects.length===1?projects[0]:(await vscode.window.showQuickPick(projects.map(repository=>({
+      label:projectNames[repository.id]?.title||repository.fullName,detail:repository.fullName,repository
+    })),{title:event.title,placeHolder:'Choose a project to rename'}))?.repository;
+    if(!project||!active())return;
+    authentication.assertCurrentNow(ticket);
+    const current=projectNames[project.id];
+    if(!current||typeof current.title!=='string'||!validProjectName(current.previousTitle,true))
+      throw Error('Open Manage projects again before renaming.');
+    const input=await vscode.window.showInputBox({
+      title:'Game name',
+      value:current.title,
+      prompt:`Shown on the jam page for ${project.fullName}`,
+      validateInput:value=>validProjectName(value)?undefined:'Enter a game name on one line, up to 120 characters.'
+    });
+    if(input===undefined||!active()||input.trim()===current.title)return;
+    if(!validProjectName(input))throw Error('Enter a game name on one line, up to 120 characters.');
+    await changeProject(ticket,event,projectRevision,'PATCH',{repositoryId:project.id,title:input.trim(),previousTitle:current.previousTitle});
+  }
+
+  async function reopenRegistration(ticket,{event,registration,canManageProjects,projectRevision,submittedRepositoryId,leaveRevision,projectNames}) {
     review=undefined;
     if(canManageProjects===undefined) {
       report(`You’ve already joined ${event.title}.`);
@@ -377,8 +401,11 @@ function createGameJamJoin({vscode,authentication,projects,projectPicker,reposit
     if(!(projectRevision===''||typeof projectRevision==='string'&&REVISION.test(projectRevision)))throw Error(unavailable);
     const linked=registration.repositories??(registration.repository?[registration.repository]:[]);
     const choices=[
-      ...linked.map(repository=>({label:repository.fullName,description:repository.id===submittedRepositoryId?'Submitted project':'Open project',action:'open',repository})),
+      ...linked.map(repository=>({label:projectNames?.[repository.id]?.title||repository.fullName,
+        description:repository.id===submittedRepositoryId?'Submitted project':'Open project',
+        ...(projectNames?.[repository.id]?{detail:repository.fullName}:{}),action:'open',repository})),
       {label:'Add a project',action:'add'},
+      ...(projectNames&&linked.length?[{label:'Rename game…',action:'rename'}]:[]),
       ...(linked.length?[{label:'Remove a project',action:'remove'}]:[]),
       ...(typeof leaveRevision==='string'&&REVISION.test(leaveRevision)?[{label:'Leave Game Jam…',action:'leave'}]:[])
     ];
@@ -386,6 +413,7 @@ function createGameJamJoin({vscode,authentication,projects,projectPicker,reposit
     if(!choice||!active())return;
     authentication.assertCurrentNow(ticket);
     if(choice.action==='open')return openRegisteredProject(ticket,event,choice.repository);
+    if(choice.action==='rename')return renameProject(ticket,event,projectRevision,linked,projectNames);
     if(choice.action==='leave') {
       const confirm=await vscode.window.showWarningMessage(`Leave ${event.title}?`,{modal:true,
         detail:'This withdraws your entry and removes you from the participant list. Your GitHub repositories stay available. You can rejoin while registration is open.'},'Leave Game Jam');

@@ -343,3 +343,5 @@ For rollback, retain the existing Hub GitHub App callback and secrets, disable
 the WorkOS flag, and redeploy. Users with managed sessions must sign in through
 the legacy GitHub flow; an untouched, unexpired legacy cookie can become valid
 again when managed mode is disabled.
+
+Existing ZeroHub listings databases must apply `website/sql/zerohub-listings-display-title.sql` with the database owner before deploying code that uses project display names. New databases receive the column in `zerohub-listings.sql`; do not apply the migration again to those databases.
