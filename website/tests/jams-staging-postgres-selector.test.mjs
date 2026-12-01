@@ -61,6 +61,19 @@ test('one session pool uses explicit TLS and fixed staging SQL; request tokens s
   assert.equal(db.updates,3);await selector.close();assert.equal(db.ends,1);await assert.rejects(selector.authorityForRequest(),unavailable);
 });
 
+test('the staging selector passes the late submission switch to the Jam service',async t=>{
+  const {pool}=fakePool(),env={...config(),ZERO_JAMS_SCHEDULE_EDIT_ENABLED:'1',ZERO_JAMS_LATE_SUBMISSION_EDIT_ENABLED:'1'};
+  const selector=createStagingPostgresAuthoritySelector({env,now:()=>now,fetchImpl:noFetch,poolFactory:()=>pool});
+  t.after(()=>selector.close());
+  const {service}=await selector.authorityForRequest();
+  const actor={id:'11',login:'creator'};
+  const {eventId:id,revision}=await service.propose({actor,operationId:'staging-late-jam',manifest:hostedManifest()});
+  assert.equal((await service.readOverview(id,actor)).canEditLateSubmissions,true);
+  const lateSubmissionsCloseAt='2030-01-06T00:00:00.000Z';
+  await service.mutate({id,actor,revision,operationId:'staging-late-deadline',action:'edit-schedule',schedule:{lateSubmissionsCloseAt}});
+  assert.equal((await service.readOverview(id,actor)).event.schedule.lateSubmissionsCloseAt,lateSubmissionsCloseAt);
+});
+
 test('hostile URIs and invalid explicit settings reject before pool creation or provider calls',()=>{
   let pools=0,fetches=0;const dependencies={poolFactory:()=>{pools++;},fetchImpl:()=>{fetches++;}};
   const uris=[uri+'?sslmode=disable',uri+'?',uri+'#',uri+'#PRIVATE',uri+'?options=x',uri.replace(host,host+'.attacker.example'),uri.replace(host,'127.0.0.1'),uri.replace(':5432/',':6543/'),uri.replace(':5432/','/'),uri.replace('/postgres','/other'),uri.replace('/postgres','/x/../postgres'),uri.replace(ref,'z'.repeat(20)),uri.replace(role,'postgres'),uri.replace('postgresql:','https:'),uri.replace(secret,'short'),uri.replace(secret,'bad%00password-1234'),uri.replace(secret,'bad%0apassword-1234'),uri.replace(secret,'broken%zzpassword-1234'),uri.replace('@','@attacker.example@'),uri.replace(host,host+',attacker.example'),uri.replace(host,host.toUpperCase()),uri.replace(host,'aws-0-us-east-1%2epooler.supabase.com'),uri.replace(secret,secret+'\\x')];
