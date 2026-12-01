@@ -42,6 +42,33 @@ const MANUAL_ONLY_CODES = new Set([
   'FRAME_EXCEPTION', 'UI_CALLBACK_FAILED', 'PROMISE_REJECTED', 'SHUTDOWN_FAILED',
   'ZERO_MERGE_HISTORY_UNREADABLE', 'ZERO_NATIVE_PROCESS_FAILED', 'MANUAL_REPORT'
 ]);
+// Keep only the allowlisted code alongside sanitized errors. The original
+// error and its message are neither retained nor passed to the reporter.
+const sanitizedGitProblems = new WeakMap();
+
+function classify(error) {
+  if (!error || typeof error !== 'object' || error.name === 'AbortError' || error.name === 'CancellationError') return;
+  const code = error.code;
+  const networkCodes = ['ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN', 'ETIMEDOUT', 'ENETUNREACH'];
+  if (MANUAL_ONLY_CODES.has(code) || ['ABORT_ERR', 'ERR_NETWORK', ...networkCodes].includes(code) ||
+      networkCodes.includes(error.cause?.code)) return;
+  if (typeof code === 'string' && Object.hasOwn(REPORT_CODES, code) &&
+      !MANUAL_ONLY_CODES.has(code) && code !== 'ZERO_OPERATION_FAILED') return code;
+  // Classify native extension host errors without inspecting their messages.
+  if (error instanceof TypeError) return 'ZERO_INTERNAL_TYPE_ERROR';
+  if (error instanceof ReferenceError) return 'ZERO_INTERNAL_REFERENCE_ERROR';
+  if (error instanceof RangeError) return 'ZERO_INTERNAL_RANGE_ERROR';
+}
+
+function preserveSanitizedGitProblem(error, sanitized) {
+  const code = sanitizedGitProblems.get(error) ?? classify(error);
+  if (code?.startsWith('ZERO_INTERNAL_')) sanitizedGitProblems.set(sanitized, code);
+  return sanitized;
+}
+
+function sanitizedGitProblemCode(error) {
+  return sanitizedGitProblems.get(error);
+}
 const ENVIRONMENT_KEYS = Object.freeze([
   'zeroVersion', 'editorVersion', 'os', 'osVersion', 'architecture',
   'distribution', 'javaVersion', 'frameworkVersion', 'browserBuilderVersion'
@@ -86,5 +113,6 @@ function validateProblemReport(value) {
 
 module.exports = {
   REPORT_SCHEMA_VERSION, MAX_REPORT_BYTES, OPERATIONS, STAGES, REPORT_CODES,
-  MANUAL_ONLY_CODES, ENVIRONMENT_KEYS, validateProblemReport
+  MANUAL_ONLY_CODES, ENVIRONMENT_KEYS, validateProblemReport, classify,
+  preserveSanitizedGitProblem, sanitizedGitProblemCode
 };

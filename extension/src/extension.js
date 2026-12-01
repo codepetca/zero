@@ -1771,10 +1771,11 @@ function activate(context, services = {}) {
       if (error.workflowRecovery) await rememberPush(error.workflowRecovery,reviewedAccountId);
       if (error.conflict&&!quiet) await conflictHelp();
       else if (error.nativeUpdateHandoff) {
-        if (kind==='sync'||kind==='updateBranch') {
+        if (quiet) {
           problemReporter.recordManual('sync','git',error.code,operationRoot || projectRoot);
+          reportGit('Open Source Control to sync this branch.',error.message);
+          return;
         }
-        if (quiet) {reportGit('Open Source Control to sync this branch.',error.message);return;}
         await nativeUpdateHelp(error);
         return;
       }
@@ -3668,7 +3669,6 @@ function activate(context, services = {}) {
     'zero.publishWeb':'publish',
     'zero.publishAndOpenWeb':'publish',
     'zero.syncBranch':'sync',
-    'zero.syncProject':'sync',
     'zero.syncSavedCommits':'sync',
     'zero.syncLocalCommit':'sync',
     'zero.retryBranchSync':'sync',
@@ -3682,8 +3682,9 @@ function activate(context, services = {}) {
     if(pendingBrowserRepair && !['zero.repairBrowserTools','zero.showSidebar','zero.showOutput'].includes(id))clearBrowserRepair();
     const operation=reportOperation(id);
     const stage = { 'run-native':'preparing', sync:'git' }[operation] || 'unknown';
+    const syncRoot = operation === 'sync' ? projectRoot : undefined;
     if (operation) {
-      if (errorAction) {errorAction = undefined;refresh();}
+      if (errorAction && (operation !== 'sync' || id === 'zero.syncBranch')) {errorAction = undefined;refresh();}
       problemReporter.breadcrumb(operation,stage,'started');
     }
     const inline=args[0]===startPageInvocation;
@@ -3692,7 +3693,7 @@ function activate(context, services = {}) {
       if(error instanceof BrowserToolingDecision)return handleBrowserToolingDecision(error);
       const starterMismatch = ['zero.newProject','zero.continueGameJamJoin'].includes(id) && error.code==='ZERO_STARTER_INCOMPATIBLE';
       if(starterMismatch && state==='Checking the GitHub starter…')state='';
-      if(operation && operation!=='publish')problemReporter.failure(error,operation,stage,projectRoot);
+      if(operation && operation!=='publish')problemReporter.failure(error,operation,stage,operation==='sync'?syncRoot:projectRoot);
       if(!inline && starterMismatch && startPage.showStarterMismatch()){
         output.appendLine(error.message);
         return;

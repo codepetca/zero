@@ -117,7 +117,9 @@ test('clean local-ahead and missing remote branches offer exact saved-commit syn
 test('unexpected failures in both Sync commands send structured reports',async t=>{
   for(const id of ['zero.syncBranch','zero.syncSavedCommits'])await t.test(id,async t=>{
     const h=await harness(t,{reporting:true,realCheck:true});
-    h.afterConfirmation=async()=>{throw new TypeError('Local detail: /Users/student https://github.com/student/app');};
+    h.afterConfirmation=async()=>{
+      throw github.gitError(new TypeError('Local detail: /Users/student https://github.com/student/app'), 'confirm the branch');
+    };
     await h.commands.get(id)();
     await waitFor(()=>h.reports.length>0);
     const [report]=h.reports;
