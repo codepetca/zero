@@ -62,6 +62,10 @@ export function publicationReceiptData(input) {
   if(typeof input.commit!=='string'||!SHA.test(input.commit)||typeof input.runId!=='string'||!ACCOUNT.test(input.runId)||!Number.isSafeInteger(Number(input.runId)))fail(503,'The project publication could not be verified.');
   return {...input};
 }
+function submissionFields(entry) {
+  const {status,revision,previousRevision,withdrawnAt,...fields}=entry;
+  return fields;
+}
 export function validateState(state, id, limit = LIMITS, {enforceReserve=true} = {}) {
   // The registry is operator-controlled, but malformed/truncated state must never
   // become an empty event or supply authority through an unchecked record.
@@ -119,7 +123,8 @@ export function validateState(state, id, limit = LIMITS, {enforceReserve=true} =
     }
     for (const [key,history] of Object.entries(state.entries)) {
       if (!ACCOUNT.test(key) || !state.registrations[key] || !Array.isArray(history) || history.length > limit.entryHistory || history.some(entry => entry.participantId !== key || !['active','withdrawn'].includes(entry.status))) throw Error();
-      for(const entry of history.filter(entry=>!entry.moderatedBy)) {
+      for(const [index,entry] of history.entries()) {
+        if(entry.moderatedBy)continue;
         const repo=entry.repository, owner={id:key,login:repo?.fullName?.split('/')[0]};
         if(Object.hasOwn(repo||{},'commit'))repositoryData(repo,owner,repo.commit);else participantRepositoryData(repo,owner);
         if(Object.hasOwn(entry,'pagesVerification')) {
@@ -128,7 +133,13 @@ export function validateState(state, id, limit = LIMITS, {enforceReserve=true} =
         }
         if(Object.hasOwn(entry,'publicationReceipt')) {
           const receipt=publicationReceiptData(entry.publicationReceipt);
-          if(entry.status!=='active'||!entry.pagesVerification||!state.proposals.some(proposal=>proposal.revision===entry.eventRevision&&proposal.status==='approved')||
+          // Older writers copied all fields when withdrawing. They may carry
+          // only an exact copy of the earlier accepted submission's receipt.
+          if(entry.status==='withdrawn') {
+            const original=history.slice(0,index).find(item=>item.status==='active'&&item.revision===entry.previousRevision);
+            if(!original||canonical(submissionFields(original))!==canonical(submissionFields(entry)))throw Error();
+          }
+          if(!entry.pagesVerification||!state.proposals.some(proposal=>proposal.revision===entry.eventRevision&&proposal.status==='approved')||
               typeof entry.revision!=='string'||! /^[a-f0-9]{64}$/.test(entry.revision)||
               !Number.isFinite(Date.parse(entry.submittedAt))||new Date(entry.submittedAt).toISOString()!==entry.submittedAt||
               (Object.hasOwn(repo,'commit')&&repo.commit!==receipt.commit))throw Error();

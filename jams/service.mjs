@@ -80,6 +80,10 @@ function assertJoinChannel(accepted, channel, editorJoinRequired) {
 function latestEntry(state,actor) {
   return state?.entries[actor.id]?.at(-1);
 }
+function withdrawnEntry(entry,revision,stamp) {
+  const {publicationReceipt:ignoredReceipt,...withdrawn}=structuredClone(entry);
+  return {...withdrawn,status:'withdrawn',withdrawnAt:stamp,previousRevision:entry.revision,revision};
+}
 function participationRevision(eventRevision,registration,entry) {
   return digest({eventRevision,registration,entryRevision:entry?.revision??null});
 }
@@ -640,11 +644,12 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     keys(options,['signal'],[]);
     const state=await repoLightState(id,actor,options.signal);
     return Object.values(state.entries).flatMap(history=>history.filter(entry=>entry.status==='active'&&
-      state.proposals.some(proposal=>proposal.revision===entry.eventRevision&&proposal.status==='approved')).map(entry=>({
-      participantId:entry.participantId,revision:entry.revision,title:entry.title,login:entry.login,
-      repositoryName:entry.repository.fullName.split('/')[1],acceptedAt:entry.submittedAt,hasReceipt:!!entry.publicationReceipt,
-      state:repoLightEntryState(state,history,entry),
-    })));
+      state.proposals.some(proposal=>proposal.revision===entry.eventRevision&&proposal.status==='approved')).reverse().map(entry=>{
+      const entryState=repoLightEntryState(state,history,entry),hasReceipt=!!entry.publicationReceipt;
+      return {participantId:entry.participantId,revision:entry.revision,title:entry.title,login:entry.login,
+        repositoryName:entry.repository.fullName.split('/')[1],acceptedAt:entry.submittedAt,hasReceipt,state:entryState,
+        canAnalyze:hasReceipt&&entryState==='current'&&state.moderation.status==='active'};
+    }));
   }
   async function readRepoLightSource(id,actor,options={}) {
     keys(options,['participantId','revision','replayOnly','signal'],['participantId','revision','replayOnly']);
@@ -864,8 +869,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
           if(entry?.status==='active'&&entry.repository.id===payload.repositoryId) {
             const history=next.entries[actor.id];
             if(history.length>=bound.entryHistory)fail(429,'This entry has reached its revision capacity.');
-            history.push({...structuredClone(entry),status:'withdrawn',withdrawnAt:stamp,previousRevision:entry.revision,
-              revision:digest({actor:actor.id,operationId:op,payload})});
+            history.push(withdrawnEntry(entry,digest({actor:actor.id,operationId:op,payload}),stamp));
           }
           retainProjectHold(next,payload.repositoryId);
           assignGameProjects(member,projects.filter(repo=>repo.id!==payload.repositoryId),projectRevision);
@@ -930,8 +934,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
         fail(409,'Your Game Jam participation changed. Open Manage projects and review it before leaving.');
       if(activeEntry?.status==='active') {
         if(history.length>=bound.entryHistory)fail(429,'This entry has reached its revision capacity.');
-        const {publicationReceipt:ignoredReceipt,...withdrawn}=structuredClone(activeEntry);
-        history.push({...withdrawn,status:'withdrawn',withdrawnAt:stamp,previousRevision:activeEntry.revision,revision:digest({actor:actor.id,operationId:op,payload})});
+        history.push(withdrawnEntry(activeEntry,digest({actor:actor.id,operationId:op,payload}),stamp));
       }
       if(action==='leave') {
         if(desktopLeave)assignGameProjects(registration,registrationRepositories(registration),digest({actor:actor.id,operationId:op,payload}));

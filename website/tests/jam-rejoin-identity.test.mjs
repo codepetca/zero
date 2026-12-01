@@ -75,7 +75,7 @@ test('publishing a replacement keeps the withdrawn entry in history and uses the
   const pagesUrl='https://student.github.io/replacement/';
   await f.service.mutate({...base,action:'submit',operationId:'publish-rejoin-new-entry',revision,
     publication:{repositoryId:'203',pagesUrl,commit:'a'.repeat(40),runId:'30',entryRevision:withdrawn.revision}
-  },{verifyPublication:async()=>({pagesUrl})});
+  },{verifyPublication:async({pagesUrl,commit,runId})=>({pagesUrl,commit,runId})});
   const history=(await f.store.read(id)).state.entries[participant.id];
   assert.deepEqual(history.map(entry=>[entry.status,entry.repository.id]),[['active','202'],['withdrawn','202'],['active','203']]);
   assert.equal(history.at(-1).title,'replacement');
@@ -133,7 +133,7 @@ test('a joined student can replace a deleted repository after registration close
   const pagesUrl='https://student.github.io/another-game/';
   const submit={...base,action:'submit',operationId:'submit-new-project',revision,
     publication:{repositoryId:'203',pagesUrl,commit:'a'.repeat(40),runId:'30',entryRevision:detached.entry.revision,projectRevision:linked.projectRevision}};
-  await f.service.mutate(submit,{verifyPublication:async()=>({pagesUrl})});
+  await f.service.mutate(submit,{verifyPublication:async({pagesUrl,commit,runId})=>({pagesUrl,commit,runId})});
   const after=await f.service.readEditorJoin(id,participant);
   assert.equal(after.event.participantCount,1);
   assert.equal(after.entry.repository.id,'203');
@@ -158,10 +158,10 @@ test('a publish verified during project removal cannot apply after reattaching t
   const pagesUrl='https://student.github.io/project/';
   const publishing=f.service.mutate({...base,action:'submit',operationId:'publish-during-remove',revision,
     publication:{repositoryId:'202',pagesUrl,commit:'a'.repeat(40),runId:'30',entryRevision:''}
-  },{verifyPublication:async()=>{
+  },{verifyPublication:async({commit,runId})=>{
     verificationStarted.resolve();
     await allowVerification.promise;
-    return {pagesUrl};
+    return {pagesUrl,commit,runId};
   }});
   await verificationStarted.promise;
   await f.service.mutate({...base,action:'remove-project',operationId:'race-remove-project',repositoryId:'202'},editor);
@@ -180,7 +180,7 @@ test('a publish verified during project removal cannot apply after reattaching t
     {verifyPublication:()=>assert.fail('Reject unbound consent before provider verification')}),{status:409,message:/Update Zero/});
   const current={...base,action:'submit',operationId:'current-reviewed-project',revision,
     publication:{...publication,projectRevision:state.registration.projectRevision}};
-  assert.equal((await f.service.mutate(current,{verifyPublication:async()=>({pagesUrl})})).status,'submitted');
+  assert.equal((await f.service.mutate(current,{verifyPublication:async({pagesUrl,commit,runId})=>({pagesUrl,commit,runId})})).status,'submitted');
 });
 
 test('a delayed join cannot restore a removed Game Jam project and accepted retries remain read-only',async()=>{

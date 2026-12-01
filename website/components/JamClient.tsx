@@ -386,16 +386,16 @@ function JamAccountTools({id,onModeration,onWinner,isCurrent,galleryError=''}:{
   const {data,error,loading,refresh}=useResource<Detail>(`/api/jams/${encodeURIComponent(id)}?view=overview`,true);
   if(error)return error===galleryError?<button type="button" disabled={loading} onClick={()=>void refresh()}>Retry account view</button>:<Retry error={error} loading={loading} refresh={refresh}/>;
   return <>
-    {user && data?.event.type==='game' && data.event.creator?.id===user.id && <JamRepoLightReports key={id} id={id}/>}
+    {user && data?.event?.type==='game' && data.event.creator?.id===user.id && <JamRepoLightReports key={id} id={id} timezone={data.event.timezone}/>}
     {data?.canPickWinner && <WinnerPicker id={id} onChanged={onWinner} isCurrent={isCurrent}/>}
     {data?.canMaintain && <ModerationInbox id={id} onChanged={onModeration}/>}
   </>;
 }
-type JamReportEntry = {participantId:string;revision:string;title:string;login:string;repositoryName:string;hasReceipt:boolean;state:'current'|'superseded'|'withdrawn'};
+type JamReportEntry = {participantId:string;revision:string;title:string;login:string;repositoryName:string;acceptedAt:string;hasReceipt:boolean;canAnalyze:boolean;state:'current'|'superseded'|'withdrawn'};
 type JamReportLink = {revision:string;status:'queued'|'running'|'succeeded'|'failed';reportUrl:string;state:JamReportEntry['state']};
 const jamReportStatus = {queued:'Queued',running:'Analyzing',succeeded:'Report ready',failed:'Analysis failed'};
 
-function JamRepoLightReports({id}:{id:string}) {
+function JamRepoLightReports({id,timezone}:{id:string;timezone:string}) {
   const {user}=useHubGitHub(),top=useTopLevel();
   const path=`/api/jams/${encodeURIComponent(id)}/repolight`;
   const {data,error,loading,refresh}=useResource<{entries:JamReportEntry[]|null}>(top?path:null,true);
@@ -408,7 +408,7 @@ function JamRepoLightReports({id}:{id:string}) {
       const body=await jsonResponse(await fetch(path,{
         method:'POST',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(22000),
         headers:{'Content-Type':'application/json','x-hub-csrf':user.csrfToken},
-        body:JSON.stringify({participantId:entry.participantId,revision:entry.revision,replayOnly:entry.state!=='current'}),
+        body:JSON.stringify({participantId:entry.participantId,revision:entry.revision,replayOnly:!entry.canAnalyze}),
       })) as JamReportLink;
       const url=new URL(body.reportUrl);
       const local=url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname);
@@ -433,11 +433,12 @@ function JamRepoLightReports({id}:{id:string}) {
         return <li key={entry.revision}>
           <h3>{entry.title}</h3>
           <p className="jam-muted">@{entry.login} · {entry.repositoryName} · {{current:'Current submission',superseded:'Superseded',withdrawn:'Withdrawn'}[entry.state]}</p>
+          <p className="jam-muted"><time dateTime={entry.acceptedAt}>{formatJamDateTime(entry.acceptedAt,timezone)}</time> · {entry.revision.slice(0,8)}</p>
           {!entry.hasReceipt?<p>Exact version unavailable</p>:link?<div className="jam-actions">
             <span role="status">{jamReportStatus[link.status]}</span>
             <a href={link.reportUrl} target="_blank" rel="noopener noreferrer">Open in RepoLight</a>
           </div>:<button type="button" disabled={Boolean(busy)} onClick={()=>void open(entry)}>
-            {busy===entry.revision?'Checking report…':entry.state==='current'?'Analyze submission':'Open prior report'}
+            {busy===entry.revision?'Checking report…':entry.canAnalyze?'Analyze submission':'Open saved report'}
           </button>}
         </li>;
       })}
@@ -610,8 +611,8 @@ function JamParticipateForm({id,pagesInstallLink}:{id:string,pagesInstallLink:st
   const repositoryUrl=source.repositoryUrl||(!repositoryEdited&&boundRepository?`https://github.com/${boundRepository.fullName}`:'');
   const joined=data?.registration?.status==='joined',activeEntry=data?.entry?.status==='active';
   const removalNotice=user&&participantRemovalNotice(data?.entry);
-  const now=useJamClock(data?.event.schedule,()=>{if(data?.event.type==='game')void refresh();});
-  if(data?.event.type==='game')return <>
+  const now=useJamClock(data?.event.schedule,()=>{if(data?.event?.type==='game')void refresh();});
+  if(data?.event?.type==='game')return <>
     <h1>{data.event.title}</h1>
     <Retry error={error} loading={loading} refresh={refresh}/>
     {canOpenGameJam(data.event,joined,now)?<JoinGameJamInZero id={id} registrationOpen={isOpen(data.event.registrationOpen,data.event.schedule.registrationClosesAt,now)}/>:
