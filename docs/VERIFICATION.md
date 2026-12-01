@@ -7,8 +7,11 @@ preserved both entries and resumed winner selection. Both Postgres selector
 fixtures carried the rollout flag to the service and persisted a late date.
 The focused suite passed 267 tests with one skip, and two dedicated selector
 regressions passed separately.
-Saved browser tools matched the reviewed baseline and `origin/main`.
-These checks used local fixture providers.
+The broader Jam and publishing suites, website typecheck, and repository check
+passed through DevQ jobs 1512 and 1513. Saved browser tools matched the reviewed
+baseline and `origin/main`. The pinned 0.5.91 Coin Game built and played in
+Chrome with its original saved browser tools. Participation and publish
+admission used local fixture providers.
 
 # Project display names — 2026-12-01
 
