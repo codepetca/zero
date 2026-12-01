@@ -153,7 +153,7 @@ export function validateState(state, id, limit = LIMITS, {enforceReserve=true} =
           typeof decision.revision !== 'string' || !/^[a-f0-9]{64}$/.test(decision.revision) ||
           !Number.isFinite(selectedAt) || new Date(selectedAt).toISOString() !== decision.at ||
           selectedAt < Date.parse(accepted.manifest.schedule.submissionsCloseAt) ||
-          !acceptsGameJamEntryRevision(state,entry?.eventRevision) || !onTimePages(entry, accepted.manifest.schedule)) throw Error();
+          !acceptsGameJamEntryRevision(state,entry?.eventRevision) || !onTimePages(state, entry)) throw Error();
     }
     return structuredClone(state);
   } catch { fail(503,'Official jam records are unavailable.'); }

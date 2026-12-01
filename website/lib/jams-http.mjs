@@ -335,12 +335,14 @@ async function desktopJamResponse(request,inputOptions,readInput,perform) {
 
 export function getDesktopJamJoinResponse(request,id,options={}) {
   return desktopJamResponse(request,options,()=>desktopEventId(id),async(_,{service,actor,deadline})=>{
-    const {event,registration,hasRegistrationSpace,canManageProjects,leaveRevision,entry,projectNames} = await deadline.run(signal=>service.readEditorJoin(id,actor,{signal}));
+    const {event,registration,hasRegistrationSpace,canManageProjects,canOpenLateProjects,leaveRevision,entry,projectNames} = await deadline.run(signal=>service.readEditorJoin(id,actor,{signal}));
     if (event.type!=='game' || !event.revision) return desktopError('Choose an approved Game Jam in Zero.',409);
     const {type,title,revision,rules,eligibility,timezone,schedule,registrationOpen} = event;
     const repository = registration?.repository;
     return json({configured:true,event:{id,type,title,revision,rules,eligibility,timezone,schedule,registrationOpen},hasRegistrationSpace,
-      ...(registration?.status==='joined'&&typeof canManageProjects==='boolean'?{canManageProjects,projectRevision:registration.projectRevision??''}:{}),
+      // Older editors open the first registered project when the management
+      // flag is absent. Newer editors can choose from all existing links.
+      ...(canOpenLateProjects?{canOpenLateProjects}:registration?.status==='joined'&&typeof canManageProjects==='boolean'?{canManageProjects,projectRevision:registration.projectRevision??''}:{}),
       ...(leaveRevision?{leaveRevision}:{}),
       ...(projectNames?{projectNames}:{}),
       ...(entry?.status==='active'&&entry.repository?{submittedRepositoryId:entry.repository.id}:{}),

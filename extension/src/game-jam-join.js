@@ -79,7 +79,7 @@ function createGameJamJoin({vscode,authentication,projects,projectPicker,reposit
   function reviewDetails(event) {
     return {id:event.id,title:event.title,fullRules:event.rules,eligibility:typeof event.eligibility==='string'?event.eligibility:'',
       registrationDeadline:describeDeadline(event.schedule?.registrationClosesAt,event.timezone),
-      submissionDeadline:describeDeadline(event.schedule?.submissionsCloseAt,event.timezone)};
+      submissionDeadline:describeDeadline(event.schedule?.lateSubmissionsCloseAt??event.schedule?.submissionsCloseAt,event.timezone)};
   }
 
   async function readLinkedJam(id,signal) {
@@ -213,7 +213,8 @@ function createGameJamJoin({vscode,authentication,projects,projectPicker,reposit
         const joined=Array.isArray(event.participants)&&event.participants.some(person=>person?.id===ticket.session.accountId);
         const canOpen=joined&&(event.submissionsOpen===true||Date.parse(event.schedule?.submissionsCloseAt)>catalog.checkedAt);
         if (!registrationOpen(event,catalog.checkedAt)&&!canOpen) return [];
-        return [{label:joined?`Manage jam projects · ${event.title}`:event.title,
+        const late=joined&&event.submissionsOpen===true&&Date.parse(event.schedule?.submissionsCloseAt)<=catalog.checkedAt;
+        return [{label:joined?`${late?'Open jam project':'Manage jam projects'} · ${event.title}`:event.title,
           description:joined?'Already joined':describeDeadline(event.schedule?.registrationClosesAt,event.timezone),id:event.id}];
       })
     ];
@@ -390,8 +391,16 @@ function createGameJamJoin({vscode,authentication,projects,projectPicker,reposit
     await changeProject(ticket,event,projectRevision,'PATCH',{repositoryId:project.id,title:input.trim(),previousTitle:current.previousTitle});
   }
 
-  async function reopenRegistration(ticket,{event,registration,canManageProjects,projectRevision,submittedRepositoryId,leaveRevision,projectNames}) {
+  async function reopenRegistration(ticket,{event,registration,canManageProjects,canOpenLateProjects,projectRevision,submittedRepositoryId,leaveRevision,projectNames}) {
     review=undefined;
+    const linked=registration.repositories??(registration.repository?[registration.repository]:[]);
+    if(canOpenLateProjects===true) {
+      const repository=linked.length<=1?linked[0]:(await vscode.window.showQuickPick(linked.map(repository=>({
+        label:projectNames?.[repository.id]?.title||repository.fullName,detail:repository.fullName,repository
+      })),{title:event.title,placeHolder:'Choose a linked project to open'}))?.repository;
+      if(repository&&active())await openRegisteredProject(ticket,event,repository);
+      return;
+    }
     if(canManageProjects===undefined) {
       report(`You’ve already joined ${event.title}.`);
       if(registration.repository)await openRegisteredProject(ticket,event,registration.repository);
@@ -399,7 +408,6 @@ function createGameJamJoin({vscode,authentication,projects,projectPicker,reposit
     }
     if(!canManageProjects) {report(`Project changes are closed for ${event.title}.`);return;}
     if(!(projectRevision===''||typeof projectRevision==='string'&&REVISION.test(projectRevision)))throw Error(unavailable);
-    const linked=registration.repositories??(registration.repository?[registration.repository]:[]);
     const choices=[
       ...linked.map(repository=>({label:projectNames?.[repository.id]?.title||repository.fullName,
         description:repository.id===submittedRepositoryId?'Submitted project':'Open project',

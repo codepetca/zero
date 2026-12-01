@@ -219,10 +219,14 @@ A Pro creator supplies the public event details without creating a website. New
 Pro jams are automatically approved, and each organizer can have one active jam
 at a time. Game Jam hosts can open **Organizer tools** from their jam page.
 **Edit schedule** changes upcoming dates in the jam's timezone, on the hour.
-A date locks when it passes. Schedule changes preserve the jam link,
+Regular schedule dates lock when they pass. Schedule changes preserve the jam link,
 registrations, and submitted entries. The optional **Test publish** deadline
 adds a second countdown and lets the host track checkpoint completion.
 The host can see each registered entrant's first and latest accepted publish.
+The optional **Late submissions due** date lets registered entrants publish from
+their linked projects after the regular deadline, even after the gallery opens.
+The regular deadline and gallery time remain displayed. The host can clear the
+late date to close that window and keep already accepted entries.
 The creator can cancel their own automatically approved jam using a
 public reason, even after Pro access ends; cancellation preserves existing
 project holds until the scheduled reveal. Maintainers retain moderation controls;
@@ -239,7 +243,7 @@ and deadlines. Students sign in to Zero, choose **Continue joining**, and
 create a public GitHub project or choose an existing standalone public Zero
 repository. Zero opens the project or offers **Clone & open**.
 
-Returning students can choose **Manage projects** in Zero through the
+Returning students can choose **Manage projects** in Zero through the regular
 submission deadline, including after registration closes. **Rename game** sets
 the display name for a linked project and updates an existing submission's
 title without another publish. The name is scoped to that jam. Students can

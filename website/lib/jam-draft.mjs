@@ -123,16 +123,20 @@ export function jamScheduleLocalValues(schedule,timezone) {
 }
 export function prepareJamScheduleEdit(schedule,timezone,values) {
   const original = jamScheduleLocalValues(schedule,timezone);
-  /** @type {Record<string,string>} */
+  /** @type {Record<string,string|null>} */
   const changes={};
   /** @type {Record<string,string>} */
   const errors={};
   for(const field of JAM_SCHEDULE_FIELDS) {
     if(values[field]===undefined||values[field]===original[field]||(!(field in original)&&!values[field]))continue;
     try {
-      if(field==='testPublishDueAt'&&!values[field]) { changes[field]=null; continue; }
-      if(field==='testPublishDueAt'&&!values[field].endsWith(':00'))throw Error('Choose a whole hour.');
-      changes[field]=localInstant(values[field],timezone);
+      const optionalDeadline=field==='testPublishDueAt'||field==='lateSubmissionsCloseAt';
+      if(optionalDeadline&&!values[field]) { changes[field]=null; continue; }
+      if(optionalDeadline&&!values[field].endsWith(':00'))throw Error('Choose a whole hour.');
+      const date=localInstant(values[field],timezone);
+      if(field==='lateSubmissionsCloseAt'&&date<=(changes.submissionsCloseAt??schedule.submissionsCloseAt))
+        throw Error('Choose a time after submissions close.');
+      changes[field]=date;
     } catch(error) { errors[field]=error.message; }
   }
   return {changes,errors};
