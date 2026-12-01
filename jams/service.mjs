@@ -164,7 +164,7 @@ function updatedJamSchedule(schedule,changes,time) {
   return result;
 }
 
-export function createJamService({store,verifySource,verifyRepository,pagesBindingReader,maintainerIds=[],now=Date.now,limits={},canCreateJam=()=>false,scheduleEditsEnabled=false}={}) {
+export function createJamService({store,verifySource,verifyRepository,pagesBindingReader,maintainerIds=[],now=Date.now,limits={},canCreateJam=()=>false,scheduleEditsEnabled=false,lateSubmissionEditsEnabled=false}={}) {
   if (!store?.snapshot || !store?.compareAndSwap || typeof verifySource !== 'function') fail(503,'ZeroJams is unavailable.');
   if (typeof canCreateJam!=='function') fail(503,'Jam creation access is unavailable.');
   if (store.transact!==undefined&&typeof store.transact!=='function') fail(503,'ZeroJams is unavailable.');
@@ -655,8 +655,9 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     if(page)moderationEntries.sort(participantOrder);
     const canPickWinner=overview&&actor?.id===state.creator.id&&canPickGameJamWinner(state,time);
     const canHostRemove=!overview&&canHostRemoveEntry(state,actor,time);
-    const canEditLateSubmissions=scheduleEditsEnabled&&ownsEditableGameJam(state,actor);
-    const canEditSchedule=canEditLateSubmissions&&time<Date.parse(state.accepted.manifest.schedule.galleryRevealAt);
+    const ownsSchedule=scheduleEditsEnabled&&ownsEditableGameJam(state,actor);
+    const canEditLateSubmissions=ownsSchedule&&lateSubmissionEditsEnabled;
+    const canEditSchedule=ownsSchedule&&time<Date.parse(state.accepted.manifest.schedule.galleryRevealAt);
     const joinAvailability=(overview&&actor||page)?{hasRegistrationSpace:!!registration||Object.keys(state.registrations).length<bound.participants}:{};
     const checkpoint=state.accepted?.manifest.type==='game'&&state.accepted.manifest.schedule.testPublishDueAt;
     const progressFor=participantId=>{
@@ -810,6 +811,8 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
       if(action==='edit-schedule') {
         if(!scheduleEditsEnabled)fail(503,'Jam schedule editing is unavailable.');
         if(!ownsEditableGameJam(next,actor))fail(403,'Only the organizer of an active Zero-hosted Game Jam can edit its schedule.');
+        if(Object.hasOwn(payload.schedule,'lateSubmissionsCloseAt')&&!lateSubmissionEditsEnabled)
+          fail(503,'Late submission deadline editing is unavailable.');
         const accepted=next.accepted;
         if(payload.revision!==accepted.revision)fail(409,'The jam schedule changed. Reload the jam before editing.');
         if(next.proposals.length>=bound.proposals)fail(429,'This jam has reached its schedule revision limit.');

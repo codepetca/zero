@@ -94,7 +94,8 @@ Return methods:
   its gallery reveal (or submission close for legacy jams without a reveal).
   The organizer of an active, automatically approved Game Jam gets
   `canEditSchedule: true` while its gallery opening is still in the future and
-  `canEditLateSubmissions: true` even after reveal when schedule editing is enabled.
+  `canEditLateSubmissions: true` even after reveal when both schedule editing and
+  late deadline editing are enabled.
 - `readWinnerSelection(id,actor)` -> `{winnerSelection:{currentRevision,entries}}`.
   Only the host of an active Zero-hosted Game Jam can read this view after the
   submission deadline. Entries expose the participant ID, exact submission

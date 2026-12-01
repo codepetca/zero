@@ -172,9 +172,9 @@ const listedActive=(event:Event)=>Boolean(event.revision)&&(event.moderation?.st
 function isOpen(open:boolean,closesAt:string,now:number|null) {
   return open&&(now===null||!(Date.parse(closesAt)<=now));
 }
-function canOpenGameJam(event:Event,joined:boolean,now:number|null,accountKnown:boolean,hasRegistrationSpace?:boolean) {
+function canOpenGameJam(event:Event,joined:boolean,hasProject:boolean,now:number|null,accountKnown:boolean,hasRegistrationSpace?:boolean) {
   if(!listedActive(event))return false;
-  if(joined)return Date.parse(submissionDeadline(event.schedule))>(now??Date.now());
+  if(joined)return Date.parse(hasProject?submissionDeadline(event.schedule):event.schedule.submissionsCloseAt)>(now??Date.now());
   const canRegister=hasRegistrationSpace!==false&&isOpen(event.registrationOpen,event.schedule.registrationClosesAt,now);
   // The editor and the website use separate sessions. Let a signed-out
   // visitor resume existing participation in the editor during the window.
@@ -609,7 +609,8 @@ function JamHero({id,event,now,detail,showGallery,hasGames,winner=false}:{
     :!joined&&state.registrationOpen&&!canJoin?'Jam is full'
     :!joined&&!state.released&&!state.submissionsClosed&&time>=Date.parse(event.schedule.registrationClosesAt)?'Registration closed':'';
   const note=event.moderation.reason || (state.active&&joined&&!entry
-    ? state.submissionsClosed?'No submission was received.':!hasProject?'Link a project in Zero before you submit.':''
+    ? state.submissionsClosed?'No submission was received.':!hasProject
+      ? canManage?'Link a project in Zero before you submit.':'Your registration has no linked project.':''
     :state.active&&left&&canJoin?'You can rejoin while registration is open.':'');
   const checkpoint=Date.parse(event.schedule.testPublishDueAt);
   const showTest=state.active&&time>=state.starts&&time<checkpoint&&!detail.checkpointProgress?.checkpointMet;
@@ -830,7 +831,8 @@ export function JamDetail({id}:{id:string}) {
     {error&&<Retry error={error} loading={loading} refresh={refresh}/>}
     {isGame?<>
       {ownerEntry&&<OwnGameJamReceipt entry={ownerEntry} timezone={event.timezone} winner={winner}
-        hasProject={Boolean(registration?.repository)} canSubmit={Boolean(gameState?.submissionsOpen)&&registration?.status==='joined'}
+        hasProject={Boolean(registration?.repository)} canSubmit={Boolean(gameState?.submissionsOpen&&registration?.status==='joined'&&
+          (registration.repository||time<gameState.originalCloses))}
         late={Boolean(checkpointProgress?.firstAcceptedAt&&checkpointProgress.checkpointMet===false)}/>}
       {gallery}
       {gameState?.submissionsClosed&&!gameState.released&&gameState.active&&Number.isFinite(reveal)&&
@@ -880,7 +882,7 @@ function JamParticipateForm({id,pagesInstallLink}:{id:string,pagesInstallLink:st
   if(data?.event.type==='game')return <>
     <h1>{data.event.title}</h1>
     <Retry error={error} loading={loading} refresh={refresh}/>
-    {canOpenGameJam(data.event,joined,now,Boolean(user),data.hasRegistrationSpace)?<JoinGameJamInZero id={id} registrationOpen={!joined&&isOpen(data.event.registrationOpen,data.event.schedule.registrationClosesAt,now)}/>:
+    {canOpenGameJam(data.event,joined,Boolean(boundRepository),now,Boolean(user),data.hasRegistrationSpace)?<JoinGameJamInZero id={id} registrationOpen={!joined&&isOpen(data.event.registrationOpen,data.event.schedule.registrationClosesAt,now)}/>:
       <EventStatus event={data.event} now={now??undefined} showRevision={false}/>}
     {data.hasRegistrationSpace===false&&!joined&&isOpen(data.event.registrationOpen,data.event.schedule.registrationClosesAt,now)&&<p>This jam is full.</p>}
     {removalNotice}

@@ -4,7 +4,7 @@ import {creator, fixture, hostedManifest, maintainer, participant, verifiedPages
 import {projectVisibility} from '../project-visibility.mjs';
 
 async function game(options={}) {
-  const registry=fixture({pagesBindingReader:verifiedPages,scheduleEditsEnabled:true,...options});
+  const registry=fixture({pagesBindingReader:verifiedPages,scheduleEditsEnabled:true,lateSubmissionEditsEnabled:true,...options});
   const manifest=hostedManifest({style:{theme:'violet',backdrop:'stars'}});
   const {eventId:id,revision}=await registry.service.propose({actor:creator,operationId:'create-schedule-jam',manifest});
   const edit=(schedule,overrides={})=>registry.service.mutate({
@@ -18,6 +18,15 @@ test('schedule edits are disabled during the reader compatibility rollout', asyn
   assert.equal((await service.read(id,creator)).canEditSchedule,undefined);
   await assert.rejects(edit({galleryRevealAt:'2030-01-06T00:00:00Z'}),{status:503});
   assert.equal((await service.read(id)).event.revision,revision);
+});
+
+test('late deadline edits can stay off during rollout while regular schedule edits work',async()=>{
+  const {service,id,edit}=await game({lateSubmissionEditsEnabled:false});
+  const detail=await service.readOverview(id,creator);
+  assert.equal(detail.canEditSchedule,true);
+  assert.equal(detail.canEditLateSubmissions,undefined);
+  await assert.rejects(edit({lateSubmissionsCloseAt:'2030-01-06T00:00:00Z'}),{status:503});
+  assert.equal((await edit({galleryRevealAt:'2030-01-06T00:00:00Z'})).status,'schedule-updated');
 });
 
 test('the owner edits upcoming times in the same jam and can recover the receipt after reveal', async () => {

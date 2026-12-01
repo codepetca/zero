@@ -79,9 +79,11 @@ older readers reject a winner selected from an entry submitted under an earlier
 revision. Disabling editing still allows compatible readers to show edited
 schedules and lets hosts recover previously accepted edits.
 
-Before enabling late-submission edits, verify every active reader and writer
-accepts `lateSubmissionsCloseAt` in approved schedule history. An older reader
-can reject these records even after the organizer clears the deadline. Use a
+Late-submission edits additionally require
+`ZERO_JAMS_LATE_SUBMISSION_EDIT_ENABLED=1`. Keep this flag off during rollout,
+then enable it once every serving Jam and Hub reader and writer accepts
+`lateSubmissionsCloseAt` in approved schedule history. An older reader can
+reject these records even after the organizer clears the deadline. Use a
 compatible rollback build once an organizer has saved a late deadline.
 
 An authorized operator supplies the server-only `ZERO_JAMS_PRO_GITHUB_IDS`

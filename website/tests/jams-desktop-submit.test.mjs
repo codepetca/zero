@@ -211,7 +211,7 @@ test('desktop publish verifies only the bound build, keeps authored details and 
 });
 
 test('desktop publishing can use a late deadline without reopening registration or project changes',async()=>{
-  const {service,setTime}=fixture({scheduleEditsEnabled:true,pagesBindingReader:verifiedPages});
+  const {service,setTime}=fixture({scheduleEditsEnabled:true,lateSubmissionEditsEnabled:true,pagesBindingReader:verifiedPages});
   const {eventId:id,revision}=await register(service,creator,'late-desktop-jam');
   const root='/api/desktop/jams/'+id;
   let verificationCalls=0;
