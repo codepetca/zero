@@ -57,6 +57,11 @@ export function pagesVerificationData(input, repository, pagesUrl) {
       new Date(input.verifiedAt).toISOString()!==input.verifiedAt)fail(503,'The project Pages association could not be verified.');
   return {...input};
 }
+export function publicationReceiptData(input) {
+  keys(input,['commit','runId']);
+  if(typeof input.commit!=='string'||!SHA.test(input.commit)||typeof input.runId!=='string'||!ACCOUNT.test(input.runId)||!Number.isSafeInteger(Number(input.runId)))fail(503,'The project publication could not be verified.');
+  return {...input};
+}
 export function validateState(state, id, limit = LIMITS, {enforceReserve=true} = {}) {
   // The registry is operator-controlled, but malformed/truncated state must never
   // become an empty event or supply authority through an unchecked record.
@@ -120,6 +125,13 @@ export function validateState(state, id, limit = LIMITS, {enforceReserve=true} =
         if(Object.hasOwn(entry,'pagesVerification')) {
           pagesVerificationData(entry.pagesVerification,repo,entry.demoUrl);
           if(!Number.isFinite(Date.parse(entry.submittedAt))||Date.parse(entry.pagesVerification.verifiedAt)>Date.parse(entry.submittedAt))throw Error();
+        }
+        if(Object.hasOwn(entry,'publicationReceipt')) {
+          const receipt=publicationReceiptData(entry.publicationReceipt);
+          if(entry.status!=='active'||!entry.pagesVerification||!state.proposals.some(proposal=>proposal.revision===entry.eventRevision&&proposal.status==='approved')||
+              typeof entry.revision!=='string'||! /^[a-f0-9]{64}$/.test(entry.revision)||
+              !Number.isFinite(Date.parse(entry.submittedAt))||new Date(entry.submittedAt).toISOString()!==entry.submittedAt||
+              (Object.hasOwn(repo,'commit')&&repo.commit!==receipt.commit))throw Error();
         }
       }
       for(const entry of history.filter(entry=>entry.moderatedBy)) {

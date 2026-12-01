@@ -16,6 +16,33 @@ fails Hub visibility closed. Hosted preview visibility-dependent Hub and catalog
 routes fail closed without production credentials; Jam routes remain hidden.
 Unaffected pages need not access the authority. Local tests are not live acceptance.
 
+## RepoLight submission reports
+
+An official desktop Game Jam publication records its verified source SHA and
+Pages workflow run alongside the accepted entry. The acceptance time and entry
+revision identify the version reviewed. Association-only and older entries show
+**Exact version unavailable**.
+
+Configure the initial organizer connection through the server-only
+`ZERO_JAM_REPOLIGHT_CONNECTION` environment variable. It is a JSON object with
+`organizerId` (GitHub numeric ID as a string), `origin` (the RepoLight HTTPS
+origin), `installationRef` and `key` (the installation-bound create-only
+RepoLight credential). Configure the matching key ID, workspace and installation
+references on RepoLight. Development supports an HTTP loopback origin for
+isolated verification.
+
+The organizer's private **Submission reports** list opens or queues the report
+for one accepted entry revision. A successful analysis makes the evidence ready
+for review. A permitted replacement makes a new revision current. Earlier
+reports reopen from their historical entries through a replay-only lookup.
+Earlier jobs keep their report links and feedback even if they finish after a
+replacement. Public galleries follow the existing reveal rules.
+
+Deploy compatible RepoLight readers and workers and drain older workers before
+configuring the bridge. Use a disposable workspace to verify a replacement
+with different repository IDs and commits, historical reopening and workspace
+isolation before enabling a live organizer connection.
+
 ## Game Jam registration and publishing
 
 From an open Game Jam's official page or embedded panel, **Open in Zero** opens
