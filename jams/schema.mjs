@@ -18,6 +18,11 @@ export const canonical = value => Array.isArray(value) ? `[${value.map(canonical
   : value && typeof value === 'object' ? `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`
   : JSON.stringify(value);
 export const digest = value => createHash('sha256').update(canonical(value)).digest('hex');
+export function projectTitleData(value, optional=false) {
+  if (typeof value!=='string'||value.trim().length>120||/[\u0000-\u001f\u007f\u2028\u2029]/.test(value)||
+      (!optional&&!value.trim())) fail(400,'Enter a project name on one line, up to 120 characters.');
+  return value.trim();
+}
 export function repositoryUrl(value) {
   if (typeof value !== 'string' || value.length > 256) fail(400,'Use a public GitHub repository URL.');
   const match = /^https:\/\/github\.com\/([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)\/([A-Za-z0-9_.-]{1,100})\/?$/.exec(value);
@@ -110,6 +115,13 @@ export function validateState(state, id, limit = LIMITS, {enforceReserve=true} =
           if (seen.has(repo.id)) throw Error();
           seen.add(repo.id);
         }
+      }
+      if (Object.hasOwn(value,'projectTitles')) {
+        if(state.accepted?.manifest.type!=='game'||!object(value.projectTitles))throw Error();
+        const titles=Object.entries(value.projectTitles);
+        // An older writer can unlink a repository without pruning its title.
+        if(!titles.length||titles.length>counts.ordinary||titles.some(([id,title])=>!ACCOUNT.test(id)||projectTitleData(title)!==title))
+          throw Error();
       }
     }
     for (const [key,history] of Object.entries(state.entries)) {

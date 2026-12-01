@@ -183,7 +183,8 @@ export async function getJamResponse(request, id, inputOptions = {}) {
     const session = config && await deadline.run(() => readSession(request,config,options.now(),options.env));
     const actor = session ? {id:session.id,login:session.login} : undefined;
     const service = await deadline.run(()=>serviceFor(options));
-    const params=new URL(request.url).searchParams,paged=params.get('view')==='gallery',overview=params.get('view')==='overview',moderation=params.get('view')==='moderation';
+    const params=new URL(request.url).searchParams,paged=params.get('view')==='gallery',organizer=params.get('view')==='organizer',overview=organizer||params.get('view')==='overview',moderation=params.get('view')==='moderation';
+    if(organizer&&!actor)throw new JamError(401,'Sign in to open organizer tools.');
     if(params.get('view')==='winner') {
       const result=await deadline.run(signal=>service.readWinnerSelection(id,actor,{signal}));
       deadline.check();
@@ -202,6 +203,8 @@ export async function getJamResponse(request, id, inputOptions = {}) {
       if(!page)throw new JamError(409,'The gallery changed or its page expired. Start again from the first page.');
     }
     const projection=await deadline.run(signal=>paged?service.readPage(id,actor,{signal,...page}):overview?service.readOverview(id,actor,{signal}):service.read(id,actor,{signal}));
+    if(organizer&&!(projection.event.type==='game'&&(projection.canOpenOrganizer||projection.canMaintain)))
+      throw new JamError(403,'Only the jam organizer or a Zero maintainer can open these tools.');
     const metadata=paged?projection[JAM_PAGE_METADATA]:null;
     if(paged&&(!metadata||typeof metadata.revision!=='string'||!/^[a-f0-9]{40}$/.test(metadata.revision)||metadata.revision!==projection[JAM_PROJECTION_REVISION]||!Number.isSafeInteger(metadata.observedAt)||metadata.observedAt<0||
         !(metadata.validUntil===null||Number.isSafeInteger(metadata.validUntil)&&metadata.validUntil>0)||
@@ -332,13 +335,14 @@ async function desktopJamResponse(request,inputOptions,readInput,perform) {
 
 export function getDesktopJamJoinResponse(request,id,options={}) {
   return desktopJamResponse(request,options,()=>desktopEventId(id),async(_,{service,actor,deadline})=>{
-    const {event,registration,hasRegistrationSpace,canManageProjects,leaveRevision,entry} = await deadline.run(signal=>service.readEditorJoin(id,actor,{signal}));
+    const {event,registration,hasRegistrationSpace,canManageProjects,leaveRevision,entry,projectNames} = await deadline.run(signal=>service.readEditorJoin(id,actor,{signal}));
     if (event.type!=='game' || !event.revision) return desktopError('Choose an approved Game Jam in Zero.',409);
     const {type,title,revision,rules,eligibility,timezone,schedule,registrationOpen} = event;
     const repository = registration?.repository;
     return json({configured:true,event:{id,type,title,revision,rules,eligibility,timezone,schedule,registrationOpen},hasRegistrationSpace,
       ...(registration?.status==='joined'&&typeof canManageProjects==='boolean'?{canManageProjects,projectRevision:registration.projectRevision??''}:{}),
       ...(leaveRevision?{leaveRevision}:{}),
+      ...(projectNames?{projectNames}:{}),
       ...(entry?.status==='active'&&entry.repository?{submittedRepositoryId:entry.repository.id}:{}),
       registration:registration ? {status:registration.status,...(repository?{
         repository:{id:repository.id,ownerId:repository.ownerId,fullName:repository.fullName}
@@ -376,19 +380,19 @@ export function deleteDesktopJamJoinResponse(request,id,options={}) {
 }
 
 export function desktopJamProjectChangeResponse(request,id,options={}) {
-  const message='Choose a project to add to or remove from this Game Jam in Zero.';
-  const add=request.method==='POST';
+  const message='Choose a project to change in this Game Jam in Zero.';
+  const add=request.method==='POST',rename=request.method==='PATCH';
   const check=request.headers.get('x-zero-check-project-change')==='1';
   return desktopJamResponse(request,options,async()=>{
     desktopEventId(id);
-    if(!add&&request.method!=='DELETE')throw new JamError(405,message);
-    const body=await desktopBody(request,['operationId','repositoryId','projectRevision',...(add?['repositoryUrl']:[])],message);
+    if(!add&&!rename&&request.method!=='DELETE')throw new JamError(405,message);
+    const body=await desktopBody(request,['operationId','repositoryId','projectRevision',...(add?['repositoryUrl']:[]),...(rename?['title','previousTitle']:[])],message);
     if(!numericId(body.repositoryId)||add&&!repositoryParts(body.repositoryUrl)||
         body.projectRevision!==''&&!/^[a-f0-9]{64}$/.test(body.projectRevision))
       throw new JamError(400,message);
     return body;
   },async({operationId,...body},{service,actor,deadline})=>{
-    const payload={...body,action:add?'add-project':'remove-project'};
+    const payload={...body,action:rename?'rename-project':add?'add-project':'remove-project'};
     const result=await deadline.run(signal=>check?service.settle({actor,scope:id,operationId,payload}):
       service.mutate({...payload,id,actor,operationId},{signal,joinChannel:'editor'}));
     if(check)return json({configured:true,...result});
