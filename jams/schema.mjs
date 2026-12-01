@@ -18,6 +18,11 @@ export const canonical = value => Array.isArray(value) ? `[${value.map(canonical
   : value && typeof value === 'object' ? `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`
   : JSON.stringify(value);
 export const digest = value => createHash('sha256').update(canonical(value)).digest('hex');
+export function projectTitleData(value, optional=false) {
+  if (typeof value!=='string'||value.trim().length>120||/[\u0000-\u001f\u007f\u2028\u2029]/.test(value)||
+      (!optional&&!value.trim())) fail(400,'Enter a project name on one line, up to 120 characters.');
+  return value.trim();
+}
 export function repositoryUrl(value) {
   if (typeof value !== 'string' || value.length > 256) fail(400,'Use a public GitHub repository URL.');
   const match = /^https:\/\/github\.com\/([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)\/([A-Za-z0-9_.-]{1,100})\/?$/.exec(value);
@@ -63,7 +68,7 @@ export function publicationReceiptData(input) {
   return {...input};
 }
 function submissionFields(entry) {
-  const {status,revision,previousRevision,withdrawnAt,...fields}=entry;
+  const {status,revision,previousRevision,withdrawnAt,title,...fields}=entry;
   return fields;
 }
 export function validateState(state, id, limit = LIMITS, {enforceReserve=true} = {}) {
@@ -120,6 +125,13 @@ export function validateState(state, id, limit = LIMITS, {enforceReserve=true} =
           seen.add(repo.id);
         }
       }
+      if (Object.hasOwn(value,'projectTitles')) {
+        if(state.accepted?.manifest.type!=='game'||!object(value.projectTitles))throw Error();
+        const titles=Object.entries(value.projectTitles);
+        // An older writer can unlink a repository without pruning its title.
+        if(!titles.length||titles.length>counts.ordinary||titles.some(([id,title])=>!ACCOUNT.test(id)||projectTitleData(title)!==title))
+          throw Error();
+      }
     }
     for (const [key,history] of Object.entries(state.entries)) {
       if (!ACCOUNT.test(key) || !state.registrations[key] || !Array.isArray(history) || history.length > limit.entryHistory || history.some(entry => entry.participantId !== key || !['active','withdrawn'].includes(entry.status))) throw Error();
@@ -133,11 +145,12 @@ export function validateState(state, id, limit = LIMITS, {enforceReserve=true} =
         }
         if(Object.hasOwn(entry,'publicationReceipt')) {
           const receipt=publicationReceiptData(entry.publicationReceipt);
-          // Older writers copied all fields when withdrawing. They may carry
-          // only an exact copy of the earlier accepted submission's receipt.
+          // Older writers can copy the accepted record on withdrawal and
+          // capture a later project name. The publication facts stay identical.
           if(entry.status==='withdrawn') {
             const original=history.slice(0,index).find(item=>item.status==='active'&&item.revision===entry.previousRevision);
-            if(!original||canonical(submissionFields(original))!==canonical(submissionFields(entry)))throw Error();
+            if(!original||entry.title!==original.title&&projectTitleData(entry.title)!==entry.title||
+               canonical(submissionFields(original))!==canonical(submissionFields(entry)))throw Error();
           }
           if(!entry.pagesVerification||!state.proposals.some(proposal=>proposal.revision===entry.eventRevision&&proposal.status==='approved')||
               typeof entry.revision!=='string'||! /^[a-f0-9]{64}$/.test(entry.revision)||

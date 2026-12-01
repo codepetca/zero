@@ -9,6 +9,7 @@ CREATE TABLE zero_hub_listings.projects (
   repository_id text NOT NULL CHECK (repository_id ~ '^[1-9][0-9]{0,19}$'),
   repository_url text NOT NULL,
   title text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 100),
+  display_title text CHECK (char_length(display_title) BETWEEN 1 AND 100),
   author text NOT NULL,
   pages_url text NOT NULL,
   source_commit text NOT NULL CHECK (source_commit ~ '^[0-9a-f]{40}$'),

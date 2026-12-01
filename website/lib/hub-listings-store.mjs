@@ -2,7 +2,7 @@ import {Pool} from 'pg';
 
 const table = 'zero_hub_listings.projects';
 const sequence = "nextval('zero_hub_listings.position')";
-const fields = 'repository_id, repository_url, title, author, pages_url, source_commit, run_id, run_created_at, queue_position, listed_order, protected';
+const fields = 'repository_id, repository_url, COALESCE(display_title, title) AS title, author, pages_url, source_commit, run_id, run_created_at, queue_position, listed_order, protected';
 const configuredPools = new Map();
 export const listingPageSize = 8;
 export const listingsEnabled = (env = process.env) => env.ZERO_HUB_LISTINGS_ENABLED === '1' && env.VERCEL_ENV !== 'preview';
@@ -71,7 +71,7 @@ export function createHubListingsStore(pool) {
         run_created_at=EXCLUDED.run_created_at`, values);
       if (saved?.queue_position != null) return {status:'listed'};
 
-      const {rows:active} = await client.query(`SELECT repository_id, title, protected FROM ${table}
+      const {rows:active} = await client.query(`SELECT repository_id, COALESCE(display_title, title) AS title, protected FROM ${table}
         WHERE account_id=$1 AND queue_position IS NOT NULL ORDER BY queue_position`, [account]);
       const replacement = active.length === limit ? active.find(item => !item.protected) : null;
       // An account above its current allowance can unlist cards before adding.
@@ -83,6 +83,17 @@ export function createHubListingsStore(pool) {
       await client.query(`UPDATE ${table} SET queue_position=position.value, listed_order=position.value
         FROM (SELECT ${sequence} AS value) position WHERE account_id=$1 AND repository_id=$2`, args);
       return {status:'listed', ...(replacement ? {replaced:replacement.title} : {})};
+    });
+  }
+
+  async function rename(account, repositoryId, title, previousTitle) {
+    return transaction(account, async client => {
+      const {rows:[saved]} = await client.query(`SELECT COALESCE(display_title, title) AS title FROM ${table}
+        WHERE account_id=$1 AND repository_id=$2`, [account, repositoryId]);
+      if (!saved) return 'missing';
+      if (saved.title !== previousTitle) return 'stale';
+      await client.query(`UPDATE ${table} SET display_title=$3 WHERE account_id=$1 AND repository_id=$2`, [account, repositoryId, title]);
+      return 'updated';
     });
   }
 
@@ -139,7 +150,7 @@ export function createHubListingsStore(pool) {
       : [before, search, excluded, limit];
     const {rows} = await pool.query(`SELECT account_id, ${fields} FROM ${table} WHERE listed_order IS NOT NULL
       AND ${position}
-      AND ($2 = '' OR strpos(lower(title || ' ' || author), lower($2)) > 0)
+      AND ($2 = '' OR strpos(lower(COALESCE(display_title, '') || ' ' || title || ' ' || author), lower($2)) > 0)
       AND repository_id <> ALL($3::text[])
       ORDER BY ${sort} LIMIT $4`, args);
     return rows.map(row => ({...project(row), accountId:row.account_id, order:row.listed_order}));
@@ -172,7 +183,7 @@ export function createHubListingsStore(pool) {
     return rows.map(row => ({...project(row), accountId:row.account_id, order:row.listed_order}));
   }
 
-  return {savePublication, manage, owned, mine, discover, stillListed, listedPublication, listedForPlay};
+  return {savePublication, manage, rename, owned, mine, discover, stillListed, listedPublication, listedForPlay};
 }
 
 export function configuredListingsStore(env = process.env) {

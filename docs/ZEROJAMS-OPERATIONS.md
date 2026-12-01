@@ -31,7 +31,7 @@ RepoLight credential). Configure the matching key ID, workspace and installation
 references on RepoLight. Development supports an HTTP loopback origin for
 isolated verification.
 
-The organizer's private **Submission reports** list opens or queues the report
+Under **Organizer tools**, the private **Submission reports** list opens or queues the report
 for one accepted entry revision. A successful analysis makes the evidence ready
 for review. A permitted replacement makes a new revision current. Earlier
 reports reopen from their historical entries through a replay-only lookup.

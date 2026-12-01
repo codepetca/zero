@@ -6,7 +6,7 @@
 .jam-page h2 { margin-top:32px; }
 .jam-page h3 { margin-top:24px; }
 .jam-page p { max-width:72ch; }
-.jam-page button,.jam-page .jam-button { display:inline-flex; align-items:center; justify-content:center; min-height:44px; max-width:100%; padding:8px 16px; border:1px solid var(--zero-border); border-radius:6px; background:var(--zero-surface); color:var(--ink); font:inherit; line-height:1.5; text-decoration:none; cursor:pointer; }
+:where(.jam-page) button,.jam-page .jam-button { display:inline-flex; align-items:center; justify-content:center; min-height:44px; max-width:100%; padding:8px 16px; border:1px solid var(--zero-border); border-radius:6px; background:var(--zero-surface); color:var(--ink); font:inherit; line-height:1.5; text-decoration:none; cursor:pointer; }
 .jam-page .jam-primary { background:color-mix(in srgb,var(--purple) 14%,var(--zero-page)); border-color:var(--purple); color:var(--purple); font-weight:600; }
 .jam-page button:disabled { opacity:.6; cursor:default; }
 .jam-page :is(a,button,input,textarea,select):focus-visible { outline:3px solid var(--purple); outline-offset:3px; }
@@ -34,6 +34,9 @@
 .jam-facts dd { margin:0; }
 .jam-prose { white-space:pre-wrap; }
 .jam-source { font-size:14px; overflow-wrap:anywhere; }
+.jam-game-gallery { list-style:none; padding:0; }
+.jam-game-gallery > li { min-width:0; }
+.jam-game-winner { margin-block-start:8px; }
 .jam-entries { padding-left:24px; }
 .jam-entries li { padding-block:12px; }
 .jam-entries h3 { margin:0 0 8px; }
@@ -100,3 +103,56 @@
 .jam-lede { margin:-4px 0 0; color:var(--muted); font-size:18px; }
 /* The search field draws its own focus ring; skip the generic jam-page ring on the inner input. */
 .jam-page .jam-filter input[type="search"]:focus-visible { outline:none; }
+
+.jam-hero-heading, .jam-personal-heading, .jam-calendar-heading { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:8px 16px; }
+.jam-hero-pills { display:flex; flex-wrap:wrap; gap:6px; }
+.jam-hero-note { margin:12px 0 0; font-size:14px; color:rgb(255 255 255 / .94); }
+.jam-hero .jam-primary { gap:8px; }
+.jam-countdowns { display:flex; justify-content:center; flex-wrap:wrap; gap:8px 12px; margin-block:18px 22px; }
+.jam-countdown { display:grid; flex:1 1 min(100%,124px); max-width:300px; min-width:0; gap:4px; margin:0; padding:10px 5px; text-align:center; border-radius:10px; background:rgb(13 8 38 / .73); color:white; }
+.jam-countdown[data-warning] { background:#402800; color:#ffdd9a; }
+.jam-countdown dt { font-size:clamp(12px,2vw,14px); font-weight:600; }
+.jam-countdown dd { margin:0; white-space:nowrap; font-size:clamp(13px,3.8vw,25px); font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:-.035em; }
+.jam-organizer-link { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:12px; min-height:60px; margin-bottom:14px; padding:12px 16px; border:1px solid var(--zero-border); border-radius:12px; background:var(--zero-surface); color:var(--ink); text-decoration:none; }
+.jam-organizer-link:hover { border-color:var(--purple); }
+.jam-organizer-glyph { display:grid; place-items:center; width:36px; height:36px; background:color-mix(in srgb,var(--purple) 12%,var(--zero-page)); color:var(--purple); border-radius:8px; }
+.jam-organizer-chevron { color:var(--muted); }
+.jam-organizer-stats { display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-top:2px; font-size:14px; color:var(--muted); }
+.jam-organizer-stats > span { display:inline-flex; gap:4px; align-items:center; }
+.jam-personal, .jam-organizer-panel, .jam-game-rules { margin-block:20px; padding:14px 16px; background:var(--zero-surface); border:1px solid var(--zero-border); border-radius:12px; }
+.jam-personal-heading h2 { margin:0; font-size:18px; }
+.jam-personal p { margin:6px 0 0; }
+.jam-pill { display:inline-block; padding:2px 8px; background:color-mix(in srgb,var(--purple) 9%,var(--zero-page)); border-radius:100px; color:var(--ink); font-size:12px; }
+.jam-roster { overflow-x:auto; margin-top:10px; }
+.jam-roster table { width:100%; min-width:520px; border-collapse:collapse; font-size:14px; text-align:start; }
+.jam-roster :is(th,td) { padding:8px; text-align:start; border-bottom:1px solid var(--zero-border); }
+.jam-gallery { margin-block:24px; }
+.jam-gallery h2 { margin:0 0 12px; scroll-margin-top:80px; }
+.jam-gallery .jam-actions { margin-top:12px; }
+.jam-calendar { margin-block:24px; }
+.jam-calendar-heading { margin-bottom:8px; }
+.jam-calendar-heading h2 { margin:0; font-size:18px; }
+.jam-calendar-heading > span { color:var(--muted); font-size:13px; }
+.jam-calendar table { table-layout:fixed; border-spacing:3px; margin-inline:-3px; width:calc(100% + 6px); }
+.jam-calendar th { color:var(--muted); font-size:12px; font-weight:500; }
+.jam-calendar td { height:60px; padding:4px; vertical-align:top; border:1px solid var(--zero-border); border-radius:6px; background:var(--zero-surface); }
+.jam-calendar td[data-open] { background:color-mix(in srgb,var(--purple) 12%,var(--zero-surface)); }
+.jam-calendar td[data-past] { color:var(--muted); background:color-mix(in srgb,var(--zero-surface) 45%,var(--zero-page)); }
+.jam-calendar td[aria-current="date"] { border-color:var(--purple); box-shadow:inset 0 0 0 1px var(--purple); }
+.jam-calendar td[data-blank] { background:none; border-color:transparent; }
+.jam-calendar .jam-calendar-gap { height:auto; text-align:center; }
+.jam-calendar-day { display:block; font-size:12px; font-weight:650; }
+.jam-calendar-event { display:block; margin-top:2px; color:var(--ink); font-size:clamp(9px,1.5vw,12px); font-weight:650; line-height:1.15; overflow-wrap:normal; }
+.jam-calendar-event time { display:block; color:var(--muted); white-space:nowrap; font-weight:500; }
+.jam-calendar-event[data-milestone="testPublishDueAt"] { color:light-dark(#875000,#ffcd83); }
+.jam-calendar-event[data-milestone="submissionsCloseAt"] { color:light-dark(#9e263a,#ff9eac); }
+.jam-calendar-event[data-milestone="galleryRevealAt"] { color:light-dark(#1a644b,#94e6c3); }
+.jam-calendar td[data-past] .jam-calendar-event { color:var(--muted); }
+.jam-game-rules > summary { min-height:44px; line-height:44px; cursor:pointer; font-weight:650; }
+.jam-game-rules h2 { margin:12px 0 4px; font-size:16px; }
+.jam-game-rules p { margin:0 0 8px; }
+@media (max-width:500px) {
+  .jam-calendar td { padding:3px; }
+  .jam-page .jam-game-gallery { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+}
+@media (min-width:650px) { .jam-calendar-event time { display:inline; } }

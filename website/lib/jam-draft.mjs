@@ -8,7 +8,7 @@ export function defaultJamDraft(type='game',timezone='America/Toronto') {
     registrationOpensAt:'',startsAt:'',submissionsCloseAt:'',registrationClosesAt:'',submissionsOpenAt:''};
 }
 export function defaultHostedJamDraft(type='game',timezone='UTC') {
-  return {...defaultJamDraft(type,timezone),rules:'Make your own work during the jam. Credit collaborators, libraries and assets. Keep entries appropriate for a classroom. Use your own public GitHub repository. Submit your project before submissions close.',galleryRevealAt:'',styleTheme:'violet',styleBackdrop:'stars'};
+  return {...defaultJamDraft(type,timezone),rules:'Make your own work during the jam. Credit collaborators, libraries and assets. Keep entries appropriate for a classroom. Use your own public GitHub repository. Submit your project before submissions close.',galleryRevealAt:'',testPublishDueAt:'',styleTheme:'violet',styleBackdrop:'stars'};
 }
 // Only call browser detection after hydration. Fresh drafts use UTC for the
 // deterministic server/initial client render and when browser detection fails.
@@ -90,9 +90,17 @@ export function prepareHostedJamDraft(input) {
   }
   if(galleryRevealAt&&result.manifest&&galleryRevealAt<=result.manifest.schedule.submissionsCloseAt)
     errors.galleryRevealAt='The gallery must open after submissions close.';
+  let testPublishDueAt;
+  if(input?.type==='game'&&input.testPublishDueAt&&!errors.timezone) {
+    try {
+      if(!input.testPublishDueAt.endsWith(':00'))throw Error('Choose a whole hour.');
+      testPublishDueAt=localInstant(input.testPublishDueAt,input.timezone);
+      if(result.manifest&&!(testPublishDueAt>result.manifest.schedule.submissionsOpenAt&&testPublishDueAt<result.manifest.schedule.submissionsCloseAt))throw Error('Choose a time between submissions opening and closing.');
+    } catch(error) { errors.testPublishDueAt=error.message; }
+  }
   if(Object.keys(errors).length||!result.manifest)return {manifest:null,errors};
   const {websiteUrl,...manifest}=result.manifest;
-  const hosted={...manifest,schedule:{...manifest.schedule,galleryRevealAt},style:hostedJamDraftStyle(input)};
+  const hosted={...manifest,schedule:{...manifest.schedule,galleryRevealAt,...(testPublishDueAt?{testPublishDueAt}:{})},style:hostedJamDraftStyle(input)};
   // The HTTP proposal includes a UUID operation ID; measure the complete UTF-8 envelope.
   if(new TextEncoder().encode(JSON.stringify({manifest:hosted,operationId:'0'.repeat(36)})).length>16384)
     return {manifest:null,errors:{rules:'These details are too large together. Shorten the rules and other text.'}};
@@ -120,8 +128,12 @@ export function prepareJamScheduleEdit(schedule,timezone,values) {
   /** @type {Record<string,string>} */
   const errors={};
   for(const field of JAM_SCHEDULE_FIELDS) {
-    if(!(field in original)||values[field]===original[field])continue;
-    try { changes[field]=localInstant(values[field],timezone); } catch(error) { errors[field]=error.message; }
+    if(values[field]===undefined||values[field]===original[field]||(!(field in original)&&!values[field]))continue;
+    try {
+      if(field==='testPublishDueAt'&&!values[field]) { changes[field]=null; continue; }
+      if(field==='testPublishDueAt'&&!values[field].endsWith(':00'))throw Error('Choose a whole hour.');
+      changes[field]=localInstant(values[field],timezone);
+    } catch(error) { errors[field]=error.message; }
   }
   return {changes,errors};
 }

@@ -154,6 +154,18 @@ timezone,schedule,reviewStatus,moderation,registrationOpen,submissionsOpen,
 participantCount,participantLimit,participants:[{id,login}],entries:[{participantId,login,title,
 description,demoUrl,instructions,repository:{id,ownerId,fullName,commit},submittedAt}],
 updatedAt}`. `websiteUrl` exists only for archived creator-hosted events.
+The desktop join response can include `projectNames`, keyed by the entrant's
+linked repository IDs. Each value contains the effective `title` and the saved
+override as `previousTitle` (empty for a default). An authenticated entrant can
+PATCH their project's name with `repositoryId`, `projectRevision`, `title`,
+`previousTitle` and `operationId` on the existing desktop `projects` route
+while project management is open. The mutation checks the linked repository
+and rejects a stale override or link revision. A Game Jam registration can store
+optional `projectTitles` keyed by its linked repository IDs. The active name
+is projected into private receipts, judging, and public gallery entries when
+otherwise visible. Name edits preserve the accepted build, entry revision,
+submission time, and winner identity.
+
 For manifests with `galleryRevealAt`, public event projections expose
 `galleryRevealed` and withhold `entries` until that instant. A participant can
 still read their own `entry`. A fresh complete snapshot holds bound repository
