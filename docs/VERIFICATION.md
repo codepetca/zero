@@ -5,6 +5,8 @@ gallery reveal, submitting from a linked project, and rejecting a new build at
 the cutoff. The earlier publish receipt still recovered. Clearing the date
 preserved both entries and resumed winner selection. Both Postgres selector
 fixtures carried the rollout flag to the service and persisted a late date.
+The focused suite passed 267 tests with one skip, and two dedicated selector
+regressions passed separately.
 Saved browser tools matched the reviewed baseline and `origin/main`.
 These checks used local fixture providers.
 
