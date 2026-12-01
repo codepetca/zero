@@ -65,6 +65,17 @@ available once the browser handoff starts. All 217 focused tests passed.
 Live sign-in with an existing GitHub account on the student's device needs
 separate verification.
 
+# Catalog refresh Blob verification — 2026-11-29
+
+The publisher adapter fixture counted two metadata checks and two delivery
+GETs for an unchanged catalog before the fix. The same refresh now uses one
+metadata check and one GET. A new snapshot still gets a final verification
+before the registry pointer advances. A corrupt snapshot fails verification,
+and a missing snapshot is recreated and verified.
+
+These counts come from the fixture SDK and delivery transport. Live usage
+depends on the active publisher revision and the number of unchanged runs.
+
 # Automatic repair on browser actions — 2026-11-28
 
 On macOS, the registered Export for Web command repaired a disposable Zero

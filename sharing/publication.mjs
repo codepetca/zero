@@ -206,17 +206,19 @@ export class PublicationService {
       const {state, revision} = await this.registry.read();
       const catalog = generateCatalog(state, {artifactOrigin: this.artifactOrigin});
       const bytes = Buffer.from(canonical(catalog) + '\n');
-      const objectPath = `catalog/snapshots/${digest(bytes)}.json`;
+      const sha256 = digest(bytes);
+      const objectPath = `catalog/snapshots/${sha256}.json`;
       await this.storage.putImmutable(objectPath, bytes);
-      await this.storage.verify(objectPath, {size: bytes.length, sha256: digest(bytes)});
-      // Pointer is part of the same CAS ledger. An older builder cannot advance
-      // it after a release/withdrawal committed on a newer revision.
-      const next = structuredClone(state);
       const pointer = {path: objectPath, url: this.artifactOrigin + '/' + objectPath, revision: catalog.revision, sequence: state.sequence};
       if (state.catalog?.path === objectPath) {
+        // putImmutable already verifies the stored bytes, including on a retry.
         if (this.publishCatalog) await this.publishCatalog(pointer, bytes, revision);
         return catalog;
       }
+      await this.storage.verify(objectPath, {size: bytes.length, sha256});
+      // Pointer is part of the same CAS ledger. An older builder cannot advance
+      // it after a release/withdrawal committed on a newer revision.
+      const next = structuredClone(state);
       next.catalog = pointer;
       next.sequence++;
       if (await this.registry.compareAndSwap(revision, next)) {
