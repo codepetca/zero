@@ -11,10 +11,12 @@ import {localJamAuthorityRequested} from './jams-default-authority.mjs';
 import {ACTIONS} from '../../jams/requests.mjs';
 import {verifyLinkedProjectPublication} from './hub-listings-verification.mjs';
 import {editorGameJamJoinRequired} from './jams-visibility.mjs';
+import {jamRepoLightConnection,requestJamReport} from './jam-repolight.mjs';
 
 const actions = new Set(ACTIONS);
 const actionKeys = new Set(['operationId','action','revision','reason','participantId','source','title','description','demoUrl','instructions','repositoryUrl','schedule']);
 const proposalKeys = new Set(['operationId','manifest']);
+const reportKeys = new Set(['participantId','revision','replayOnly']);
 const desktopJoinKeys = ['operationId','revision','repositoryUrl','repositoryId'];
 const desktopSubmitKeys = ['operationId','revision','repositoryId','pagesUrl','commit','runId','entryRevision'];
 const unavailable = () => json({configured:false,error:'ZeroJams participation is not available yet. You can still prepare your proposal.'},503);
@@ -235,7 +237,25 @@ export async function getJamResponse(request, id, inputOptions = {}) {
   finally {deadline.dispose();}
 }
 
-async function postResponse(request, id, proposal, inputOptions,settlement=false) {
+export async function getJamRepoLightResponse(request,id,inputOptions={}) {
+  const options=optionsFor(inputOptions);
+  if(!enabled(options))return unavailable();
+  if(!validId(id))return json({error:'Unknown jam.'},404);
+  const deadline=createHubRequestDeadline({budgetMs:options.responseBudgetMs??18_000,signal:request.signal,now:options.deadlineNow});
+  try {
+    const config=hubConfig(options.env);
+    const session=config&&await deadline.run(()=>readSession(request,config,options.now(),options.env));
+    if(!session)return json({error:'Sign in to Zero to review submissions.'},401);
+    if(!jamRepoLightConnection(options.env,session.id))return json({configured:true,entries:null});
+    const service=await deadline.run(()=>serviceFor(options));
+    const entries=await deadline.run(signal=>service.readRepoLightEntries(id,{id:session.id,login:session.login},{signal}));
+    deadline.check();
+    return json({configured:true,entries});
+  } catch(error) {return failure(error,deadline.signal);}
+  finally {deadline.dispose();}
+}
+
+async function postResponse(request, id, proposal, inputOptions,settlement=false,repoLight=false) {
   const options = optionsFor(inputOptions);
   if (!enabled(options)) return unavailable();
   if (!proposal && !settlement && !validId(id)) return json({error:'Unknown jam.'},404);
@@ -252,9 +272,12 @@ async function postResponse(request, id, proposal, inputOptions,settlement=false
     if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers.get('content-type') || ''))
       return json({error:'Expected JSON request details.'},415);
     const body = await deadline.run(()=>bodyJson(request,settlement?17_408:16_384));
-    const allowed = settlement?new Set(['operationId','scope','payload']):proposal ? proposalKeys : actionKeys;
-    if (Object.keys(body).some(key => !allowed.has(key)) || !proposal && !settlement && !actions.has(body.action))
+    const allowed = repoLight?reportKeys:settlement?new Set(['operationId','scope','payload']):proposal ? proposalKeys : actionKeys;
+    if (Object.keys(body).some(key => !allowed.has(key)) || !proposal && !settlement && !repoLight && !actions.has(body.action))
       return json({error:'This jam request contains unsupported details.'},400);
+    if(repoLight&&(!numericId(body.participantId)||typeof body.revision!=='string'||!/^[a-f0-9]{64}(?![\s\S])/.test(body.revision)||
+       body.replayOnly!==undefined&&typeof body.replayOnly!=='boolean'))
+      return json({error:'Choose a submitted entry revision.'},400);
     if(settlement&&Buffer.byteLength(JSON.stringify({operationId:body.operationId,...body.payload}))>16_384)return json({error:'The original request is too large.',configured:true},413);
     // Session identity is sealed, but an expired/revoked GitHub authorization
     // must not continue accepting official actions for the remaining cookie age.
@@ -269,19 +292,32 @@ async function postResponse(request, id, proposal, inputOptions,settlement=false
     if (String(user.id) !== session.id || !githubLogin(user.login))
       return json({error:'Your GitHub account changed. Reconnect to continue.'},401);
     const actor = {id:session.id,login:user.login};
+    const connection=repoLight?jamRepoLightConnection(options.env,actor.id):null;
+    if(repoLight&&!connection)return json({error:'RepoLight is unavailable for this organizer.'},403);
     const service = await deadline.run(()=>serviceFor(options,session.token));
+    if(repoLight) {
+      const {participantId,revision,replayOnly=false}=body;
+      const source=await deadline.run(signal=>service.readRepoLightSource(id,actor,{participantId,revision,replayOnly,signal}));
+      const result=await deadline.run(signal=>requestJamReport({connection,source,participantId,revision,replayOnly,fetchImpl:options.fetchImpl,signal,readBody:bodyJson}));
+      const current=await deadline.run(signal=>service.readRepoLightSource(id,actor,{participantId,revision,replayOnly:true,signal}));
+      return json({configured:true,...result,state:current.state});
+    }
     // Expiry stops waiting, but cannot undo a dispatched registry write. Keep
     // the original operation ID until its durable settlement is confirmed.
     const result = await deadline.run(signal=>settlement?service.settle({...body,actor}):proposal?service.propose({...body,actor}):service.mutate({...body,id,actor},
       {signal,joinChannel:'browser',editorJoinRequired:editorGameJamJoinRequired(options.env)}));
     if(!settlement&&result.settlement==='not-applied')return json({configured:true,...result,error:'This earlier request was closed without being applied. Reload Zero to start a new action.'},409);
     return json({configured:true,...result});
-  } catch (error) { return failure(error,deadline?.signal); }
+  } catch (error) {
+    if(repoLight&&deadline?.signal.aborted)return json({configured:true,error:'Zero could not confirm the report. Retry the selected entry.'},503);
+    return failure(error,deadline?.signal);
+  }
   finally { deadline?.dispose(); }
 }
 
 export const postJamProposalResponse = (request, options = {}) => postResponse(request,null,true,options);
 export const postJamActionResponse = (request, id, options = {}) => postResponse(request,id,false,options);
+export const postJamRepoLightResponse = (request, id, options = {}) => postResponse(request,id,false,options,false,true);
 
 export const postJamSettlementResponse = (request,options={})=>postResponse(request,null,false,options,true);
 

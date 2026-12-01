@@ -28,7 +28,7 @@ function harness({storage=new Map(),fetcher=async()=>{throw new Error('network')
     window.setTimeout=(callback,delay)=>{clock.next={callback,delay};return 1;};
     window.clearTimeout=()=>{clock.next=null;};
   }
-  vm.runInNewContext(compile(clientSource)+'\nif(participateData){useResource=()=>({data:participateData?.testError?null:participateData,error:participateData?.testError||"",loading:false,refresh:refreshImpl|| (async()=>{})});useTopLevel=()=>true;}exports.testing={useDraft,JamLookPicker,EventFacts,EventStatus,Proposal,useMutation,useResource,JamHelpLink,JamCreate,JamCreationPane,JamDirectoryProvider,JamDiscovery,jamTimeRemaining,CreatorCancel,EditSchedule,JamParticipate:JamParticipateForm,JamParticipateWrapper:JamParticipate,ApprovedVersions,JamDetail,JamOrganizer,HeldEntryModeration,ModerationInbox,JamAccountTools};',context);
+  vm.runInNewContext(compile(clientSource)+'\nif(participateData){useResource=()=>({data:participateData?.testError?null:participateData,error:participateData?.testError||"",loading:false,refresh:refreshImpl|| (async()=>{})});useTopLevel=()=>true;}exports.testing={useDraft,JamLookPicker,EventFacts,EventStatus,Proposal,useMutation,useResource,JamHelpLink,JamCreate,JamCreationPane,JamDirectoryProvider,JamDiscovery,jamTimeRemaining,CreatorCancel,EditSchedule,JamParticipate:JamParticipateForm,JamParticipateWrapper:JamParticipate,ApprovedVersions,JamDetail,JamOrganizer,HeldEntryModeration,ModerationInbox,JamAccountTools,JamRepoLightReports};',context);
   return {render(kind='useMutation',path='/api/jams/jam-42/actions',discardOnError=false){index=0;return module.exports.testing[kind](path,discardOnError);},renderDraft(name,initial,initializeFresh){index=0;return module.exports.testing.useDraft(name,initial,initializeFresh);},flushEffects(){const work=effects;effects=[];for(const fn of work)fn();},setActor(value){actor=value;},setDirectory(value){directory=value;},setDetail(value){context.participateData=value;},frame(){window.top={};},storage};
 }
 function elements(node) {
@@ -113,7 +113,7 @@ test('a failed gallery refresh discards previously verified page data',async()=>
   fail=true;await render().refresh();assert.equal(render().data,null);assert.match(render().error,/Start again/);
 });
 test('host judging stays reachable when the public gallery fails and is scoped to organizer tools',()=>{
-  const event={id:'jam-42',type:'game',timezone:'UTC',schedule:{},revision:'a',moderation:{status:'active'},participantCount:0,entries:[]};
+  const event={id:'jam-42',type:'game',creator:{id:'12',login:'creator'},timezone:'UTC',schedule:{},revision:'a',moderation:{status:'active'},participantCount:0,entries:[]};
   const data={event,canOpenOrganizer:true,canPickWinner:true,canMaintain:false};
   const h=harness({participateData:{testError:'Public gallery unavailable'}});
   const tools=elements(h.render('JamDetail',{id:event.id})).find(node=>node.type?.name==='JamAccountTools');
@@ -121,12 +121,39 @@ test('host judging stays reachable when the public gallery fails and is scoped t
   h.setDetail(data);
   const account=elements(harness({participateData:data}).render('JamAccountTools',tools.props));
   assert.ok(account.some(node=>node.type?.name==='OrganizerSummary'));
+  assert.ok(!account.some(node=>node.type?.name==='JamRepoLightReports'));
   const organizer=harness({participateData:data});
   assert.ok(elements(organizer.render('JamOrganizer',{id:event.id})).some(node=>node.type?.name==='WinnerPicker'));
+  assert.ok(elements(organizer.render('JamOrganizer',{id:event.id})).some(node=>node.type?.name==='JamRepoLightReports'));
+  organizer.setActor({id:'99',login:'maintainer',csrfToken:'csrf'});
+  organizer.setDetail({...data,canMaintain:true,canOpenOrganizer:false});
+  assert.ok(!elements(organizer.render('JamOrganizer',{id:event.id})).some(node=>node.type?.name==='JamRepoLightReports'));
+  organizer.setActor({id:'12',login:'creator',csrfToken:'csrf'});
   organizer.setDetail({...data,canOpenOrganizer:false});
   assert.ok(!elements(organizer.render('JamOrganizer',{id:event.id})).some(node=>node.type?.name==='WinnerPicker'));
   organizer.setActor(null);organizer.setDetail(data);
   assert.ok(!elements(organizer.render('JamOrganizer',{id:event.id})).some(node=>node.type?.name==='WinnerPicker'));
+});
+
+test('the organizer can distinguish same-project reports and reopen a historical revision',async()=>{
+  const current='b'.repeat(64),past='a'.repeat(64),calls=[];
+  const entry={participantId:'33',title:'Game',login:'student',repositoryName:'game',acceptedAt:'2020-01-04T18:00:00Z',hasReceipt:true};
+  const h=harness({participateData:{entries:[
+    {...entry,revision:current,state:'current',canAnalyze:true},
+    {...entry,revision:past,state:'superseded',canAnalyze:false},
+  ]},fetcher:async(_url,init)=>{
+    calls.push(JSON.parse(init.body));
+    return Response.json({configured:true,revision:past,state:'superseded',status:'succeeded',reportUrl:'https://reports.example/workspace/reports?analysis=33333333-3333-4333-8333-333333333333'});
+  }});
+  const render=()=>elements(h.render('JamRepoLightReports',{id:'jam-42',timezone:'UTC'}));
+  const initial=render();
+  assert.ok(initial.some(node=>Array.isArray(node.props?.children)&&node.props.children.includes('aaaaaaaa')));
+  assert.ok(initial.some(node=>Array.isArray(node.props?.children)&&node.props.children.includes('bbbbbbbb')));
+  initial.find(node=>node.type==='button'&&node.props.children==='Open saved report').props.onClick();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls,[{participantId:'33',revision:past,replayOnly:true}]);
+  assert.ok(render().some(node=>node.type==='a'&&node.props.children==='Open in RepoLight'));
+  assert.ok(render().some(node=>node.type==='button'&&node.props.children==='Analyze submission'));
 });
 
 test('mutation retries preserve operation identity through errors and reload; success clears it',async()=>{

@@ -1,3 +1,16 @@
+# Game Jam submission reports — 2026-12-01
+
+The disposable cross-system test accepted repo A, started its analysis,
+accepted repo B as a replacement, and then completed both reports. Each saved
+result kept its own repository and commit. A remained reopenable with its
+original feedback. The same workspace's bound and unbound API read keys
+could not read either Jam report. The test used synthetic GitHub responses.
+
+Focused tests on the current Organizer tools surface also covered organizer
+and maintainer access, distinct historical revisions, reopening after
+cancellation, and the active project name after a rename. Credential setup
+and an authenticated live organizer run are separate rollout steps.
+
 # Project display names — 2026-12-01
 
 56 focused Jam and editor tests passed, including desktop authentication,
