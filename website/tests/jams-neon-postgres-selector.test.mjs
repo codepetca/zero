@@ -7,7 +7,7 @@ import {createProductionPostgresAuthoritySelector} from '../lib/jams-neon-postgr
 import {hostedManifest} from '../../jams/test/fixtures.mjs';
 import zeroApp from '../../extension/src/github-app/config.json' with {type:'json'};
 import {hubConfig,newSession} from '../lib/hub-github-auth.mjs';
-import {postJamProposalResponse} from '../lib/jams-http.mjs';
+import {getDesktopJamProjectResponse,postJamProposalResponse} from '../lib/jams-http.mjs';
 
 const epoch='a'.repeat(24),now=Date.parse('2030-01-02T12:00:00Z'),secret='synthetic-private-pg-password-1234';
 const role='zerojams_production_runtime',ref='autumn-queen-85821497',host='ep-frosty-fog-be7fiw2h.c-9.us-east-2.aws.neon.tech';
@@ -44,6 +44,7 @@ test('one session pool uses explicit TLS and fixed production SQL; request token
   const first=await selector.authorityForRequest({sourceToken:'synthetic-visitor-111'}),second=await selector.authorityForRequest({sourceToken:'synthetic-visitor-222'});
   assert.equal(builds,1);assert.equal(options.host,host);assert.equal(options.port,5432);assert.equal(options.database,'neondb');assert.equal(options.user,role);
   assert.equal(options.password(),secret);assert.equal(options.connectionString,undefined);assert.equal(options.options,undefined);assert.equal(options.max,2);
+  assert.equal(options.connectionTimeoutMillis,5_000);
   assert.equal(options.ssl.ca,rootCertificates[0]);assert.equal(options.ssl.rejectUnauthorized,true);assert.equal(options.ssl.servername,host);assert.equal(options.ssl.checkServerIdentity,checkServerIdentity);assert.equal(options.ssl.minVersion,'TLSv1.2');
   assert.equal(options.ssl.checkServerIdentity(host,{subjectaltname:'DNS:attacker.example'}).code,'ERR_TLS_CERT_ALTNAME_INVALID');
   assert.equal(options.ssl.checkServerIdentity(host,{subjectaltname:`DNS:${host}`}),undefined);
@@ -59,6 +60,44 @@ test('one session pool uses explicit TLS and fixed production SQL; request token
   env.ZERO_JAMS_ENABLED='0';assert.equal((await second.visibilityReader()).isHeld('1033'),true);
   await assert.rejects(first.service.propose({actor:{id:'11',login:'creator'},operationId:'production-disabled-0001',manifest:hostedManifest()}),unavailable);
   assert.equal(db.updates,3);await selector.close();assert.equal(db.ends,1);await assert.rejects(selector.authorityForRequest(),unavailable);
+});
+
+test('a slow Neon connection still resolves the linked desktop publishing destination',async t=>{
+  const origin='http://127.0.0.1:3000',token='ghu_synthetic_visitor_token_1234';
+  const env={...config(),ZERO_HUB_ORIGIN:origin,ZERO_HUB_GITHUB_CLIENT_ID:zeroApp.clientId,
+    ZERO_HUB_GITHUB_CLIENT_SECRET:'synthetic-client-secret-1234',ZERO_HUB_GITHUB_SESSION_SECRET:'b'.repeat(64)};
+  const user={id:33,login:'student'},repositoryUrl='https://github.com/student/project';
+  const fetchImpl=async url=>{
+    if(url==='https://api.github.com/applications/'+zeroApp.clientId+'/token')return Response.json({user,app:{client_id:zeroApp.clientId}});
+    if(url==='https://api.github.com/user')return Response.json(user);
+    assert.equal(url,'https://api.github.com/repos/student/project');
+    return Response.json({id:1033,private:false,owner:{id:user.id,type:'User'},full_name:'student/project'});
+  };
+  const {pool}=fakePool(),connect=pool.connect.bind(pool);
+  let elapsed=0,nextConnectionDelay=0;
+  t.mock.method(performance,'now',()=>elapsed);
+  pool.connect=()=>{
+    elapsed+=nextConnectionDelay;
+    nextConnectionDelay=0;
+    return connect();
+  };
+  const selector=createProductionPostgresAuthoritySelector({env,now:()=>now,fetchImpl,poolFactory:()=>pool});
+  t.after(()=>selector.close());
+  const {service}=await selector.authorityForRequest({sourceToken:token});
+  const {eventId,revision}=await service.propose({actor:{id:'11',login:'creator'},operationId:'slow-neon-propose',manifest:hostedManifest()});
+  await service.mutate({id:eventId,actor:{id:String(user.id),login:user.login},operationId:'slow-neon-join',action:'join',
+    revision,repositoryUrl,repositoryId:'1033'},{joinChannel:'editor'});
+
+  for(const options of ['', '&includeDestinations=1']){
+    nextConnectionDelay=3_500;
+    const request=new Request(origin+'/api/desktop/jams/project?repositoryId=1033'+options,{
+      headers:{'X-Zero-Desktop':'1',Authorization:'Bearer '+token}});
+    const response=await getDesktopJamProjectResponse(request,{env,service,fetchImpl});
+    const body=await response.json();
+    assert.equal(response.status,200,body.error);
+    assert.equal(body.destination.id,eventId);
+    assert.equal(body.destination.submissionsOpen,true);
+  }
 });
 
 test('hostile URIs and invalid explicit settings reject before pool creation or provider calls',()=>{
@@ -181,8 +220,10 @@ test('late identity acquisition is destroyed once after bounded selection failur
   assert.equal(releases,1);assert.equal(queries,0);await selector.close();assert.equal(db.ends,1);
 });
 
-test('absolute identity deadline rejects synchronous stalls before query, after query and after release',async()=>{
-  const stall=()=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,2020);
+test('absolute identity deadline rejects synchronous stalls before query, after query and after release',async t=>{
+  let elapsed=0;
+  t.mock.method(performance,'now',()=>elapsed);
+  const stall=()=>{elapsed+=6_020;};
   for(const phase of ['connect','query','release']){
     const {pool,db}=fakePool(),connect=pool.connect.bind(pool);
     pool.connect=async()=>{

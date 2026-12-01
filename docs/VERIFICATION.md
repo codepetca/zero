@@ -1,3 +1,16 @@
+# Game Jam Neon connection timeout — 2026-11-30
+
+The desktop destination regression simulated a 3.5-second Neon acquisition.
+The previous selector returned HTTP 503. The candidate returned the linked Jam
+with submissions open using both the legacy and current desktop queries.
+The fixture uses a test pool and a simulated clock.
+
+Focused Game Jam, authority, Hub listings and editor publishing checks passed
+208 tests with two skips for filesystem behavior and opt-in Postgres. The
+repository check and browser-tool comparisons against the reviewed baseline
+and `origin/main` passed. Live Neon timing and publishing from a previously
+shipped editor remain unverified.
+
 # ZeroHub listing credential recovery — 2026-11-30
 
 Focused editor authentication, publishing, Game Jam and website suites passed

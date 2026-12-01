@@ -1,3 +1,19 @@
+# Game Jam Neon connection timeout — 2026-11-30
+
+Two production destination checks returned HTTP 503 after spending about two
+seconds beyond their GitHub calls. A public Jam directory request returned 503
+after 2.01 seconds with no outgoing HTTP requests. These timings point to the
+Neon connection or identity check. The logs did not identify the precise
+database operation or confirm a compute wake-up.
+
+The reviewed change allows five seconds to acquire a Neon
+connection and six seconds for the complete identity check. The overall
+desktop HTTP deadline remains 18 seconds. GPT-6.1 Terra at medium reasoning
+reviewed the complete code and test diff, then checked its interaction with
+the GitHub token change from PR #455 after rebasing. Both passes found no
+actionable issues. The [verification record](VERIFICATION.md#game-jam-neon-connection-timeout--2026-11-30)
+covers the local regression.
+
 # ZeroHub listing credential recovery — 2026-11-30
 
 Live Projects discovery returned 11 listed apps and one maintained example
