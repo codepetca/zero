@@ -1,3 +1,16 @@
+# Sync problem reporting — 2026-11-30
+
+The registered sidebar Sync and saved-commit Sync commands were exercised with
+the real opted-in reporter and a fake report endpoint. An injected internal
+error in each command sent the existing `sync` / `git` report with an internal
+type-error code and with no raw message, repository URL, or local path. Both
+cases failed on the unpatched source. Tests also exercised the real Git helpers
+through destination checks, push confirmation, and incoming branch updates,
+preserving only the approved diagnostic code across error sanitization. A
+handled network failure and a Source Control handoff preserved Sync context for
+**Report a problem**. No
+production reports were sent. The reported student failure remains unreproduced.
+
 # Game Jam Neon connection timeout — 2026-11-30
 
 The desktop destination regression simulated a 3.5-second Neon acquisition.

@@ -4,12 +4,13 @@ const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:pa
 const core=require('../src/core'),github=require('../src/github');
 const {appSessions}=require('./fixtures/app-sessions'),{textInputs}=require('./fixtures/text-input');
 const {repositoryLedgerFactory}=require('./fixtures/repository-ledger');
+const {validateProblemReport}=require('../src/problem-report-contract');
 const disposable=()=>({dispose(){}}),A='a'.repeat(40),B='b'.repeat(40),OTHER='d'.repeat(40);
 const waitFor=async condition=>{const deadline=Date.now()+5000;while(!condition()){assert.ok(Date.now()<deadline,'Expected saved-commit sync state');await new Promise(resolve=>setTimeout(resolve,5));}};
 
 // Git observations and authenticated transfers stay in memory. The real
 // provenance lock and reminder gate operate only in this disposable folder.
-async function harness(t,{missing=false,choice=true,dirty=false,dirtyBuffer=dirty,branch='main',disconnected=false,cancelInput=false,noLedger=false,productionCompatibility=false,graftsInCommonDir=false,mergeRecovery=false,updated=false,updateTo,correctionReceipt,realCheck=false,finishResult=false,mockPublish=false,mockStart=false,reftableUpdate=false,archivedGate=false,refOnlyFixture=false,nativeScm=false}={}) {
+async function harness(t,{missing=false,choice=true,dirty=false,dirtyBuffer=dirty,branch='main',disconnected=false,cancelInput=false,noLedger=false,productionCompatibility=false,graftsInCommonDir=false,mergeRecovery=false,updated=false,updateTo,correctionReceipt,realCheck=false,finishResult=false,mockPublish=false,mockStart=false,reftableUpdate=false,archivedGate=false,refOnlyFixture=false,nativeScm=false,reporting=false}={}) {
   const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'zero-saved-sync-')));
   await fs.writeFile(path.join(root,'zero.json'),'{}');await fs.mkdir(path.join(root,'.git'));
   let commonDir=path.join(root,'.git');
@@ -23,7 +24,7 @@ async function harness(t,{missing=false,choice=true,dirty=false,dirtyBuffer=dirt
   let projectAction;
   let head=B,remoteHead=missing?null:A,childRemoteHead=null,remote=disconnected?'':'https://github.com/student/app.git',status=dirty?' M Main.java':'',fingerprint='reviewed-files',view,authEvent,recovery;
   let session={id:'session',account:{id:'1',label:'student'},accessToken:'FIXTURE_ONLY'},afterWarning=async()=>{},onStart=async()=>{},afterBranchCreate=async()=>{},beforeDispatch=async()=>{},beforeBranchRead=async()=>{},afterPush=async()=>{},afterCheck=async()=>{},afterConfirmation=async()=>{},afterUpdate=async()=>{},failPush=false,failRead=false,failConfirmation=false,failResolution=false,failResolutionAfter=Infinity,resolutionWrites=0,failAdd=false,saves=0,syncs=0,checks=0;
-  const commands=new Map(),stored=new Map(),warnings=[],errors=[],logs=[],pushes=[],mainChecks=[],gitCalls=[],nativeCommands=[],subscriptions=[];
+  const commands=new Map(),stored=new Map(),warnings=[],errors=[],logs=[],pushes=[],mainChecks=[],gitCalls=[],nativeCommands=[],subscriptions=[],reports=[];
   const documents=dirtyBuffer?[{isDirty:true,version:1,uri:{scheme:'file',fsPath:path.join(root,'Main.java')},save:async()=>assert.fail('Saved-commit sync must not save editor contents')}]:[];
   core.assertRepositoryRoot=async()=>root;core.repositoryRoot=async()=>root;
   core.connectRepository=async()=>{remote='https://github.com/student/app.git';return {page:'https://github.com/student/app',remote};};
@@ -62,12 +63,21 @@ async function harness(t,{missing=false,choice=true,dirty=false,dirtyBuffer=dirt
   };
   const vscode={
     authentication:{getSession:async()=>session,onDidChangeSessions:fn=>{authEvent=fn;return disposable();},registerAuthenticationProvider:disposable},
-    workspace:{isTrusted:true,workspaceFolders:[{uri:{fsPath:root}}],textDocuments:documents,getConfiguration:()=>({get:(_,fallback)=>fallback}),saveAll:async()=>{saves++;return true;},registerTextDocumentContentProvider:disposable,createFileSystemWatcher:()=>({onDidCreate:disposable,onDidChange:disposable,onDidDelete:disposable,dispose(){}}),onDidChangeWorkspaceFolders:disposable,onDidChangeConfiguration:disposable},
+    env:{isTelemetryEnabled:reporting},
+    workspace:{isTrusted:true,workspaceFolders:[{uri:{fsPath:root}}],textDocuments:documents,getConfiguration:()=>({get:(key,fallback)=>key==='automaticPublicProblemReports'?reporting:fallback,inspect:key=>key==='automaticPublicProblemReports'?{globalValue:reporting}:undefined}),saveAll:async()=>{saves++;return true;},registerTextDocumentContentProvider:disposable,createFileSystemWatcher:()=>({onDidCreate:disposable,onDidChange:disposable,onDidDelete:disposable,dispose(){}}),onDidChangeWorkspaceFolders:disposable,onDidChangeConfiguration:disposable},
     window:{createOutputChannel:()=>({appendLine:value=>logs.push(value),dispose(){}}),registerWebviewViewProvider:(_,value)=>{view=value;return disposable();},registerTreeDataProvider:disposable,showQuickPick:async(items,options)=>options?.canPickMany?[]:items.find(item=>item.action===projectAction&&projectAction),showInputBox:async options=>options?.title==='GitHub repository URL'?'https://github.com/student/app':cancelInput?undefined:'child',showInformationMessage:async()=>{},showWarningMessage:async(message,options,...actions)=>{warnings.push({message,options,actions});await afterWarning();return choice?actions[0]:undefined;},showErrorMessage:async message=>errors.push(message)},
     tasks:{onDidStartTask:disposable,onDidEndTask:disposable,onDidEndTaskProcess:disposable,registerTaskProvider:disposable},commands:{registerCommand:(id,fn)=>{commands.set(id,fn);return disposable();},executeCommand:async(...args)=>nativeCommands.push(args),...(nativeScm?{getCommands:async()=>['workbench.view.scm']}:{})},Uri:{file:fsPath=>({fsPath})},EventEmitter:class{event(){}fire(){}dispose(){}}
   };
   const load=Module._load;delete require.cache[require.resolve('../src/extension')];
   Module._load=function(id,...args){
+    if(id==='./problem-reporting'&&reporting){
+      const {createProblemReporter}=load.call(this,id,...args);
+      return {createProblemReporter:(editor,context,options)=>createProblemReporter(editor,context,{...options,send:async(_url,request)=>{
+        const report=JSON.parse(request.body);
+        reports.push(report);
+        return {status:202,json:async()=>({status:'delivered',receipt:report.reportId})};
+      }})};
+    }
     if(id==='./pending-sync-ledger'&&noLedger){const actual=load.call(this,id,...args);return {...actual,createPendingSyncLedger:()=>({enumerable:noLedger==='enumerable',list:(project,name)=>[...stored.entries()].filter(([key,value])=>key.startsWith('zero.pendingSync.v1:')&&value.root===project&&value.branch===name).map(([,value])=>value),listAll:project=>{if(noLedger!=='enumerable')throw Error('Sync reminders cannot be fully enumerated in this window. Inspect Source Control before syncing.');return [...stored.entries()].filter(([key,value])=>key.startsWith('zero.pendingSync.v1:')&&value.root===project).map(([,value])=>value).sort((a,b)=>a.id.localeCompare(b.id));},add:async record=>{const value={...record,id:'generated-'+stored.size};stored.set('zero.pendingSync.v1:'+value.id,value);return value;},resolve:async record=>stored.delete('zero.pendingSync.v1:'+record.id)})};}
     if(id==='./repository-reminder-storage'&&noLedger==='enumerable')return {...load.call(this,id,...args),createRepositoryReminderStorage:()=>undefined};
     if(id==='./project-restore-plan'&&correctionReceipt)return {...load.call(this,id,...args),validatedCompletedProjectRestore:async()=>correctionReceipt};
@@ -91,7 +101,7 @@ async function harness(t,{missing=false,choice=true,dirty=false,dirtyBuffer=dirt
   t.after(async()=>{subscriptions.forEach(value=>value.dispose());core.git=original.git;core.assertRepositoryRoot=original.assert;core.repositoryRoot=original.repo;core.connectRepository=original.connect;github.prepareUpload=original.prepare;github.syncExistingHead=original.sync;github.uploadPrepared=original.upload;github.checkUpload=original.check;delete require.cache[require.resolve('../src/extension')];await fs.rm(root,{recursive:true,force:true});});
   await waitFor(()=>webview.html.includes(disconnected?'data-branch-state="local"':missing?'data-branch-state="remote-missing"':'data-branch-state="local-ahead"'));
   if(graftsInCommonDir){commonDir=path.join(root,'git-common');await fs.mkdir(path.join(commonDir,'info'),{recursive:true});await fs.writeFile(path.join(commonDir,'info','grafts'),`${B} ${A}\n`);}
-  return {root,stored,warnings,errors,logs,pushes,webview,commands,documents,set projectAction(value){projectAction=value;},mainChecks,gitCalls,nativeCommands,setTrust(value){vscode.workspace.isTrusted=value;},setWorkspace(value){vscode.workspace.workspaceFolders=[{uri:{fsPath:value}}];},sync:()=>commands.get('zero.syncSavedCommits')(),check:()=>commands.get('zero.checkBranchConnection')(),get saves(){return saves;},get syncs(){return syncs;},get checks(){return checks;},set choice(value){choice=value;},set recovery(value){recovery=value;},set onStart(value){onStart=value;},set beforeDispatch(value){beforeDispatch=value;},set afterBranchCreate(value){afterBranchCreate=value;},set beforeBranchRead(value){beforeBranchRead=value;},set afterWarning(value){afterWarning=value;},set afterPush(value){afterPush=value;},set afterCheck(value){afterCheck=value;},set afterConfirmation(value){afterConfirmation=value;},set afterUpdate(value){afterUpdate=value;},set head(value){head=value;},set branch(value){branch=value;},set remote(value){remote=value;},set remoteHead(value){remoteHead=value;},set childRemoteHead(value){childRemoteHead=value;},set status(value){status=value;},set fingerprint(value){fingerprint=value;},set failAdd(value){failAdd=value;},get recovery(){return recovery;},set failPush(value){failPush=value;},set failRead(value){failRead=value;},set failConfirmation(value){failConfirmation=value;},set failResolution(value){failResolution=value;},set failResolutionAfter(value){failResolutionAfter=value;},changeSession(){session={...session,accessToken:'REPLACED_FIXTURE_ONLY'};authEvent({changed:[session]});},changeAccount(){session={...session,id:'other-session',account:{id:'2',label:'other'}};authEvent({changed:[session]});},activeRecords:()=>[...stored.entries()].filter(([key])=>key.startsWith('zero.pendingSync.v1:')).map(([,row])=>row).filter(row=>![...stored.entries()].some(([key,value])=>key.startsWith('zero.resolvedSync.v1:')&&value.record.id===row.id))};
+  return {root,stored,warnings,errors,logs,pushes,webview,commands,documents,reports,set projectAction(value){projectAction=value;},mainChecks,gitCalls,nativeCommands,setTrust(value){vscode.workspace.isTrusted=value;},setWorkspace(value){vscode.workspace.workspaceFolders=[{uri:{fsPath:value}}];},sync:()=>commands.get('zero.syncSavedCommits')(),check:()=>commands.get('zero.checkBranchConnection')(),get saves(){return saves;},get syncs(){return syncs;},get checks(){return checks;},set choice(value){choice=value;},set recovery(value){recovery=value;},set onStart(value){onStart=value;},set beforeDispatch(value){beforeDispatch=value;},set afterBranchCreate(value){afterBranchCreate=value;},set beforeBranchRead(value){beforeBranchRead=value;},set afterWarning(value){afterWarning=value;},set afterPush(value){afterPush=value;},set afterCheck(value){afterCheck=value;},set afterConfirmation(value){afterConfirmation=value;},set afterUpdate(value){afterUpdate=value;},set head(value){head=value;},set branch(value){branch=value;},set remote(value){remote=value;},set remoteHead(value){remoteHead=value;},set childRemoteHead(value){childRemoteHead=value;},set status(value){status=value;},set fingerprint(value){fingerprint=value;},set failAdd(value){failAdd=value;},get recovery(){return recovery;},set failPush(value){failPush=value;},set failRead(value){failRead=value;},set failConfirmation(value){failConfirmation=value;},set failResolution(value){failResolution=value;},set failResolutionAfter(value){failResolutionAfter=value;},changeSession(){session={...session,accessToken:'REPLACED_FIXTURE_ONLY'};authEvent({changed:[session]});},changeAccount(){session={...session,id:'other-session',account:{id:'2',label:'other'}};authEvent({changed:[session]});},activeRecords:()=>[...stored.entries()].filter(([key])=>key.startsWith('zero.pendingSync.v1:')).map(([,row])=>row).filter(row=>![...stored.entries()].some(([key,value])=>key.startsWith('zero.resolvedSync.v1:')&&value.record.id===row.id))};
 }
 
 test('clean local-ahead and missing remote branches offer exact saved-commit sync',async t=>{
@@ -104,6 +114,39 @@ test('clean local-ahead and missing remote branches offer exact saved-commit syn
     assert.match(h.logs.join('\n'),/reviewed saved commit was confirmed/);
   });
 });
+test('unexpected failures in both Sync commands send structured reports',async t=>{
+  for(const id of ['zero.syncBranch','zero.syncSavedCommits'])await t.test(id,async t=>{
+    const h=await harness(t,{reporting:true,realCheck:true});
+    h.afterConfirmation=async()=>{
+      throw github.gitError(new TypeError('Local detail: /Users/student https://github.com/student/app'), 'confirm the branch');
+    };
+    await h.commands.get(id)();
+    await waitFor(()=>h.reports.length>0);
+    const [report]=h.reports;
+    assert.ok(validateProblemReport(report));
+    assert.equal(report.source,'automatic');
+    assert.equal(report.operation,'sync');
+    assert.equal(report.stage,'git');
+    assert.equal(report.code,'ZERO_INTERNAL_TYPE_ERROR');
+    assert.doesNotMatch(JSON.stringify(report),/Local detail|student|github\.com/);
+  });
+});
+
+test('a handled Sync network failure supplies context for a manual report',async t=>{
+  const h=await harness(t,{reporting:true,realCheck:true});
+  h.failPush=true;
+  await h.commands.get('zero.syncBranch')();
+  assert.match(h.webview.html,/Sync could not be confirmed/);
+  await h.commands.get('zero.reportProblem')();
+  assert.equal(h.reports.length,1);
+  const [report]=h.reports;
+  assert.ok(validateProblemReport(report));
+  assert.equal(report.source,'manual');
+  assert.equal(report.operation,'sync');
+  assert.equal(report.stage,'git');
+  assert.equal(report.code,'MANUAL_REPORT');
+});
+
 test('missing-branch manual sync rechecks absence after consent',async t=>{
  for(const local of [false,true])await t.test(local?'local reminder':'saved commits',async t=>{
   const h=await harness(t,{missing:true});if(local)h.stored.set('zero.pendingSync.v1:local',{id:'local',root:h.root,branch:'main',head:B,remote:'',type:'local'});
@@ -260,12 +303,15 @@ test('production compatibility storage refuses descendant retry before review or
   assert.deepEqual(h.activeRecords(),[earlier]);assert.match(h.logs.join('\n'),/workspace reminder compatibility storage/);
 });
 test('sidebar Sync hands off a reftable update before a modal or local mutation',async t=>{
-  const h=await harness(t,{refOnlyFixture:true});
+  const h=await harness(t,{refOnlyFixture:true,reporting:true});
   h.remoteHead=OTHER;await h.check();
   await h.commands.get('zero.syncBranch')();
   assert.deepEqual(h.warnings,[]);assert.deepEqual(h.errors,[]);assert.deepEqual(h.pushes,[]);
   assert.deepEqual(h.activeRecords(),[]);
   assert.match(h.webview.html,/Open Source Control to sync this branch/);
+  await h.commands.get('zero.reportProblem')();
+  assert.deepEqual(h.reports.map(({source,operation,stage})=>({source,operation,stage})),
+    [{source:'manual',operation:'sync',stage:'git'}]);
 });
 
 test('an older account-unbound reminder can be inspected in Project actions',async t=>{

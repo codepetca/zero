@@ -7,8 +7,8 @@ const {constants, existsSync} = require('node:fs');
 const path = require('node:path');
 const {createCredentialLock} = require('./github-app/credential-store');
 const {
-  REPORT_SCHEMA_VERSION, OPERATIONS, STAGES, REPORT_CODES, MANUAL_ONLY_CODES,
-  validateProblemReport
+  REPORT_SCHEMA_VERSION, OPERATIONS, STAGES, REPORT_CODES, classify,
+  sanitizedGitProblemCode, validateProblemReport
 } = require('./problem-report-contract');
 
 const ENDPOINT = 'https://zero.codepet.ca/api/problem-reports';
@@ -113,21 +113,6 @@ async function projectEnvironment(vscode, context, env, root) {
   // The builder record has a protocol, not a release version. Do not label it
   // as a version; there is currently no truthful numeric builder version.
   return result;
-}
-
-function classify(error) {
-  if (!error || typeof error !== 'object' || error.name === 'AbortError' || error.name === 'CancellationError') return;
-  const code = error.code;
-  const networkCodes = ['ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN', 'ETIMEDOUT', 'ENETUNREACH'];
-  if (MANUAL_ONLY_CODES.has(code) || ['ABORT_ERR', 'ERR_NETWORK', ...networkCodes].includes(code) ||
-      networkCodes.includes(error.cause?.code)) return;
-  if (typeof code === 'string' && Object.hasOwn(REPORT_CODES, code) &&
-      !MANUAL_ONLY_CODES.has(code) && code !== 'ZERO_OPERATION_FAILED') return code;
-  // Only native Error instances from the extension host, not deserialized project
-  // errors or messages, are eligible for these internal failure classes.
-  if (error instanceof TypeError) return 'ZERO_INTERNAL_TYPE_ERROR';
-  if (error instanceof ReferenceError) return 'ZERO_INTERNAL_REFERENCE_ERROR';
-  if (error instanceof RangeError) return 'ZERO_INTERNAL_RANGE_ERROR';
 }
 
 function createProblemReporter(vscode, context, {
@@ -330,9 +315,10 @@ function createProblemReporter(vscode, context, {
       if (prior?.operation === operation && prior.scope === scope) return;
       observedErrors.set(error, {operation, scope});
     }
-    recordManual(operation, stage, error?.code || classify(error), scope);
+    const gitCode = operation === 'sync' ? sanitizedGitProblemCode(error) : undefined;
+    const code = gitCode ?? classify(error);
+    recordManual(operation, stage, error?.code || code, scope);
     if (!enabled()) return;
-    const code = classify(error);
     if (!code) return;
     const generation = consentGeneration;
     void makeReport('automatic', operation, stage, code, scope).then(report => {

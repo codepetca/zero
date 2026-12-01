@@ -1771,7 +1771,11 @@ function activate(context, services = {}) {
       if (error.workflowRecovery) await rememberPush(error.workflowRecovery,reviewedAccountId);
       if (error.conflict&&!quiet) await conflictHelp();
       else if (error.nativeUpdateHandoff) {
-        if (quiet) {reportGit('Open Source Control to sync this branch.',error.message);return;}
+        if (quiet) {
+          problemReporter.recordManual('sync','git',error.code,operationRoot || projectRoot);
+          reportGit('Open Source Control to sync this branch.',error.message);
+          return;
+        }
         await nativeUpdateHelp(error);
         return;
       }
@@ -2014,8 +2018,9 @@ function activate(context, services = {}) {
       if(error.uploadRecovery)await rememberPush(error.uploadRecovery,ticket?.session.accountId);
       const ordinaryPushRecord=error.uploadRecovery&&error.recoveryPath===path.join(error.uploadRecovery.root,'.git','zero-pending-sync');
       const summary=(!error.recoveryPath||ordinaryPushRecord)&&gitRecoveryPanel.syncMessage(error.uploadRecovery||error);
-      if(summary)reportGit(summary,recoveryMessage(error.message,error.recoveryPath));
-      else throw error;
+      if(!summary)throw error;
+      problemReporter.failure(error,'sync','git',selection.root);
+      reportGit(summary,recoveryMessage(error.message,error.recoveryPath));
     }finally{
       changing=false;
       if(!update)await repositoryStatus();
@@ -3664,6 +3669,9 @@ function activate(context, services = {}) {
     'zero.publishWeb':'publish',
     'zero.publishAndOpenWeb':'publish',
     'zero.syncBranch':'sync',
+    'zero.syncSavedCommits':'sync',
+    'zero.syncLocalCommit':'sync',
+    'zero.retryBranchSync':'sync',
     'zero.commitChanges':'commit',
     'zero.newProject':'project-create',
     'zero.cloneRepository':'project-clone',
@@ -3673,9 +3681,10 @@ function activate(context, services = {}) {
   for (const [id, action] of Object.entries(actions)) context.subscriptions.push(vscode.commands.registerCommand(id, async (...args) => {
     if(pendingBrowserRepair && !['zero.repairBrowserTools','zero.showSidebar','zero.showOutput'].includes(id))clearBrowserRepair();
     const operation=reportOperation(id);
-    const stage = operation === 'run-native' ? 'preparing' : 'unknown';
+    const stage = { 'run-native':'preparing', sync:'git' }[operation] || 'unknown';
+    const syncRoot = operation === 'sync' ? projectRoot : undefined;
     if (operation) {
-      if (errorAction) {errorAction = undefined;refresh();}
+      if (errorAction && (operation !== 'sync' || id === 'zero.syncBranch')) {errorAction = undefined;refresh();}
       problemReporter.breadcrumb(operation,stage,'started');
     }
     const inline=args[0]===startPageInvocation;
@@ -3684,7 +3693,7 @@ function activate(context, services = {}) {
       if(error instanceof BrowserToolingDecision)return handleBrowserToolingDecision(error);
       const starterMismatch = ['zero.newProject','zero.continueGameJamJoin'].includes(id) && error.code==='ZERO_STARTER_INCOMPATIBLE';
       if(starterMismatch && state==='Checking the GitHub starter…')state='';
-      if(operation && operation!=='publish')problemReporter.failure(error,operation,stage,projectRoot);
+      if(operation && operation!=='publish')problemReporter.failure(error,operation,stage,operation==='sync'?syncRoot:projectRoot);
       if(!inline && starterMismatch && startPage.showStarterMismatch()){
         output.appendLine(error.message);
         return;

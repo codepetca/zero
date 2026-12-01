@@ -126,6 +126,11 @@ sign-in actions and expected recovery prompts do not automatically open issues.
 Ambiguous student runtime exceptions and broad browser-compiler failures remain
 available through manual reporting.
 
+Sync failures use the existing `sync` operation and `git` stage, including
+failures handled by a sidebar recovery message. Unexpected internal errors are
+eligible for automatic reporting. Connection failures and expected Git recovery
+conditions provide context for **Report a problem**.
+
 The sidebar shows the current error and an action when one is available.
 It offers **Show Problems** for diagnostic locations and **Repair and continue**
 when enabling browser checks needs a repair. Run in Browser, Export, and Publish repair eligible missing tools automatically. The sidebar menu offers **Show Output** and **Report a problem**. The Start Page displays the installed Zero version.
