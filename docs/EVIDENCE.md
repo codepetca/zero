@@ -1,3 +1,21 @@
+# Sync completion during Source Control refresh — 2026-12-01
+
+A student reported that Zero 0.5.93 stayed on **Syncing with GitHub…** in an
+existing Game Jam project. A disposable Git remote reproduced the same display
+in 0.5.93 and 0.5.96 when the VS Code Git status promise was held open after
+the remote confirmed the commit. The student's stopping point remains unknown.
+
+The sidebar now reports the confirmed result before refreshing Source Control.
+The registered-command regression failed on `a1581ef39` and passed on
+`883c9fd6e` with the refresh still pending. The affected macOS run passed
+223 tests with 11 existing skips after clearing inherited Git configuration
+overrides. `npm run check` passed. The test used a stubbed VS Code host and
+real local Git. Live GitHub and Windows were outside this verification.
+
+One GPT-6.1 Terra review at medium reasoning covered `a1581ef39` to
+`883c9fd6e`, including confirmation, recovery, tracking, and command completion.
+The reviewer found no actionable issues. The patch is local.
+
 # Game Jam Neon connection timeout — 2026-11-30
 
 Two production destination checks returned HTTP 503 after spending about two
