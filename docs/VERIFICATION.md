@@ -1,3 +1,13 @@
+# Game Jam late submissions — 2026-12-01
+
+Local organizer and editor fixtures exercised setting the late date after
+gallery reveal, submitting from a linked project, and rejecting a new build at
+the cutoff. The earlier publish receipt still recovered. Clearing the date
+preserved both entries and resumed winner selection. Both Postgres selector
+fixtures carried the rollout flag to the service and persisted a late date.
+Saved browser tools matched the reviewed baseline and `origin/main`.
+These checks used local fixture providers.
+
 # Project display names — 2026-12-01
 
 56 focused Jam and editor tests passed, including desktop authentication,
