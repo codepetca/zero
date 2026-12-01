@@ -7,12 +7,43 @@ permission to publish from this ledger.
 
 | Surface | Last verified state | What's next |
 | --- | --- | --- |
-| GitHub manual kit | [Zero 0.5.97](https://github.com/codepetca/zero/releases/tag/v0.5.97) is public. Its three downloads match preparation run 46656064547. | Preserve the published kit, starter, and VSIX. |
-| Website | The signed 0.5.97 Mac appcast is live at build 96. The website metadata points to the verified Portable ZIPs and Store release. [Downloads](https://zero.codepet.ca/downloads) | Keep the signed feed and download links aligned with published assets. |
-| Mac installer | [0.5.97](https://github.com/codepetca/zero/releases/tag/setup-v0.5.97) is public. Its signed, stapled DMG and both Git source archives match the sealed files. | Preserve the published DMG and source archives. |
-| Windows Store | Zero Studio 1.5.97.0 x64 is public. A clean Windows runner installed the exact Store-signed package and passed first run with Git. [Public installation run](https://github.com/codepetca/zero/actions/runs/46665434467) | The website update reminder also reports 0.5.97. |
-| Windows Portable | The [0.5.97 Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.97) and [0.5.97 staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.97) both embed the exact kit from run 46656064547. | The school stages its preferred ZIP under its existing device policy. |
+| GitHub manual kit | [Zero 0.5.98](https://github.com/codepetca/zero/releases/tag/v0.5.98) is public. Its three downloads match preparation run 46726671851. | Preserve the published kit, starter, and VSIX. |
+| Website | The signed 0.5.98 Mac appcast is live at build 97. The website points to the verified Portable ZIPs. | Keep the signed feed and [downloads](https://zero.codepet.ca/downloads) aligned with published assets. |
+| Mac installer | [0.5.98](https://github.com/codepetca/zero/releases/tag/setup-v0.5.98) is public. Its signed, stapled DMG and both Git source archives match the sealed files. | Preserve the published DMG and source archives. |
+| Windows Store | Zero Studio 1.5.98.0 x64 is public. A clean runner installed the Store-signed package and passed first run with Git. [Public install](https://github.com/codepetca/zero/actions/runs/46770681922) | The website update manifest includes the verified Store version. |
+| Windows Portable | The [0.5.98 Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.98) and [staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.98) match the kit from run 46726671851. | The school stages its preferred ZIP under its existing device policy. |
 | Windows standalone download | [0.5.77 unsigned preview](https://github.com/codepetca/zero/releases/tag/windows-preview-v0.5.77) and its [matching manual kit](https://github.com/codepetca/zero/releases/tag/windows-manual-v0.5.77) are public. | Hosted setup and JavaFX passed. Physical and school-managed Windows devices remain untested. |
+
+## Zero 0.5.98 full release — 2026-12-01
+
+The production Neon listings migration adds the optional, length-checked display
+name. The table owner applied and verified the migration before deploying the
+[compatible rollback reader](https://github.com/codepetca/zero/pull/470). The
+[Game Jam and display-name changes](https://github.com/codepetca/zero/pull/471)
+passed all 12 checks and merged at `a70af5fc9`. Production Jam discovery and
+public project discovery returned successfully. Anonymous listing management
+required sign-in. The project's browser tools match those shipped in 0.5.97.
+
+[Preparation run 46726671851](https://github.com/codepetca/zero/actions/runs/46726671851)
+sealed the kit and both Portable ZIPs at `46723f02c`. Project → New passed
+against the public starter. The [exact Complete ZIP trial](https://github.com/codepetca/zero/actions/runs/46728883719)
+passed cold and warm startup. The Complete ZIP retained 5,896 byte-identical
+third-party runtime and license files from the verified 0.5.93 bundle, with 68
+verified corresponding-source archives. The kit and both Portable releases
+matched their measured files on anonymous download.
+
+Apple accepted notarization `c132842f-4759-4065-9022-94d756eebac4`. The DMG and
+two source archives matched seal `351dfaa4c` on anonymous download. The
+downloaded DMG also passed staple validation and Gatekeeper. The [platform
+metadata](https://github.com/codepetca/zero/pull/474) points to the verified Mac
+and Portable files and serves the exact signed build 97 appcast.
+
+The [Windows candidate](https://github.com/codepetca/zero/actions/runs/46727449787)
+passed installation and first run with a separately test-signed copy. Microsoft
+certified submission 30 (`1152921505702565734`) and published Zero Studio
+1.5.98.0 x64. The [public Windows proof](https://github.com/codepetca/zero/actions/runs/46770681922)
+installed that Store-signed package and verified first run with Git. Physical
+Windows, school-managed Windows and Intel Mac hardware were outside this rollout.
 
 ## Zero 0.5.97 full release — 2026-12-01
 
