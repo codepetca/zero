@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, ChevronDown, ChevronRight, CircleCheck, CircleHelp, Info, Download, Flag, GraduationCap, GraphStar, Menu, Moon, Play, Search, Star, Sun, TriangleAlert, UserRound, X } from "lucide-react";
+import { ArrowRight, BookOpen, ChevronDown, ChevronRight, CircleCheck, CircleHelp, Clock, Info, Download, Flag, GraduationCap, GraphStar, Menu, Moon, Play, Search, Settings, Star, Sun, TriangleAlert, Upload, UserRound, X } from "lucide-react";
 
 const icons = {
   "arrow-right": ArrowRight,
@@ -12,6 +12,9 @@ const icons = {
   "graduation-cap": GraduationCap,
   "graph-star": GraphStar,
   info: Info,
+  clock: Clock,
+  settings: Settings,
+  upload: Upload,
   menu: Menu,
   play: Play,
   search: Search,

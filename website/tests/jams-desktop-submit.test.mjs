@@ -315,3 +315,72 @@ test('retry of an unrecorded no-op cannot reinstate an entry withdrawn in the br
   assert.equal((await service.readOverview(event.eventId,participant)).entry.revision,republish.revision);
   assert.equal(visits,2);
 });
+
+test('Manage projects edits only the owner’s Game Jam display name and keeps the verified entry and republish binding',async()=>{
+  const {service,setTime,store}=fixture({pagesBindingReader:verifiedPages});
+  const {eventId:id,revision}=await register(service,creator,'rename-game-project');
+  const path='/api/desktop/jams/'+id;
+  const options=actor=>({env,service,fetchImpl:transport(actor,()=>assert.fail('A rename must not read or write the repository'))});
+  const rename=(body,actor=participant,headers)=>desktopJamProjectChangeResponse(
+    desktopRequest(path+'/projects',{method:'PATCH',body,headers}),id,options(actor));
+  const read=async()=>(await getDesktopJamJoinResponse(desktopRequest(path+'/join'),id,options(participant))).json();
+
+  const original=(await read()).projectNames[repositoryId];
+  assert.deepEqual(original,{title:'project',previousTitle:''});
+  const first={operationId:'name-before-publish',repositoryId,projectRevision:'',title:' Night Bus ',previousTitle:''};
+  assert.equal((await rename(first,creator)).status,409);
+  assert.equal((await rename(first,participant,{Origin:origin})).status,403);
+  assert.equal((await rename({...first,repositoryId:'203'})).status,409);
+  assert.equal((await rename({...first,title:'Line\nbreak'})).status,400);
+  assert.equal((await (await rename(first)).json()).status,'project-renamed');
+
+  const publish=(operationId,entryRevision,runId)=>service.mutate({id,actor:participant,operationId,
+    action:'submit',revision,publication:{repositoryId,pagesUrl,commit,runId,entryRevision,projectRevision:''}},
+  {verifyPublication:async()=>({pagesUrl})});
+  const initial=(await publish('named-first-publish','','30')).revision;
+  const originalEntry=(await service.readOverview(id,participant)).entry;
+  assert.equal(originalEntry.title,'Night Bus');
+  assert.equal(originalEntry.demoUrl,pagesUrl);
+  assert.equal(originalEntry.revision,initial);
+
+  setTime('2030-01-03T12:00:00Z');
+  const later={...first,operationId:'name-after-publish',title:'Midnight Bus',previousTitle:'Night Bus'};
+  assert.equal((await (await rename(later)).json()).status,'project-renamed');
+  assert.equal((await (await rename(later,participant,{'X-Zero-Check-Project-Change':'1'})).json()).settlement,'applied');
+  assert.equal((await rename({...later,operationId:'stale-project-name'})).status,409);
+  assert.equal((await read()).projectRevision,'');
+  assert.deepEqual((await service.readOverview(id,participant)).entry,{...originalEntry,title:'Midnight Bus'});
+  assert.equal((await store.read(id)).state.entries[participant.id].length,1);
+  assert.equal((await service.read(id)).event.entries.length,0);
+
+  const latest=(await publish('named-second-publish',initial,'31')).revision;
+  setTime('2030-01-05T12:00:00Z');
+  await service.mutate({id,actor:creator,action:'pick-winner',operationId:'name-winner-selected',participantId:participant.id,revision:latest});
+  const game=(await service.read(id)).event.entries[0];
+  assert.equal(game.title,'Midnight Bus');
+  assert.deepEqual(game.repository,originalEntry.repository);
+  assert.equal(game.demoUrl,pagesUrl);
+  assert.equal(game.winner,true);
+  assert.equal((await rename({...later,operationId:'name-after-deadline',previousTitle:later.title})).status,409);
+});
+
+test('a name retained by an older unlink writer leaves the Jam readable without exposing a detached project',async()=>{
+  const {service,store}=fixture();
+  const {eventId:id}=await register(service,creator,'legacy-writer-project-names');
+  await service.mutate({id,actor:participant,action:'rename-project',operationId:'earlier-project-name',
+    repositoryId,projectRevision:'',title:'New title',previousTitle:''},{joinChannel:'editor'});
+  const {state}=await store.read(id);
+  const registration=state.registrations[participant.id];
+  registration.repositories=[];
+  registration.projectRevision='a'.repeat(64);
+  delete registration.repository;
+  assert.deepEqual(registration.projectTitles,{[repositoryId]:'New title'});
+  assert.equal(await store.compareAndSwap(id,(await store.snapshot()).revision,state),true);
+  assert.deepEqual((await service.readEditorJoin(id,participant)).projectNames,{});
+  assert.equal((await service.read(id)).event.entries.length,0);
+  await service.mutate({id,actor:participant,action:'add-project',operationId:'relink-after-older-unlink',
+    repositoryId,repositoryUrl,projectRevision:registration.projectRevision},{joinChannel:'editor'});
+  const managed=await service.readEditorJoin(id,participant);
+  assert.deepEqual(managed.projectNames[repositoryId],{title:'project',previousTitle:''});
+  assert.equal(managed.registration.projectTitles,undefined);
+});

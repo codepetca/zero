@@ -113,13 +113,14 @@ for(const mode of ['local','staging'])test(`actual Next entrypoints share ${mode
     vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module,exports:module.exports,require:name=>imports[name]??require(name),Request,Response,URL});
     routeCache.set(file,module.exports);return module.exports;
   }
-  const sessions=Object.fromEntries(Object.entries(users).map(([token,user])=>[user.login,auth.newSession(token,user,3600,auth.hubConfig(process.env),time)]));
+  const sessions=Object.fromEntries(Object.entries(users).map(([token,user])=>[user.login,auth.newSession(token,user,6*3600,auth.hubConfig(process.env),time)]));
   const request=(path,{method='GET',body,user='student1',desktop=false}={})=>new Request('http://127.0.0.1:3000'+path,{method,
     headers:{'content-type':'application/json',...(desktop?{'x-zero-desktop':'1',authorization:'Bearer '+Object.keys(users).find(token=>users[token].login===user)}:
       {origin:'http://127.0.0.1:3000',cookie:sessions[user].cookie.split(';')[0],'x-hub-csrf':sessions[user].session.csrf})},
     ...(body?{body:JSON.stringify(body)}:{})});
   const call=async(file,method,path,options={},params={})=>(await route(file))[method](request(path,{...options,method}),{params:Promise.resolve(params)});
-  const at=offset=>new Date(time+offset).toISOString(),manifest=hostedManifest({schedule:{registrationOpensAt:at(-120000),registrationClosesAt:at(120000),startsAt:at(-60000),submissionsOpenAt:at(-30000),submissionsCloseAt:at(180000),galleryRevealAt:at(240000)}});
+  const hour=60*60*1000, at=offset=>new Date(time+offset*hour).toISOString();
+  const manifest=hostedManifest({schedule:{registrationOpensAt:at(-2),registrationClosesAt:at(1),startsAt:at(-1),submissionsOpenAt:at(0),submissionsCloseAt:at(2),galleryRevealAt:at(3)}});
   let response=await call('api/jams/proposals/route.ts','POST','/api/jams/proposals',{user:'creator',body:{operationId:'route-proposal-001',manifest}});
   assert.equal(response.status,200);const proposal=await response.json(),id=proposal.eventId;
   assert.equal(proposal.status,'approved');
@@ -144,7 +145,7 @@ for(const mode of ['local','staging'])test(`actual Next entrypoints share ${mode
   response=await call('api/sharing/catalog/route.ts','GET','/api/sharing/catalog');assert.equal(response.status,200);assert.deepEqual((await response.json()).releases,[]);
   response=await call('api/sharing/requests/[issue]/route.ts','GET','/api/sharing/requests/123',{}, {issue:'123'});assert.equal(response.status,200);assert.equal((await response.json()).results[0].releaseLink,undefined);
   response=await call('hub/jams/[id]/panel/route.ts','GET',`/hub/jams/${id}/panel`,{}, {id});assert.equal(response.status,200);assert.match(await response.text(),/2 participants/);
-  time+=240000;
+  time+=3*hour;
   response=await call('api/jams/[id]/route.ts','GET',`/api/jams/${id}`,{}, {id});assert.equal(response.status,200,await response.clone().text());assert.equal((await response.json()).event.entries.length,1);
   response=await call('api/sharing/catalog/route.ts','GET','/api/sharing/catalog');assert.equal(response.status,200,await response.clone().text());assert.equal((await response.json()).releases.length,1);
   outage=true;

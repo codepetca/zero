@@ -138,6 +138,15 @@ function recordHostedApproval(state,manifest,revision,stamp) {
   state.accepted={...structuredClone(proposal),approvedBy:null,approvedAt:stamp};
 }
 
+function requireWholeLocalHours(schedule,timezone) {
+  const formatter=new Intl.DateTimeFormat('en',{timeZone:timezone,minute:'2-digit',second:'2-digit'});
+  for(const value of Object.values(schedule)) {
+    if(value===null)continue;
+    const time=Date.parse(value),parts=Object.fromEntries(formatter.formatToParts(time).map(part=>[part.type,part.value]));
+    if(parts.minute!=='00'||parts.second!=='00'||time%1000!==0)fail(400,'Choose whole hours for Game Jam schedule dates.');
+  }
+}
+
 function updatedJamSchedule(schedule,changes,time) {
   let changed=false;
   for(const [field,value] of Object.entries(changes)) {
@@ -669,8 +678,8 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     const proposalRevision=digest({hosting:'zero',creatorId:actor.id,manifest});
     return commitLoop(id,actor,op,payloadDigest,(next,time,stamp)=>{
       if(next.hosting!=='zero'||next.creator.id!==actor.id||next.proposals.length)fail(409,'This jam identifier is already in use.');
-      // This rollback reader preserves checkpoint history and admits no new checkpoints.
-      if(Object.hasOwn(manifest.schedule,'testPublishDueAt'))fail(409,'Test publish dates are temporarily read-only.');
+      if(manifest.type==='game')requireWholeLocalHours(manifest.schedule,manifest.timezone);
+      if(manifest.schedule.testPublishDueAt&&Date.parse(manifest.schedule.testPublishDueAt)<=time)fail(400,'Choose a future test publish deadline.');
       if(Date.parse(manifest.schedule.galleryRevealAt)<=time)fail(400,'Choose a future gallery reveal time after the submission deadline.');
       next.creator.login=actor.login;
       recordHostedApproval(next,manifest,proposalRevision,stamp);
@@ -793,7 +802,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
         const accepted=next.accepted;
         if(payload.revision!==accepted.revision)fail(409,'The jam schedule changed. Reload the jam before editing.');
         if(next.proposals.length>=bound.proposals)fail(429,'This jam has reached its schedule revision limit.');
-        if(Object.hasOwn(payload.schedule,'testPublishDueAt'))fail(409,'Test publish dates are temporarily read-only.');
+        requireWholeLocalHours(Object.fromEntries(Object.entries(payload.schedule).filter(([field,value])=>value!==accepted.manifest.schedule[field])),accepted.manifest.timezone);
         const schedule=updatedJamSchedule(accepted.manifest.schedule,payload.schedule,time);
         const manifest=hostedManifestData({...accepted.manifest,schedule});
         const revision=digest({action,id,actorId:actor.id,operationId:op,previousRevision:accepted.revision,manifest});

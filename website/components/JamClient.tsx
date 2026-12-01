@@ -7,14 +7,18 @@ import {jamVisibilityStatus} from '../lib/jam-visibility-status.mjs';
 import {createContext,useCallback,useContext,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import styles from '@/app/hub/hub.module.css';
 import {HubAccount,useHubGitHub} from './HubGitHub';
+import {HubProjectCard} from './HubProjectCard';
+import {JamCalendar,jamCalendarToday} from './JamCalendar';
 import {Icon} from './Icon';
 
 type Source = {repositoryUrl:string;commit:string};
 type Repository = {id:string;ownerId:string;fullName:string;commit?:string};
 type Manifest = {type:'game'|'app';title:string;summary:string;theme:string;rules:string;eligibility:string;websiteUrl?:string;timezone:string;schedule:Record<string,string>;style?:{theme:string;backdrop:string}};
 type Entry = {participantId:string;login:string;title:string;description:string;demoUrl?:string;instructions?:string;repository:Repository;submittedAt:string;status?:string;winner?:boolean;moderatedBy?:string;reason?:string};
-type Event = Manifest & {creator?:{id:string;login:string};id:string;revision:string|null;approvalHistory?:{revision:string;approvedAt:string;manifest:Manifest}[];approvalMode?:string;reviewStatus:string;moderation:{status:string;reason?:string};registrationOpen:boolean;submissionsOpen:boolean;participantCount:number;participantLimit:number;galleryIncomplete?:boolean;participants:{id:string;login:string}[];entries:Entry[];updatedAt:string};
-type Detail = {configured:boolean;event:Event;registration:{status:string;revision?:string;repository?:Repository}|null;entry:Entry|null;moderationEntries?:Entry[];canMaintain:boolean;canEditSchedule?:boolean;checkedAt?:string;canHostRemoveEntry?:boolean;canPickWinner?:boolean;proposal?:{revision:string;manifest:Manifest;repository?:Repository;hosting?:string;organizerId?:string;organizerLogin?:string;status:string;reason?:string}};
+type Event = Manifest & {creator?:{id:string;login:string};id:string;revision:string|null;approvalHistory?:{revision:string;approvedAt:string;manifest:Manifest}[];approvalMode?:string;reviewStatus:string;moderation:{status:string;reason?:string};registrationOpen:boolean;submissionsOpen:boolean;galleryRevealed?:boolean;participantCount:number;participantLimit:number;galleryIncomplete?:boolean;participants:{id:string;login:string}[];entries:Entry[];updatedAt:string};
+type PublishProgress = {firstAcceptedAt:string|null;latestAcceptedAt:string|null;checkpointMet:boolean|null};
+type OrganizerProgress = PublishProgress & {participantId:string;login:string};
+type Detail = {configured:boolean;event:Event;registration:{id?:string;status:string;revision?:string;repository?:Repository;projects?:Repository[]}|null;entry:Entry|null;moderationEntries?:Entry[];canMaintain:boolean;canOpenOrganizer?:boolean;organizerProgress?:OrganizerProgress[];checkpointProgress?:PublishProgress;hasRegistrationSpace?:boolean;canEditSchedule?:boolean;checkedAt?:string;canHostRemoveEntry?:boolean;canPickWinner?:boolean;proposal?:{revision:string;manifest:Manifest;repository?:Repository;hosting?:string;organizerId?:string;organizerLogin?:string;status:string;reason?:string}};
 type Mutation = Record<string,unknown>;
 type HostedJam = {id:string;type:string;title:string;revision:string|null;reviewStatus:string;moderation:{status:string;reason?:string};schedule:Record<string,string>;timezone:string;listed:boolean;registrationOpen:boolean;submissionsOpen:boolean;participantCount:number};
 type Directory = {configured:boolean;events:Event[];hosted?:HostedJam[];hostingAccess?:{accountId:string;canCreate:boolean|null};canMaintain?:boolean;proposals?:{id:string;title:string;type:string;revision:string;status:string;organizerLogin:string;submittedAt:string}[]};
@@ -28,17 +32,17 @@ async function jsonResponse(response:Response) {
   if(!response.ok || body.configured===false) throw new Error(typeof body.error==='string' ? body.error : 'ZeroJams is unavailable. Keep your work and try again later.');
   return body;
 }
-function useResource<T>(path:string|null,discardOnError=false) {
+function useResource<T>(path:string|null,discardOnError=false,keepWhileRefreshing=false) {
   const {user}=useHubGitHub(),identity=`${path}:${user?.id||'public'}`;
   const [resource,setResource]=useState<{identity:string;value:T}|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true);
   const generation=useRef(0);
   const refresh=useCallback(async()=>{
     if(path===null){setResource(null);setError('');setLoading(true);return;}
-    const current=++generation.current;setLoading(true);setError('');if(discardOnError)setResource(null);
+    const current=++generation.current;setLoading(true);setError('');if(discardOnError&&!keepWhileRefreshing)setResource(null);
     try { const body=await jsonResponse(await fetch(path,{credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(22000)}));if(current===generation.current)setResource({identity,value:body}); }
     catch(e){if(current===generation.current){if(discardOnError)setResource(null);setError(message(e));}}
     finally {if(current===generation.current)setLoading(false);}
-  },[path,identity,discardOnError]);
+  },[path,identity,discardOnError,keepWhileRefreshing]);
   useEffect(()=>{void refresh();return()=>{generation.current++;};},[refresh]);
   return {data:resource?.identity===identity?resource.value:null,error,loading,refresh};
 }
@@ -55,13 +59,13 @@ export function JamDirectoryProvider({children,enabled=true}:{children:ReactNode
   </JamDirectoryContext.Provider>;
 }
 export function useJamDirectory(){return useContext(JamDirectoryContext);}
-function useDraft<T extends object>(name:string,initial:T,initializeFresh?:()=>T):[T,(value:T,touched?:readonly string[])=>void] {
+function useDraft<T extends object>(name:string,initial:T,initializeFresh?:()=>T,newFields:readonly string[]=[]):[T,(value:T,touched?:readonly string[])=>void] {
   const [value,setValue]=useState(initial),[restoredName,setRestoredName]=useState<string|null>(null);
   const loadedName=useRef<string|null>(null),earlyEdits=useRef<{name:string;fields:Record<string,unknown>}|null>(null);
   useEffect(()=>{
     if(loadedName.current===name)return;
     let savedDraft:T|undefined;
-    try {const saved=sessionStorage.getItem(`zero-jam-draft:${name}`);if(saved){const parsed=JSON.parse(saved);if(parsed&&typeof parsed==='object'&&Object.entries(initial).every(([key,item])=>typeof parsed[key]===typeof item))savedDraft=parsed;}}catch{/* Storage is optional. */}
+    try {const saved=sessionStorage.getItem(`zero-jam-draft:${name}`);if(saved){const parsed=JSON.parse(saved);if(parsed&&typeof parsed==='object'&&Object.entries(initial).every(([key,item])=>(newFields.includes(key)&&parsed[key]===undefined)||typeof parsed[key]===typeof item))savedDraft={...initial,...parsed};}}catch{/* Storage is optional. */}
     const base=savedDraft??(initializeFresh?initializeFresh():initial);
     const fields=earlyEdits.current?.name===name?earlyEdits.current.fields:{};
     setValue({...base,...fields});earlyEdits.current=null;loadedName.current=name;
@@ -146,6 +150,7 @@ const jamScheduleLabels = {
   registrationClosesAt:'Registration closes',
   startsAt:'Jam starts',
   submissionsOpenAt:'Submissions open',
+  testPublishDueAt:'Test publish',
   submissionsCloseAt:'Submissions close',
   galleryRevealAt:'Gallery opens',
 } as const;
@@ -165,23 +170,24 @@ const listedActive=(event:Event)=>Boolean(event.revision)&&(event.moderation?.st
 function isOpen(open:boolean,closesAt:string,now:number|null) {
   return open&&(now===null||!(Date.parse(closesAt)<=now));
 }
-function canOpenGameJam(event:Event,joined:boolean,now:number|null) {
-  return event.type==='game'&&listedActive(event)&&(isOpen(event.registrationOpen,event.schedule.registrationClosesAt,now)||
-    isOpen(event.submissionsOpen,event.schedule.submissionsCloseAt,now)||joined&&(now===null||Date.parse(event.schedule.submissionsCloseAt)>now));
+function canOpenGameJam(event:Event,joined:boolean,now:number|null,accountKnown:boolean,hasRegistrationSpace?:boolean) {
+  if(!listedActive(event))return false;
+  if(joined)return Date.parse(event.schedule.submissionsCloseAt)>(now??Date.now());
+  const canRegister=hasRegistrationSpace!==false&&isOpen(event.registrationOpen,event.schedule.registrationClosesAt,now);
+  // The editor and the website use separate sessions. Let a signed-out
+  // visitor resume existing participation in the editor during the window.
+  return canRegister||!accountKnown&&isOpen(event.submissionsOpen,event.schedule.submissionsCloseAt,now);
 }
-function JamHero({id,event,joined,now}:{id:string;event:Event;joined:boolean;now:number|null}) {
-  const appLink=canOpenGameJam(event,joined,now)?gameJamAppLink(id):null;
+function AppJamHero({id,event,now}:{id:string;event:Event;now:number|null}) {
   return <header className={`jam-hero jam-art ${jamStyleClass(event)}`}>
     <p className="jam-chip">{kindLabel(event.type)}</p>
     <h1>{event.title}</h1>
     <p className="jam-hero-summary">{event.summary}</p>
     <ul className="jam-hero-chips" aria-label="Jam summary">{!event.revision?<li className="jam-chip">Not published</li>:event.moderation?.status==='suspended'?<li className="jam-chip">Suspended</li>:event.moderation?.status==='cancelled'?<li className="jam-chip">Cancelled</li>:null}<li className="jam-chip">{event.participantCount} {event.participantCount===1?'participant':'participants'}</li><li className="jam-chip">{isOpen(event.registrationOpen,event.schedule.registrationClosesAt,now)?'Registration open':'Registration closed'}</li><li className="jam-chip">{isOpen(event.submissionsOpen,event.schedule.submissionsCloseAt,now)?'Submissions open':'Submissions closed'}</li>{listedActive(event)&&<JamScheduleStatus event={event} now={now} compact/>}</ul>
     <div className="jam-actions">
-      {appLink&&<a className="jam-button jam-primary" href={appLink}>Open in Zero</a>}
       {event.type==='app'&&event.revision&&<Link className="jam-button jam-primary" href={`/hub/jams/${id}/participate`}>Review and take part</Link>}
       {event.websiteUrl&&<a className="jam-button" href={event.websiteUrl} target="_blank" rel="noopener noreferrer">Creator’s jam page</a>}
     </div>
-    {appLink&&<p>Or in Zero, choose this jam under <strong>Open Game Jams</strong> on the <strong>Start Page</strong>.</p>}
   </header>;
 }
 function JamVisibility({event}:{event:Pick<Event,'revision'|'reviewStatus'|'moderation'|'schedule'|'timezone'>}) {
@@ -197,26 +203,31 @@ function jamTimeRemaining(schedule:Manifest['schedule'],now:number) {
   const duration=days?`${days}d ${hours}h`:hours?`${hours}h ${minutes%60}m`:`${minutes}m`;
   return `${target===closes?'Submissions due':'Gallery opens'} in ${duration}`;
 }
-function useJamClock(schedule?:Manifest['schedule'],onBoundary?:()=>void) {
+function useJamClock(schedule?:Manifest['schedule'],onBoundary?:()=>void,liveCountdown=false) {
   const [now,setNow]=useState<number|null>(null);
   const callback=useRef(onBoundary);
   callback.current=onBoundary;
-  const {registrationOpensAt,registrationClosesAt,submissionsOpenAt,submissionsCloseAt,galleryRevealAt}=schedule??{};
+  const scheduleKey=JSON.stringify(schedule??{});
   useEffect(()=>{
     let timer:number|undefined,previous=Date.now();
-    const boundaries=[registrationOpensAt,registrationClosesAt,submissionsOpenAt,submissionsCloseAt,galleryRevealAt]
-      .map(value=>Date.parse(value||'')).filter(Number.isFinite);
+    const dates=JSON.parse(scheduleKey) as Manifest['schedule'];
+    const boundaries=Object.values(dates).map(value=>Date.parse(value)).filter(Number.isFinite);
+    const close=Date.parse(dates.submissionsCloseAt);
+    const calendarEnd=dates.galleryRevealAt ? Date.parse(dates.galleryRevealAt)+3*86_400_000 : close+3*86_400_000;
+    const trackUntil=liveCountdown&&Number.isFinite(calendarEnd)?calendarEnd:0;
     const tick=()=>{
       const time=Date.now();
       setNow(time);
       if(boundaries.some(value=>previous<value&&value<=time))callback.current?.();
       previous=Math.max(previous,time);
-      const future=boundaries.filter(value=>value>previous);
-      if(future.length)timer=window.setTimeout(tick,Math.min(30_000,...future.map(value=>value-time)));
+      const intervals=boundaries.filter(value=>value>previous).map(value=>value-time);
+      if(liveCountdown&&time<close)intervals.push(1000-time%1000);
+      if(trackUntil>time)intervals.push(trackUntil-time,30_000);
+      if(intervals.length)timer=window.setTimeout(tick,Math.min(30_000,...intervals));
     };
     tick();
     return ()=>{if(timer!==undefined)window.clearTimeout(timer);};
-  },[registrationOpensAt,registrationClosesAt,submissionsOpenAt,submissionsCloseAt,galleryRevealAt]);
+  },[scheduleKey,liveCountdown]);
   return now;
 }
 function JamScheduleStatus({event,now,compact=false}:{event:Event;now:number|null;compact?:boolean}) {
@@ -224,8 +235,24 @@ function JamScheduleStatus({event,now,compact=false}:{event:Event;now:number|nul
   if(compact)return remaining?<li className="jam-chip">{remaining}</li>:null;
   return <><EventStatus event={event} now={now??undefined}/>{remaining&&<p className="jam-status">{remaining}</p>}</>;
 }
-function OwnGameJamReceipt({entry,timezone}:{entry:Entry;timezone:string}) {
-  return <section className="jam-notice" aria-label="Your submission"><h2>Your submission</h2><p>Only you can see this receipt.</p><p><strong>{entry.title}</strong></p><p>Project: {entry.repository.fullName}</p><p>Submitted: <time dateTime={entry.submittedAt}>{formatJamDateTime(entry.submittedAt,timezone)}</time> ({timezone})</p></section>;
+function jamExperienceTime(value:string,timezone:string) {
+  const formatter=new Intl.DateTimeFormat('en-US',{timeZone:timezone,weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',hour12:true});
+  const parts=Object.fromEntries(formatter.formatToParts(new Date(value)).map(part=>[part.type,part.value]));
+  const clock=parts.minute==='00'?parts.hour:`${parts.hour}:${parts.minute}`;
+  return `${parts.weekday} ${parts.month} ${parts.day} · ${clock} ${parts.dayPeriod.toLowerCase()}`;
+}
+function OwnGameJamReceipt({entry,timezone,hasProject,canSubmit,winner,late}:{entry:Entry;timezone:string;hasProject:boolean;canSubmit:boolean;winner:boolean;late:boolean}) {
+  const active=entry.status==='active';
+  return <section className="jam-personal" aria-labelledby="jam-receipt-heading">
+    <div className="jam-personal-heading"><h2 id="jam-receipt-heading">Your submission</h2><span className="jam-pill">Private receipt</span></div>
+    {active?<><p><strong>{entry.title}</strong>{winner&&<span className="jam-winner"> · Winner</span>}{late&&' · Published after Test publish'}</p>
+      {entry.repository&&<p className="jam-muted">{entry.repository.fullName}</p>}
+      <p className="jam-muted">Accepted <time dateTime={entry.submittedAt}>{jamExperienceTime(entry.submittedAt,timezone)}</time> · {timezone}</p>
+    </>:<><p>{entry.moderatedBy?`${entry.title||'Your entry'} was removed.`:hasProject?`You withdrew ${entry.title||'your entry'}.`:'Removing your last linked project withdrew your entry.'}</p>
+      {entry.reason&&<p className="jam-prose">{entry.reason}</p>}
+      {canSubmit&&<p>{hasProject?'You can publish again before the deadline.':'Link a project in Zero to publish again.'}</p>}
+    </>}
+  </section>;
 }
 function ApprovedVersions({event}:{event:Event}) {
   const versions=event.approvalHistory||[];
@@ -294,7 +321,7 @@ function JamLookPicker({draft,disabled,onChange}:{draft:{type:string;title:strin
 }
 export function JamCreate() {
   const {user}=useHubGitHub(),top=useTopLevel();
-  const [draft,setDraft]=useDraft('hosted-create',defaultHostedJamDraft(),()=>defaultHostedJamDraft('game',browserJamTimezone()));
+  const [draft,setDraft]=useDraft('hosted-create',defaultHostedJamDraft(),()=>defaultHostedJamDraft('game',browserJamTimezone()),['testPublishDueAt']);
   const [errors,setErrors]=useState<Record<string,string>>({}),[eventId,setEventId]=useState('');
   const mutation=useMutation('/api/jams/proposals');
   function change(field:string,value:string){setDraft({...draft,[field]:value},[field]);setErrors({...errors,[field]:''});}
@@ -303,15 +330,29 @@ export function JamCreate() {
     if(!result.manifest)return;
     const response=await mutation.send({manifest:result.manifest});if(response?.eventId)setEventId(response.eventId);
   }
-  function field(name:string,label:string,options:{multiline?:boolean;date?:boolean;optional?:boolean;help?:string}={}) {
+  function field(name:string,label:string,options:{multiline?:boolean;date?:boolean;optional?:boolean;wholeHour?:boolean;help?:string}={}) {
     const value=(draft as Record<string,string>)[name];
     const props={name,value,required:!options.optional,disabled:mutation.busy,onChange:(e:React.ChangeEvent<HTMLInputElement|HTMLTextAreaElement>)=>change(name,e.target.value),'aria-invalid':Boolean(errors[name]),'aria-describedby':errors[name]?`${name}-error`:undefined};
-    return <label>{label}{options.multiline?<textarea {...props} rows={name==='rules'?5:3} maxLength={(JAM_DRAFT_LIMITS as Record<string,number>)[name]}/>:<input {...props} type={options.date?'datetime-local':'text'} maxLength={options.date?undefined:(JAM_DRAFT_LIMITS as Record<string,number>)[name]}/>} {options.help&&<small>{options.help}</small>}{errors[name]&&<span id={`${name}-error`} className="jam-error">{errors[name]}</span>}</label>;
+    return <label>{label}{options.multiline?<textarea {...props} rows={name==='rules'?5:3} maxLength={(JAM_DRAFT_LIMITS as Record<string,number>)[name]}/>:<input {...props} type={options.date?'datetime-local':'text'} step={options.wholeHour?3600:undefined} maxLength={options.date?undefined:(JAM_DRAFT_LIMITS as Record<string,number>)[name]}/>} {options.help&&<small>{options.help}</small>}{errors[name]&&<span id={`${name}-error`} className="jam-error">{errors[name]}</span>}</label>;
   }
   return <><h1>Create a ZeroJam</h1><JamHelpLink/><HubAccount showSignOut={false}/>{!top?<DirectPage path="/hub/jams/create"/>:<form className="jam-form" noValidate onSubmit={e=>void propose(e)}>
     <label>Jam type<select value={draft.type} onChange={e=>change('type',e.target.value)} disabled={mutation.busy}><option value="game">Game Jam</option><option value="app">App Jam</option></select></label>
     {field('title','Title')}{field('summary','Description',{multiline:true})}{field('theme','Theme',{multiline:true})}<JamLookPicker draft={draft} disabled={mutation.busy} onChange={change}/>{field('rules','Rules',{multiline:true})}{field('eligibility','Who can take part',{multiline:true})}
-    <fieldset><legend>Schedule</legend><p>Dates and times use <strong>{draft.timezone||'the timezone in More schedule options'}</strong>.</p>{field('registrationOpensAt','Registration opens',{date:true})}{field('startsAt','Jam starts',{date:true})}{field('submissionsCloseAt','Submissions close',{date:true})}{field('galleryRevealAt','Gallery opens',{date:true,help:'The gallery opens after submissions close.'})}<details open={Boolean(errors.timezone||errors.registrationClosesAt||errors.submissionsOpenAt)||undefined}><summary>More schedule options</summary>{field('timezone','Timezone',{help:'Use an IANA timezone, such as Asia/Tokyo. Changing it reinterprets the dates and times above.'})}<p>By default, registration closes and submissions open when the jam starts.</p>{field('registrationClosesAt','Registration closes',{date:true,optional:true})}{field('submissionsOpenAt','Submissions open',{date:true,optional:true})}</details></fieldset>
+    <fieldset><legend>Schedule</legend>
+      <p>Dates and times use <strong>{draft.timezone||'the timezone in More schedule options'}</strong>. {draft.type==='game'&&'Choose times on the hour.'}</p>
+      {field('registrationOpensAt','Registration opens',{date:true,wholeHour:draft.type==='game'})}
+      {field('startsAt','Jam starts',{date:true,wholeHour:draft.type==='game'})}
+      {draft.type==='game'&&field('testPublishDueAt','Test publish (optional)',{date:true,optional:true,wholeHour:true,help:'Entrants can keep publishing until submissions close.'})}
+      {field('submissionsCloseAt','Submissions close',{date:true,wholeHour:draft.type==='game'})}
+      {field('galleryRevealAt',draft.type==='game'?'Play Jams opens':'Gallery opens',{date:true,wholeHour:draft.type==='game',help:'The gallery opens after submissions close.'})}
+      <details open={Boolean(errors.timezone||errors.registrationClosesAt||errors.submissionsOpenAt)||undefined}>
+        <summary>More schedule options</summary>
+        {field('timezone','Timezone',{help:'Use an IANA timezone, such as Asia/Tokyo. Changing it reinterprets the dates and times above.'})}
+        <p>By default, registration closes and submissions open when the jam starts.</p>
+        {field('registrationClosesAt','Registration closes',{date:true,optional:true,wholeHour:draft.type==='game'})}
+        {field('submissionsOpenAt','Submissions open',{date:true,optional:true,wholeHour:draft.type==='game'})}
+      </details>
+    </fieldset>
     {Object.values(errors).some(Boolean)&&<p role="alert" className="jam-error">{errors.form||'Review the highlighted details and try again.'}</p>}
     <button className="jam-primary" disabled={!user||mutation.busy||Boolean(eventId)}>{mutation.busy?'Creating jam…':'Create jam'}</button><Feedback error={mutation.error} success={mutation.success}/>{eventId&&<p><Link href={`/hub/jams/${eventId}`}>View your jam</Link>.</p>}
   </form>}</>;
@@ -379,25 +420,25 @@ function ModerationInbox({id,onChanged}:{id:string;onChanged:()=>Promise<void>})
   const updated=async()=>{await Promise.all([refresh(),onChanged()]);};
   return <><Retry error={error} loading={loading} refresh={refresh}/>{Boolean(data?.moderationEntries.length)&&<HeldEntryModeration id={id} entries={data!.moderationEntries} onChanged={updated} all/>}</>;
 }
-function JamAccountTools({id,onModeration,onWinner,isCurrent,galleryError=''}:{
-  id:string;onModeration:()=>Promise<void>;onWinner:()=>Promise<void>;isCurrent:()=>boolean;galleryError?:string
+function JamAccountTools({id,onModeration,galleryError=''}:{
+  id:string;onModeration:()=>Promise<void>;galleryError?:string
 }) {
   const {data,error,loading,refresh}=useResource<Detail>(`/api/jams/${encodeURIComponent(id)}?view=overview`,true);
   if(error)return error===galleryError?<button type="button" disabled={loading} onClick={()=>void refresh()}>Retry account view</button>:<Retry error={error} loading={loading} refresh={refresh}/>;
   return <>
-    {data?.canPickWinner && <WinnerPicker id={id} onChanged={onWinner} isCurrent={isCurrent}/>}
-    {data?.canMaintain && <ModerationInbox id={id} onChanged={onModeration}/>}
+    {(data?.canOpenOrganizer||data?.canMaintain&&data.event.type==='game')&&<OrganizerSummary id={id} detail={data}/>}
+    {data?.canMaintain&&data.event?.type!=='game'&&<ModerationInbox id={id} onChanged={onModeration}/>}
   </>;
 }
 type WinnerCandidate = {participantId:string;revision:string;title:string;login:string;demoUrl?:string};
 type WinnerSelection = {configured:boolean;winnerSelection:{currentRevision:string|null;entries:WinnerCandidate[]}};
-function WinnerPicker({id,onChanged,isCurrent}:{id:string;onChanged:()=>Promise<void>;isCurrent:()=>boolean}) {
+function WinnerPicker({id,onChanged}:{id:string;onChanged:()=>Promise<void>}) {
   const top=useTopLevel();
   const {data,error,loading,refresh}=useResource<WinnerSelection>(`/api/jams/${encodeURIComponent(id)}?view=winner`,true);
   const mutation=useMutation(`/api/jams/${encodeURIComponent(id)}/actions`);
   async function pick(entry:WinnerCandidate) {
     const result=await mutation.send({action:'pick-winner',participantId:entry.participantId,revision:entry.revision});
-    if(result?.status==='winner-selected'&&isCurrent())await onChanged();
+    if(result?.status==='winner-selected')await Promise.all([refresh(),onChanged()]);
   }
   const selection=data?.winnerSelection;
   return <section className="jam-review">
@@ -425,7 +466,10 @@ function EditSchedule({id,event,checkedAt,onChanged}:{
   id:string;event:Event;checkedAt?:string;onChanged:()=>Promise<void>;
 }) {
   const top = useTopLevel();
-  const [values,setValues] = useState<Record<string,string>>(() => jamScheduleLocalValues(event.schedule,event.timezone));
+  const [values,setValues] = useState<Record<string,string>>(() => ({
+    ...(event.type==='game'?{testPublishDueAt:''}:{}),
+    ...jamScheduleLocalValues(event.schedule,event.timezone),
+  }));
   const [errors,setErrors] = useState<Record<string,string>>({});
   const [confirmationError,setConfirmationError] = useState('');
   const [confirmed,setConfirmed] = useState(false);
@@ -475,18 +519,18 @@ function EditSchedule({id,event,checkedAt,onChanged}:{
   }
 
   if(!top)return <p className="jam-notice">
-    <a href={`/hub/jams/${id}`} target="_blank" rel="noopener noreferrer">Open the jam on Zero to edit its schedule</a>.
+    <a href={`/hub/jams/${id}/organizer`} target="_blank" rel="noopener noreferrer">Open the jam on Zero to edit its schedule</a>.
   </p>;
   return <details className="jam-review">
     <summary>Edit schedule</summary>
     <form className="jam-form" onSubmit={e=>void save(e)}>
-      <p>Dates and times use <strong>{event.timezone}</strong>. Dates lock when they pass.</p>
+      <p>Dates and times use <strong>{event.timezone}</strong>. New times are on the hour. Dates lock when they pass.</p>
       {Object.entries(jamScheduleLabels).filter(([field])=>field in values).map(([field,label])=>
-        <label key={field}>{label}
+        <label key={field}>{field==='testPublishDueAt'?'Test publish (optional)':field==='galleryRevealAt'?'Play Jams opens':label}
           <input
             name={field}
             type="datetime-local"
-            required
+            required={field!=='testPublishDueAt'}
             value={values[field]}
             disabled={confirmed||mutation.busy||Date.parse(event.schedule[field])<=now}
             aria-invalid={Boolean(errors[field])}
@@ -503,6 +547,179 @@ function EditSchedule({id,event,checkedAt,onChanged}:{
     </form>
   </details>;
 }
+function gameJamState(event:Event,now:number) {
+  const active=listedActive(event);
+  const starts=Date.parse(event.schedule.startsAt);
+  const closes=Date.parse(event.schedule.submissionsCloseAt);
+  const submissionsClosed=now>=closes;
+  const released=Boolean(event.revision)&&(event.schedule.galleryRevealAt
+    ? (event.galleryRevealed??now>=Date.parse(event.schedule.galleryRevealAt))
+    : submissionsClosed||Boolean(event.entries?.length));
+  return {active,starts,closes,submissionsClosed,released,
+    registrationOpen:active&&isOpen(event.registrationOpen,event.schedule.registrationClosesAt,now),
+    submissionsOpen:active&&isOpen(event.submissionsOpen,event.schedule.submissionsCloseAt,now)};
+}
+function Countdown({label,target,now,warning=false}:{label:string;target:number;now:number;warning?:boolean}) {
+  const seconds=Math.max(0,Math.ceil((target-now)/1000));
+  const days=Math.floor(seconds/86400),hours=Math.floor(seconds%86400/3600);
+  const minutes=Math.floor(seconds%3600/60),remainder=seconds%60;
+  const digits=(value:number)=>String(value).padStart(2,'0');
+  return <dl className="jam-countdown" data-warning={warning||undefined}>
+    <dt>{label}</dt>
+    <dd role="timer" aria-label={label}>
+      <span aria-hidden="true">{days>0&&`${days}d `}{digits(hours)}h {digits(minutes)}m {digits(remainder)}s</span>
+      <span className="sr-only">{days} days, {hours} hours, {minutes} minutes, {remainder} seconds</span>
+    </dd>
+  </dl>;
+}
+
+function JamHero({id,event,now,detail,showGallery,hasGames,winner=false}:{
+  id:string;event:Event;now:number|null;detail:Detail;showGallery:boolean;hasGames:boolean;winner?:boolean;
+}) {
+  const time=now??Date.now();
+  const state=gameJamState(event,time);
+  const joined=detail.registration?.status==='joined';
+  const left=detail.registration?.status==='left';
+  const entry=detail.entry;
+  const submitted=entry?.status==='active';
+  const hasProject=Boolean(detail.registration?.repository);
+  const canJoin=state.registrationOpen&&detail.hasRegistrationSpace!==false;
+  const canManage=state.active&&joined&&!state.submissionsClosed;
+  const appLink=(canManage||!joined&&canJoin)?gameJamAppLink(id):null;
+  const action=joined ? submitted&&state.submissionsOpen?'Update in Zero':hasProject&&state.submissionsOpen?'Open in Zero':'Manage projects in Zero'
+    : left?'Rejoin in Zero':'Register now';
+  const accountStatus=submitted ? (winner?'Winner':'Submitted') : entry?.status==='withdrawn'
+    ? entry.moderatedBy?'Entry removed':'Entry withdrawn' : joined?'Registered':left?'Left jam':'';
+  const eventStatus=!event.revision?'Unpublished':event.moderation.status==='cancelled'?'Jam cancelled'
+    :event.moderation.status==='suspended'?'Jam suspended'
+    :state.submissionsClosed&&!state.released?'Submissions closed'
+    :!joined&&state.registrationOpen&&!canJoin?'Jam is full'
+    :!joined&&!state.released&&!state.submissionsClosed&&time>=Date.parse(event.schedule.registrationClosesAt)?'Registration closed':'';
+  const note=event.moderation.reason || (state.active&&joined&&!entry
+    ? state.submissionsClosed?'No submission was received.':!hasProject?'Link a project in Zero before you submit.':''
+    :state.active&&left&&canJoin?'You can rejoin while registration is open.':'');
+  const checkpoint=Date.parse(event.schedule.testPublishDueAt);
+  const showTest=state.active&&time>=state.starts&&time<checkpoint&&!detail.checkpointProgress?.checkpointMet;
+  const showCountdown=state.active&&!state.submissionsClosed&&Number.isFinite(state.closes);
+  const waitingForStart=time<state.starts;
+  return <header className={`jam-hero jam-art ${jamStyleClass(event)}`}>
+    <div className="jam-hero-heading">
+      <h1>{event.title}</h1>
+      {(accountStatus||eventStatus)&&<div className="jam-hero-pills">{accountStatus&&<span className="jam-chip">{accountStatus}</span>}{eventStatus&&<span className="jam-chip">{eventStatus}</span>}</div>}
+    </div>
+    <p className="jam-hero-summary">{event.summary}</p>
+    {showCountdown&&<div className="jam-countdowns">
+      <Countdown label={waitingForStart?'Jam starts in':'Jam closes in'} target={waitingForStart?state.starts:state.closes} now={time}/>
+      {showTest&&<Countdown label="Test publish due in" target={checkpoint} now={time} warning/>}
+    </div>}
+    {note&&<p className="jam-hero-note">{note}</p>}
+    {(appLink||showGallery&&hasGames||event.websiteUrl)&&<div className="jam-actions">
+      {appLink&&<a className="jam-button jam-primary" href={appLink}>{action}<Icon name="arrow-right"/></a>}
+      {showGallery&&hasGames&&<a className="jam-button jam-primary" href="#jam-gallery">Play Jams</a>}
+      {event.websiteUrl&&<a className="jam-button" href={event.websiteUrl} target="_blank" rel="noopener noreferrer">Creator’s jam page</a>}
+    </div>}
+    {appLink&&<p className="jam-hero-note">{joined
+      ? state.submissionsOpen&&hasProject?'In your linked project, choose Run → Publish to Jam.':'In Zero, open this jam and choose Manage projects.'
+      : <>On the Zero Start Page, choose <strong>Open Game Jams</strong> and {left?'Continue rejoining':'Continue joining'}.</>}</p>}
+  </header>;
+}
+
+function OrganizerSummary({id,detail}:{id:string;detail:Detail}) {
+  const progress=detail.organizerProgress;
+  const published=progress?.filter(row=>row.latestAcceptedAt!==null).length;
+  const test=progress?.filter(row=>row.checkpointMet===true).length;
+  return <Link className="jam-organizer-link" href={`/hub/jams/${id}/organizer`}>
+    <span className="jam-organizer-glyph"><Icon name="settings"/></span>
+    <span><strong>Organizer tools</strong><span className="jam-organizer-stats">
+      <span title="Registered entrants"><Icon name="user"/><span className="sr-only">Registered entrants </span>{detail.event.participantCount}</span>
+      {published!==undefined&&<span title="Entrants who published"><Icon name="upload"/><span className="sr-only">Entrants who published </span>{published}</span>}
+      {progress&&detail.event.schedule.testPublishDueAt&&<span title="Entrants who met Test publish"><Icon name="clock"/><span className="sr-only">Entrants who met Test publish </span>{test}</span>}
+    </span></span><Icon name="chevron-right" className="jam-organizer-chevron"/>
+  </Link>;
+}
+
+function PublishingProgress({progress,timezone,checkpoint,now,loading,refresh}:{
+  progress:OrganizerProgress[];timezone:string;checkpoint?:string;now:number;loading:boolean;refresh:()=>Promise<void>;
+}) {
+  const published=progress.filter(row=>row.latestAcceptedAt!==null).length;
+  const date=(value:string|null)=>value?<time dateTime={value}>{jamExperienceTime(value,timezone)}</time>:<span className="jam-muted">—</span>;
+  return <section className="jam-organizer-panel" aria-labelledby="jam-progress-heading">
+    <div className="jam-personal-heading"><h2 id="jam-progress-heading">Publishing progress</h2><button type="button" disabled={loading} onClick={()=>void refresh()}>Refresh progress</button></div>
+    <p>{published} of {progress.length} published</p>
+    {progress.length>0?<div className="jam-roster"><table>
+      <thead><tr><th scope="col">Entrant</th><th scope="col">First accepted</th><th scope="col">Latest accepted</th>{checkpoint&&<th scope="col">Test publish</th>}</tr></thead>
+      <tbody>{progress.map(row=><tr key={row.participantId}>
+        <th scope="row">@{row.login}</th><td>{date(row.firstAcceptedAt)}</td><td>{date(row.latestAcceptedAt)}</td>
+        {checkpoint&&<td><span className="jam-pill">{row.checkpointMet?'Met':now>=Date.parse(checkpoint)?'Missed':'Pending'}</span></td>}
+      </tr>)}</tbody>
+    </table></div>:<p>No one has registered yet.</p>}
+  </section>;
+}
+
+export function JamOrganizer({id}:{id:string}) {
+  const {user}=useHubGitHub();
+  const path=`/hub/jams/${id}`;
+  const {data,error,loading,refresh}=useResource<Detail>(user?`/api/jams/${encodeURIComponent(id)}?view=organizer`:null,true,true);
+  const {event}=data??{};
+  const now=useJamClock(event?.schedule,()=>void refresh());
+  const authorized=user&&data&&(data.canOpenOrganizer||data.canMaintain&&data.event.type==='game');
+  const identity=`${id}:${user?.id||'public'}`;
+  const [confirmedIdentity,setConfirmedIdentity]=useState('');
+  const cancellationConfirmed=confirmedIdentity===identity;
+  return <>
+    <p><Link href={path}>← Back to jam</Link></p>
+    <h1>Organizer tools</h1>
+    {cancellationConfirmed&&event?.moderation.status!=='cancelled'&&<p role="status">Cancellation confirmed by Zero.</p>}
+    {!user?<HubAccount showSignOut={false}/>:<Retry error={error} loading={loading} refresh={refresh}/>}
+    {authorized&&event&&<>
+      <p className="jam-lede">{event.title}</p>
+      {event.moderation.status!=='active'||!event.revision?<EventStatus event={event} showRevision={false}/>:null}
+      {data.organizerProgress&&<PublishingProgress progress={data.organizerProgress} timezone={event.timezone}
+        checkpoint={event.schedule.testPublishDueAt} now={now??Date.now()} loading={loading} refresh={refresh}/>}
+      {data.canEditSchedule&&event.revision&&<EditSchedule key={`${identity}:${event.revision}`} id={id} event={event} checkedAt={data.checkedAt} onChanged={refresh}/>}
+      {data.canPickWinner&&<WinnerPicker id={id} key={identity} onChanged={refresh}/>}
+      {event.galleryRevealed&&<p><Link href={`${path}#jam-gallery`}>Review Play Jams</Link></p>}
+      <CreatorCancel key={identity} id={id} event={event} onChanged={refresh}
+        confirmedByParent={cancellationConfirmed} onConfirmed={()=>setConfirmedIdentity(identity)}/>
+      <Proposal id={id} data={data} onChanged={refresh}/>
+      {data.canMaintain&&<ModerationInbox id={id} onChanged={refresh}/>}
+      <ApprovedVersions event={event}/>
+    </>}
+  </>;
+}
+function JamGalleryEntries({event,moderation}:{event:Event;moderation?:(entry:Entry)=>ReactNode}) {
+  const isGame=event.type==='game';
+  return <ul className={isGame?`jam-game-gallery ${styles.cards} ${styles.projectCards} ${styles.compactProjectCards}`:'jam-entries'}>
+    {event.entries.map(entry=>{
+      const repositoryHref=`https://github.com/${entry.repository.fullName}`;
+      const sourceHref=entry.repository.commit?`${repositoryHref}/tree/${entry.repository.commit}`:repositoryHref;
+      const source=<a href={sourceHref} target="_blank" rel="noopener noreferrer">{entry.repository.commit?'Exact source':'Project source'}</a>;
+      const details=<>
+        <p className="jam-muted">@{entry.login}</p>
+        {entry.description&&<p className="jam-prose">{entry.description}</p>}
+        {entry.instructions&&<p className="jam-prose">{entry.instructions}</p>}
+      </>;
+      // Archived exact-commit entries used author-supplied demo links.
+      // Keep those accessible in details and reserve Play for checked sites.
+      const playHref=entry.repository.commit?undefined:entry.demoUrl;
+      return <li key={entry.participantId}>{isGame?<>
+        <HubProjectCard compact showPlay title={entry.title} description={entry.description} author={entry.login}
+          repositoryHref={repositoryHref} playHref={playHref} details={()=> <>
+            {details}{source}
+            {!playHref&&entry.demoUrl&&<> · <a href={entry.demoUrl} target="_blank" rel="noopener noreferrer">Open demo</a></>}
+          </>}>
+          {moderation?.(entry)}
+        </HubProjectCard>
+        {entry.winner&&<span className={`jam-game-winner ${styles.winnerBadge}`}>Game Jam winner</span>}
+      </>:<>
+        <h3>{entry.title}</h3>
+        {details}
+        <div className="jam-actions">{source}{entry.demoUrl&&<a href={entry.demoUrl} target="_blank" rel="noopener noreferrer">Open demo</a>}</div>
+        {moderation?.(entry)}
+      </>}</li>;
+    })}
+  </ul>;
+}
 export function JamDetail({id}:{id:string}) {
   const {user}=useHubGitHub();
   const identity=`${id}:${user?.id||'public'}`;
@@ -512,19 +729,18 @@ export function JamDetail({id}:{id:string}) {
   const [cancelNotice,setCancelNotice]=useState<{id:string;userId:string}|null>(null);
   const cursor=page.id===id?page.cursor:null,previous=page.id===id?page.previous:[];
   const path=`/api/jams/${encodeURIComponent(id)}?view=gallery${cursor?`&cursor=${encodeURIComponent(cursor)}`:''}`;
-  const contextRef=useRef({identity,generation:0});
-  if(contextRef.current.identity!==identity)contextRef.current={identity,generation:contextRef.current.generation+1};
-  const generation=contextRef.current.generation;
-  const {data,error,loading,refresh}=useResource<Detail & {nextCursor:string|null}>(path,true);
+  const currentIdentity=useRef(identity);
+  currentIdentity.current=identity;
+  const {data,error,loading,refresh}=useResource<Detail & {nextCursor:string|null}>(path,true,true);
   const now=useJamClock(data?.event.schedule,()=>{
     if(cursor)setPage({id,cursor:null,previous:[]});
     else void refresh();
-  });
+  },data?.event.type==='game'&&listedActive(data.event));
   const galleryRef=useRef({cursor,refresh});
   galleryRef.current={cursor,refresh};
   const cancelConfirmed=Boolean(user&&cancelNotice?.id===id&&cancelNotice.userId===user.id);
   const refreshAfterModeration=async()=>{
-    if(contextRef.current.generation!==generation)return;
+    if(currentIdentity.current!==identity)return;
     if(user)setModerationNotice({id,userId:user.id});
     await refreshAfterHostChange();
   };
@@ -534,7 +750,98 @@ export function JamDetail({id}:{id:string}) {
     if(current.cursor) setPage({id,cursor:null,previous:[]});
     else await current.refresh();
   }
-  return <>{cursor&&<button type="button" onClick={()=>setPage({id,cursor:null,previous:[]})}>Start gallery again</button>}{data?<JamHero id={id} event={data.event} joined={data.registration?.status==='joined'} now={now}/>:<h1>Jam details</h1>}{moderationNotice?.id===id&&moderationNotice.userId===user?.id&&<p role="status">Most recent confirmed moderation: submission withdrawn.</p>}{cancelConfirmed&&data?.event.moderation?.status!=='cancelled'&&<p role="status">Cancellation confirmed by Zero.</p>}<Retry error={error} loading={loading} refresh={refresh}/>{data&&<div className={`jam-themed ${jamStyleClass(data.event)}`}>{!listedActive(data.event)&&<JamScheduleStatus event={data.event} now={now}/>}{user&&(data.canMaintain||data.event.creator?.id===user.id)&&<JamVisibility event={data.event}/>}{data.event.type==='game'&&user&&participantRemovalNotice(data.entry)}{data.event.type==='game'&&user&&data.entry?.status==='active'&&data.entry.participantId===user.id&&now!==null&&Date.parse(data.event.schedule.submissionsCloseAt)<=now&&<OwnGameJamReceipt entry={data.entry} timezone={data.event.timezone}/>}<EventFacts event={data.event} intro={false}/>{user?.id===data.event.creator?.id&&data.canEditSchedule&&data.event.revision&&<EditSchedule key={`${identity}:${data.event.revision}`} id={id} event={data.event} checkedAt={data.checkedAt} onChanged={refreshAfterHostChange}/>}<ApprovedVersions event={data.event}/><h2>Participants · {data.event.participantCount}</h2>{data.event.participants.length?<p>{data.event.participants.map(p=>`@${p.login}`).join(', ')}</p>:<p>No participants yet.</p>}<h2>Submitted work</h2>{data.event.galleryIncomplete&&<div className="jam-notice"><p role="status">Some submissions could not be verified. Try again later to see the complete gallery.</p><button type="button" disabled={loading} onClick={()=>void refresh()}>Retry verification for this page</button></div>}{data.event.entries.length?<ul className="jam-entries">{data.event.entries.map(entry=><li key={entry.participantId}><h3>{entry.title}</h3>{entry.winner&&<p className="jam-winner">Game Jam winner</p>}<p className="jam-muted">@{entry.login}</p>{entry.description&&<p className="jam-prose">{entry.description}</p>}{entry.instructions&&<p className="jam-prose">{entry.instructions}</p>}<div className="jam-actions"><a href={`https://github.com/${entry.repository.fullName}${entry.repository.commit?`/tree/${entry.repository.commit}`:''}`} target="_blank" rel="noopener noreferrer">{entry.repository.commit?'Exact source':'Project source'}</a>{entry.demoUrl&&<a href={entry.demoUrl} target="_blank" rel="noopener noreferrer">Open demo</a>}</div>{user&&(data.canMaintain||data.canHostRemoveEntry)&&<EntryModeration key={identity} id={id} participantId={entry.participantId} onChanged={refreshAfterModeration} host={!data.canMaintain}/>}</li>)}</ul>:<p>{data.event.schedule.galleryRevealAt&&Date.parse(data.event.schedule.galleryRevealAt)>Date.now()?'The gallery opens after submissions close, at the time shown in the schedule.':data.event.galleryIncomplete?'No verified submissions are available right now.':data.nextCursor||previous.length?'No visible submissions on this page.':'No submissions are available to display.'}</p>}{previous.length>0&&<button type="button" disabled={loading} onClick={()=>setPage({id,cursor:previous.at(-1)??null,previous:previous.slice(0,-1)})}>Previous gallery page</button>}{data.nextCursor&&<button type="button" disabled={loading} onClick={()=>setPage({id,cursor:data.nextCursor,previous:[...previous,cursor]})}>Next gallery page</button>}{data.event.type==='app'&&<HubAccount showSignOut={false}/>}<CreatorCancel key={`${id}:${user?.id||'public'}`} id={id} event={data.event} onChanged={refreshAfterHostChange} confirmedByParent={cancelConfirmed} onConfirmed={()=>{if(user)setCancelNotice({id,userId:user.id});}}/><Proposal id={id} data={data} onChanged={refresh}/></div>}{user&&<JamAccountTools key={`${identity}:${accountVersion}`} id={id} onModeration={refreshAfterModeration} onWinner={refreshAfterHostChange} isCurrent={()=>contextRef.current.generation===generation} galleryError={error}/>}</>;
+  const event=data?.event;
+  const isGame=event?.type==='game';
+  const time=now??Date.now();
+  const gameState=event&&isGame?gameJamState(event,time):null;
+  const entries=event?.entries??[];
+  // Some imported jams published entries immediately. Preserve pagination
+  // and recovery even when verification has removed every entry on one page.
+  const importedGallery=Boolean(event&&isGame&&!event.schedule.galleryRevealAt&&event.revision&&
+    (cursor||data?.nextCursor||event.galleryIncomplete));
+  const ownerEntry=user&&data?.entry?.participantId===user.id?data.entry:null;
+  const registration=user&&data?.registration?.id===user.id?data.registration:null;
+  const checkpointProgress=registration?data?.checkpointProgress:undefined;
+  const winner=Boolean(ownerEntry&&(ownerEntry.winner||entries.some(entry=>entry.winner&&entry.participantId===ownerEntry.participantId)));
+  // The Zero app can change the signed-in visitor's registration or receipt.
+  const canRefreshParticipation=Boolean(user&&gameState?.active&&!gameState.submissionsClosed&&
+    (registration?.status==='joined'||gameState.registrationOpen&&data?.hasRegistrationSpace!==false));
+  useEffect(()=>{
+    if(!canRefreshParticipation)return;
+    let last=Date.now();
+    const onFocus=()=>{
+      const now=Date.now();
+      if(now-last>=3000){last=now;void refresh();}
+    };
+    window.addEventListener('focus',onFocus);
+    return ()=>window.removeEventListener('focus',onFocus);
+  },[canRefreshParticipation,refresh]);
+
+  const gallery=event&&data&&(!isGame||gameState?.released||importedGallery)?<section className="jam-gallery" aria-labelledby="jam-gallery">
+    <h2 id="jam-gallery" tabIndex={-1}>{isGame?'Play Jams':'Submitted work'}</h2>
+    {event.galleryIncomplete&&<div className="jam-notice">
+      <p role="status">Some submissions could not be verified. Try again later to see the complete gallery.</p>
+      <button type="button" disabled={loading} onClick={()=>void refresh()}>Retry verification for this page</button>
+    </div>}
+    {entries.length?<JamGalleryEntries event={event} moderation={user&&(data.canMaintain||data.canHostRemoveEntry)?entry=>
+      <EntryModeration key={identity} id={id} participantId={entry.participantId} onChanged={refreshAfterModeration} host={!data.canMaintain}/>:undefined}/>
+      :<p>{!isGame&&event.schedule.galleryRevealAt&&Date.parse(event.schedule.galleryRevealAt)>time
+        ?'The gallery opens after submissions close, at the time shown in the schedule.'
+        :event.galleryIncomplete?'No verified submissions are available right now.'
+        :data.nextCursor||previous.length?'No visible submissions on this page.':'No submissions are available to display.'}</p>}
+    {(cursor||previous.length>0||data.nextCursor)&&<div className="jam-actions">
+      {cursor&&<button type="button" disabled={loading} onClick={()=>setPage({id,cursor:null,previous:[]})}>Start gallery again</button>}
+      {previous.length>0&&<button type="button" disabled={loading} onClick={()=>setPage({id,cursor:previous.at(-1)??null,previous:previous.slice(0,-1)})}>Previous gallery page</button>}
+      {data.nextCursor&&<button type="button" disabled={loading} onClick={()=>setPage({id,cursor:data.nextCursor,previous:[...previous,cursor]})}>Next gallery page</button>}
+    </div>}
+  </section>:null;
+
+  const moderationReceipt=moderationNotice?.id===id&&moderationNotice.userId===user?.id
+    ? <p role="status">Most recent confirmed moderation: submission withdrawn.</p> : null;
+  const cancellationReceipt=cancelConfirmed&&event?.moderation.status!=='cancelled'
+    ? <p role="status">Cancellation confirmed by Zero.</p> : null;
+  if(!data||!event)return <><h1>Jam details</h1>{cursor&&<button type="button" onClick={()=>setPage({id,cursor:null,previous:[]})}>Start gallery again</button>}
+    {moderationReceipt}{cancellationReceipt}
+    <Retry error={error} loading={loading} refresh={refresh}/>
+    {user&&<JamAccountTools id={id} onModeration={refreshAfterModeration} galleryError={error}/>}
+  </>;
+  const organizer=Boolean(user&&(data.canOpenOrganizer||data.canMaintain&&isGame));
+  const reveal=Date.parse(event.schedule.galleryRevealAt);
+  const tracksToday=Number.isFinite(reveal)?time<reveal+3*86_400_000:true;
+  return <>
+    {organizer&&<OrganizerSummary id={id} detail={data}/>}
+    {isGame?<JamHero id={id} event={event} now={now} detail={{...data,registration,entry:ownerEntry,checkpointProgress}} showGallery={Boolean(gameState?.released)} hasGames={Boolean(entries.length)} winner={winner}/>
+      :<AppJamHero id={id} event={event} now={now}/>}
+    {moderationReceipt}{cancellationReceipt}
+    {error&&<Retry error={error} loading={loading} refresh={refresh}/>}
+    {isGame?<>
+      {ownerEntry&&<OwnGameJamReceipt entry={ownerEntry} timezone={event.timezone} winner={winner}
+        hasProject={Boolean(registration?.repository)} canSubmit={Boolean(gameState?.submissionsOpen)&&registration?.status==='joined'}
+        late={Boolean(checkpointProgress?.firstAcceptedAt&&checkpointProgress.checkpointMet===false)}/>}
+      {gallery}
+      {gameState?.submissionsClosed&&!gameState.released&&gameState.active&&Number.isFinite(reveal)&&
+        <p className="jam-muted">Play Jams opens <time dateTime={event.schedule.galleryRevealAt}>{jamExperienceTime(event.schedule.galleryRevealAt,event.timezone)}</time> · {event.timezone}.</p>}
+      <JamCalendar schedule={event.schedule} timezone={event.timezone} today={tracksToday?jamCalendarToday(time,event.timezone):null}/>
+      <details className="jam-game-rules" open>
+        <summary>Theme and rules</summary>
+        <h2>Theme</h2><p className="jam-prose">{event.theme}</p>
+        <h2>Rules</h2><p>Use your own public project and choose Publish to Jam in Zero. You can update your entry until submissions close.</p>
+        <p className="jam-prose">{event.rules}</p>
+        <h2>Who can take part</h2><p className="jam-prose">{event.eligibility}</p>
+      </details>
+      <ApprovedVersions event={event}/>
+    </>:<div className={`jam-themed ${jamStyleClass(event)}`}>
+      {!listedActive(event)&&<JamScheduleStatus event={event} now={now}/>}
+      {user&&(data.canMaintain||event.creator?.id===user.id)&&<JamVisibility event={event}/>}
+      <EventFacts event={event} intro={false}/><ApprovedVersions event={event}/>
+      <h2>Participants · {event.participantCount}</h2>{event.participants.length?<p>{event.participants.map(p=>`@${p.login}`).join(', ')}</p>:<p>No participants yet.</p>}
+      {gallery}<HubAccount showSignOut={false}/>
+      <CreatorCancel key={identity} id={id} event={event} onChanged={refreshAfterHostChange}
+        confirmedByParent={cancelConfirmed} onConfirmed={()=>{if(user)setCancelNotice({id,userId:user.id});}}/>
+      <Proposal id={id} data={data} onChanged={refresh}/>
+      {user&&<JamAccountTools key={`${identity}:${accountVersion}`} id={id} onModeration={refreshAfterModeration} galleryError={error}/>}
+    </div>}
+  </>;
 }
 export function JamParticipate({id,pagesInstallLink}:{id:string,pagesInstallLink:string|null}) {
   const {user}=useHubGitHub();
@@ -559,8 +866,9 @@ function JamParticipateForm({id,pagesInstallLink}:{id:string,pagesInstallLink:st
   if(data?.event.type==='game')return <>
     <h1>{data.event.title}</h1>
     <Retry error={error} loading={loading} refresh={refresh}/>
-    {canOpenGameJam(data.event,joined,now)?<JoinGameJamInZero id={id} registrationOpen={isOpen(data.event.registrationOpen,data.event.schedule.registrationClosesAt,now)}/>:
+    {canOpenGameJam(data.event,joined,now,Boolean(user),data.hasRegistrationSpace)?<JoinGameJamInZero id={id} registrationOpen={!joined&&isOpen(data.event.registrationOpen,data.event.schedule.registrationClosesAt,now)}/>:
       <EventStatus event={data.event} now={now??undefined} showRevision={false}/>}
+    {data.hasRegistrationSpace===false&&!joined&&isOpen(data.event.registrationOpen,data.event.schedule.registrationClosesAt,now)&&<p>This jam is full.</p>}
     {removalNotice}
     <p><Link href={`/hub/jams/${id}`}>Rules, schedule, and entries</Link></p>
   </>;
