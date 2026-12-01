@@ -110,6 +110,78 @@ that directory included for build preparation. Install/build commands are `npm c
 and `npm run build`, using Node.js 22.x. Keep `ZERO_LOCAL_DOWNLOADS` unset for
 hosted builds. GitHub Releases host existing kit downloads.
 
+### Repeat-preview canary
+
+The optional fallback in `scripts/ignore-preview-build.mjs` preserves the first
+website preview on each branch. It can skip a later preview when the only edits
+since that branch's last successful deployment changed these GitHub check definitions:
+
+- `.github/workflows/library-checker-review.yml`
+- `.github/workflows/release-review.yml`
+- `.github/workflows/windows-native.yml`
+
+Each intervening commit must meet the rule. The script reads local Git history
+and requires the same repository and branch, a matching remote-tracking ref,
+an identifiable successful ancestor, and a nonempty net change. A missing ref
+or more than nine intervening commits requests a build. GitHub checks, including
+release and Windows validation, continue to run under their existing policies.
+Revisit the list if a website build or runtime starts consuming a listed workflow.
+The website consumes files across the repository, including rendered docs,
+design assets, installer manifests, lesson media and the Jam template.
+
+**Local check.** From `website/`, run `node --test tests/ignore-preview-build.test.mjs`.
+The script uses Vercel's Ignored Build Step convention: exit 0 skips, exit 1 builds.
+A skipped push can keep the earlier working branch preview; it produces no new
+website URL for the skipped commit.
+
+**Canary procedure.** Use this command on a project whose approved Ignored
+Build Step baseline is **Automatic**. It requests a build for deployments
+outside the canary branch. A project using PR-only or another filtering rule
+needs a separate canary project or a command that preserves its existing rule.
+After authorization, make the reviewed script available on a fresh
+`codex/vercel-preview-canary` branch, record the existing setting, and select
+Custom with the command below. Vercel runs it from `website/`.
+
+<!-- preview-canary-command -->
+```sh
+if [ "$VERCEL_ENV" = preview ] &&
+  [ "$VERCEL_TARGET_ENV" = preview ] &&
+  [ "$VERCEL_GIT_PROVIDER" = github ] &&
+  [ "$VERCEL_GIT_REPO_OWNER" = codepetca ] &&
+  [ "$VERCEL_GIT_REPO_SLUG" = zero ] &&
+  [ "$VERCEL_GIT_COMMIT_REF" = codex/vercel-preview-canary ]; then
+  node scripts/ignore-preview-build.mjs
+else
+  exit 1
+fi
+```
+
+1. Confirm the branch's first deployment reaches Ready in the ordinary Preview
+   environment at the expected branch URL. Record its SHA and URL. Verify that
+   a fork with the same branch name cannot invoke the helper. Push a harmless
+   edit to a listed workflow. Confirm the deployment log
+   reports `skip (workflow-only)`, the earlier branch preview still serves, and
+   GitHub reports the expected statuses and merge eligibility for the new SHA.
+   If Vercel supplies no verifiable origin or tracking ref, record the build and
+   its reason. Keep that conservative result.
+2. Request a preview with `[zero-preview]` in the HEAD commit message. Verify it
+   reaches Ready. For an existing skipped SHA, use Vercel's **Redeploy** action
+   and clear **Use project's Ignore Build Step**. Confirm the resulting SHA.
+3. On the canary, exercise a normal website change and changes to a tutorial
+   SVG, a rendered document, and a release manifest with valid fixture values.
+   Check the changed page or asset, `/learn`, `/source`, `/downloads`, and the
+   desktop update feed as appropriate. Verify a mixed change and a quick site
+   edit followed by a revert each builds. Observe a normal main production
+   deployment and an unrelated branch preview retaining their usual behavior.
+4. Compare skipped counts and billed build CPU for matched preview activity.
+   Restore the previous setting on a missed requested preview, stale alias or
+   blocked check. Retest the affected SHA using the manual override. Keep the
+   previous setting if the observed savings do not warrant maintaining the rule.
+
+See [Vercel's ignore command](https://vercel.com/kb/guide/how-do-i-use-the-ignored-build-step-field-on-vercel),
+[previous successful SHA](https://vercel.com/docs/environment-variables/system-environment-variables#vercel_git_previous_sha),
+and [redeploy override](https://vercel.com/docs/monorepos#ignoring-the-build-step).
+
 The sharing catalog's current pointer lives in the Git CAS ledger at
 `registry/state.json` on the public `zero-sharing-registry` branch of
 `codepetca/zero`. Immutable Blob objects hold generated JSON snapshots and release

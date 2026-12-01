@@ -1,3 +1,18 @@
+# Repeat-preview fallback — 2026-12-01
+
+Disposable local Git histories exercised the optional Vercel ignore command from
+the website root. A repeat update limited to the three reviewed GitHub workflows
+returned the skip status. The command requested builds for a first deployment,
+a duplicate SHA, an explicitly requested preview, divergent and shallow history,
+a missing or mismatched branch ref, a fork, a merge, a mixed edit, a rename,
+a site edit followed by a revert, and installer and teaching inputs.
+The CLI evaluated a symlinked entrypoint and built when that path changed.
+The documented dashboard command bypassed repository code for production,
+custom environments, other branches, and missing or mismatched Git metadata.
+Provider Git checkout metadata,
+GitHub check conclusions, alias behavior, manual redeploy, and billed build
+CPU still require the [hosted canary](../website/README.md#repeat-preview-canary).
+
 # Sync problem reporting — 2026-11-30
 
 The registered sidebar Sync and saved-commit Sync commands were exercised with
