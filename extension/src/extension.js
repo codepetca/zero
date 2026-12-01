@@ -2011,8 +2011,9 @@ function activate(context, services = {}) {
       }
       if(!update){
         storeConfirmedBranch(selection);
-        await updateTracking(root,plan.remote,plan.branch,plan.head);await refreshNativeGit(root);
+        await updateTracking(root,plan.remote,plan.branch,plan.head);
         reportGit(checked.confirmed?'Up to date with GitHub':'Synced to GitHub',`GitHub confirmed ${plan.head} on ${plan.branch} in ${plan.page}.`);
+        void refreshNativeGit(root);
       }
     }catch(error){
       if(error.uploadRecovery)await rememberPush(error.uploadRecovery,ticket?.session.accountId);

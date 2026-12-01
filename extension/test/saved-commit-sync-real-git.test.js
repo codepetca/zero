@@ -13,7 +13,7 @@ const waitFor=async condition=>{const deadline=Date.now()+12000;while(!condition
 
 // All authenticated transfers use the actual transport, redirected at its spawn
 // boundary to this local bare repository. No network or reset command is used.
-async function harness(t,scenario,{missing=false,branch='main'}={}) {
+async function harness(t,scenario,{missing=false,branch='main',nativeStatus}={}) {
   const parent=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'zero-saved-sync-real-'))),root=path.join(parent,'student'),bare=path.join(parent,'remote.git');
   const subscriptions=[],actualSync=github.syncExistingHead;
   t.after(async()=>{subscriptions.forEach(value=>value.dispose());github.syncExistingHead=actualSync;delete require.cache[require.resolve('../src/extension')];await fs.rm(parent,{recursive:true,force:true});});
@@ -69,6 +69,10 @@ async function harness(t,scenario,{missing=false,branch='main'}={}) {
   extension.activate({extensionMode:2,subscriptions,workspaceState:state},{env:{},provider:appSessions(vscode,{dispose(){}}),repositories:{checkSetup:async()=>({}),access:async()=>({repository:{id:12},installation:{id:99}})}});
   const webview={html:'',onDidReceiveMessage:disposable};provider.resolveWebviewView({webview,onDidDispose:disposable});
   await waitFor(()=>webview.html.includes(missing?'data-branch-state="remote-missing"':'data-branch-state="local-ahead"'));
+  if (nativeStatus) {
+    const api = {getRepository: () => ({rootUri: {fsPath: root}, status: nativeStatus})};
+    vscode.extensions = {getExtension: id => id === 'vscode.git' ? {isActive: true, exports: {getAPI: () => api}} : undefined};
+  }
   const activeRecords=async()=>{
     const deadline=Date.now()+5000;while(true){try{return await ledger.list(root);}catch(error){if(!/storage is locked/.test(error.message)||Date.now()>=deadline)throw error;await new Promise(resolve=>setTimeout(resolve,20));}}
   };
@@ -199,6 +203,29 @@ test('sidebar Sync confirms a prior accepted upload and leaves other branches al
   assert.equal(h.calls.filter(args=>args[0]==='push').length,0);
   assert.deepEqual((await h.activeRecords()).map(row=>row.id),[unrelated.id]);
   assert.match(h.webview.html,/Up to date with GitHub/);
+});
+
+test('sidebar Sync finishes while Source Control refresh is still pending', {skip:process.platform==='win32'}, async t => {
+  let releaseStatus;
+  const pendingStatus = new Promise(resolve => { releaseStatus = resolve; });
+  let statusStarted = false;
+  const h = await harness(t, 'success', {nativeStatus: () => {
+    statusStarted = true;
+    return pendingStatus;
+  }});
+  let syncFinished = false;
+  const syncing = h.commands.get('zero.syncBranch')().then(() => { syncFinished = true; });
+  try {
+    await waitFor(() => statusStarted);
+    assert.equal(await h.git(h.bare, ['rev-parse', 'refs/heads/main']), h.b);
+    const message = h.webview.html.match(/<p id="run-status"[^>]*>([^<]*)<\/p>/)?.[1];
+    assert.equal(message, 'Synced to GitHub');
+    await waitFor(() => syncFinished);
+    assert.deepEqual(h.errors, []);
+  } finally {
+    releaseStatus();
+    await syncing;
+  }
 });
 
 test('sidebar Sync fast-forwards incoming commits or hands off divergent history',{skip:process.platform==='win32'},async t=>{
