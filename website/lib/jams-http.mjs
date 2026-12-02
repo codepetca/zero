@@ -1,7 +1,9 @@
 import {checkGitHubAppUserToken, hubConfig, readSession, sameOrigin, equalSecret, githubUser, json, updatedGitHubSession} from './hub-github-auth.mjs';
 import {createJamRuntime, jamServiceConfig} from './jams-runtime.mjs';
-import {JamError,JAM_PROJECTION_REVISION,JAM_PAGE_METADATA} from '../../jams/service.mjs';
+import {JamError,JAM_PROJECTION_REVISION,JAM_PAGE_METADATA,GAME_GALLERY_PAGE_SIZE} from '../../jams/service.mjs';
 import {createJamGalleryCursor,readJamGalleryCursor} from './jam-gallery-cursor.mjs';
+import {projectPlayRef} from './hub-play-reference.mjs';
+import {readPlayHealth} from './play-health-store.mjs';
 import {createHubRequestDeadline} from './hub-request-deadline.mjs';
 import {readJamDestinationBinding} from './jam-destination-binding.mjs';
 import {readJamHubVisibility} from './jam-hub-visibility.mjs';
@@ -185,7 +187,9 @@ export async function getJamResponse(request, id, inputOptions = {}) {
     const session = config && await deadline.run(() => readSession(request,config,options.now(),options.env));
     const actor = session ? {id:session.id,login:session.login} : undefined;
     const service = await deadline.run(()=>serviceFor(options));
-    const params=new URL(request.url).searchParams,paged=params.get('view')==='gallery',organizer=params.get('view')==='organizer',overview=organizer||params.get('view')==='overview',moderation=params.get('view')==='moderation';
+    const params=new URL(request.url).searchParams,view=params.get('view');
+    const cards=view==='gallery-cards',paged=cards||view==='gallery',organizer=view==='organizer';
+    const overview=organizer||view==='overview',moderation=view==='moderation';
     if(organizer&&!actor)throw new JamError(401,'Sign in to open organizer tools.');
     if(params.get('view')==='winner') {
       const result=await deadline.run(signal=>service.readWinnerSelection(id,actor,{signal}));
@@ -201,17 +205,51 @@ export async function getJamResponse(request, id, inputOptions = {}) {
     if(paged) {
       if(!config||params.getAll('cursor').length>1)galleryUnavailable();
       const cursor=params.get('cursor');
-      page=cursor===null?{offset:0}:readJamGalleryCursor(cursor,id,options.now(),config);
+      page=cursor===null?{offset:0}:readJamGalleryCursor(cursor,id,options.now(),config,{cards});
       if(!page)throw new JamError(409,'The gallery changed or its page expired. Start again from the first page.');
     }
-    const projection=await deadline.run(signal=>paged?service.readPage(id,actor,{signal,...page}):overview?service.readOverview(id,actor,{signal}):service.read(id,actor,{signal}));
+    const projection=await deadline.run(signal=>{
+      if(cards)return service.readGalleryCards(id,actor,{signal,...page});
+      if(paged)return service.readPage(id,actor,{signal,...page});
+      return overview?service.readOverview(id,actor,{signal}):service.read(id,actor,{signal});
+    });
     if(organizer&&!(projection.event.type==='game'&&(projection.canOpenOrganizer||projection.canMaintain)))
       throw new JamError(403,'Only the jam organizer or a Zero maintainer can open these tools.');
     const metadata=paged?projection[JAM_PAGE_METADATA]:null;
     if(paged&&(!metadata||typeof metadata.revision!=='string'||!/^[a-f0-9]{40}$/.test(metadata.revision)||metadata.revision!==projection[JAM_PROJECTION_REVISION]||!Number.isSafeInteger(metadata.observedAt)||metadata.observedAt<0||
         !(metadata.validUntil===null||Number.isSafeInteger(metadata.validUntil)&&metadata.validUntil>0)||
         metadata.nextOffset!==null&&(!Number.isSafeInteger(metadata.nextOffset)||metadata.nextOffset<=page.offset)))galleryUnavailable();
-    let visible=await publicGallery(projection,options,deadline,false,actor);
+    const gameCards=cards && projection.event.type==='game';
+    let visible;
+    if(gameCards) {
+      const {galleryCards,galleryPage}=projection;
+      if(!Array.isArray(galleryCards)||!Array.isArray(projection.event.entries)||projection.event.entries.length||
+          !galleryPage||galleryPage.offset!==page.offset||!Number.isInteger(galleryPage.total)||galleryPage.total<0||
+          galleryPage.total>LIMITS.participants||galleryCards.length!==Math.max(0,Math.min(GAME_GALLERY_PAGE_SIZE,galleryPage.total-page.offset)))
+        galleryUnavailable();
+      const publicCards=galleryCards.map(card=>{
+        const {participantId,revision,login,title,description,instructions,submittedAt,playable,sourceLabel,winner,hasDemo}=card;
+        const playRef=projectPlayRef('jam',{eventId:id,participantId,revision});
+        if(!playRef)galleryUnavailable();
+        return {participantId,login,title,description,instructions,submittedAt,playRef,playable,sourceLabel,
+          ...(winner?{winner:true}:{}),...(hasDemo?{hasDemo:true}:{})};
+      });
+      const health=await readPlayHealth(publicCards.filter(card=>card.playable).map(card=>card.playRef),
+        {env:options.env,signal:deadline.signal,getStore:options.getHealthStore});
+      visible={...projection,galleryCards:publicCards};
+      if(health) {
+        const final=await deadline.run(signal=>(options.visibilityReader??readJamHubVisibility)({env:options.env,signal}));
+        if(!final||final.revision!==metadata.revision||!Number.isSafeInteger(final.observedAt)||final.observedAt<metadata.observedAt)
+          throw new JamError(409,'The gallery changed. Start again from the first page.');
+        for(const card of publicCards) {
+          const status=health.get(card.playRef)?.status;
+          if(status==='reachable'||status==='unreachable'||status==='unknown')card.siteStatus=status;
+        }
+        Object.defineProperty(visible,FINAL_VISIBILITY_TIME,{value:final.observedAt});
+      }
+    } else {
+      visible=await publicGallery(projection,options,deadline,false,actor);
+    }
     const visibilityTime=visible[FINAL_VISIBILITY_TIME];
     if(!paged) {
       // Only paged responses fence clock/reveal transitions through the final
@@ -225,7 +263,7 @@ export async function getJamResponse(request, id, inputOptions = {}) {
       throw new JamError(409,'The gallery changed. Start again from the first page.');
     let nextCursor=null;
     if(paged&&metadata.nextOffset!==null) {
-      nextCursor=createJamGalleryCursor({id,offset:metadata.nextOffset,revision:metadata.revision,validUntil:metadata.validUntil,now:checkedAt},config);
+      nextCursor=createJamGalleryCursor({id,offset:metadata.nextOffset,revision:metadata.revision,validUntil:metadata.validUntil,now:checkedAt},config,{cards,pageSize:gameCards?GAME_GALLERY_PAGE_SIZE:8});
       if(!nextCursor)galleryUnavailable();
     }
     const result = {configured:true,...visible,...(paged?{nextCursor}:{}),

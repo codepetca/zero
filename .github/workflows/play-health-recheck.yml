@@ -1,0 +1,24 @@
+name: Recheck public project health
+on:
+  schedule:
+    - cron: '37 * * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: zero-play-health-recheck
+  cancel-in-progress: false
+jobs:
+  recheck:
+    if: vars.ZERO_PLAY_HEALTH_RECHECK_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Recheck a bounded batch
+        env:
+          ZERO_PLAY_HEALTH_RECHECK_SECRET: ${{ secrets.ZERO_PLAY_HEALTH_RECHECK_SECRET }}
+        run: |
+          test -n "$ZERO_PLAY_HEALTH_RECHECK_SECRET"
+          curl --fail --silent --show-error --max-time 30 \
+            --request POST \
+            --header "Authorization: Bearer $ZERO_PLAY_HEALTH_RECHECK_SECRET" \
+            https://zero.codepet.ca/api/hub/projects/recheck

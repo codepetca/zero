@@ -175,6 +175,15 @@ export function createHubListingsStore(pool) {
     return row ? {repositoryUrl:row.repository_url, pagesUrl:row.pages_url} : null;
   }
 
+  // Stable forward scan; the checker persists its cursor and wraps at the end.
+  async function listHealthCandidates(after = null, limit = 100) {
+    if (after !== null && !/^[1-9][0-9]{0,18}$/.test(after) || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('Invalid scan');
+    const {rows} = await pool.query(`SELECT account_id, ${fields} FROM ${table}
+      WHERE listed_order IS NOT NULL AND ($1::bigint IS NULL OR listed_order > $1::bigint)
+      ORDER BY listed_order LIMIT $2`, [after, limit]);
+    return rows.map(row => ({...project(row), accountId:row.account_id, order:String(row.listed_order)}));
+  }
+
   async function listedForPlay(repositoryId, runId) {
     // A repository can have older rows under a previous owner's account.
     // Compare the full publication reference and bind the live owner before use.
@@ -183,7 +192,7 @@ export function createHubListingsStore(pool) {
     return rows.map(row => ({...project(row), accountId:row.account_id, order:row.listed_order}));
   }
 
-  return {savePublication, manage, rename, owned, mine, discover, stillListed, listedPublication, listedForPlay};
+  return {savePublication, manage, rename, owned, mine, discover, stillListed, listedPublication, listedForPlay, listHealthCandidates};
 }
 
 export function configuredListingsStore(env = process.env) {

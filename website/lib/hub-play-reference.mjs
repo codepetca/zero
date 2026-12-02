@@ -6,7 +6,12 @@ import {canonicalPagesUrl} from './hub-project-status.mjs';
 
 export function projectPlayRef(lane, record) {
   let id, fields;
-  if (lane === 'listing') {
+  if (lane === 'jam') {
+    if (!/^jam-(?:[1-9][0-9]{0,19}|zero-[a-f0-9]{32})(?![\s\S])/.test(record.eventId || '') ||
+        !/^[1-9][0-9]{0,19}(?![\s\S])/.test(record.participantId || '') || !/^[a-f0-9]{64}(?![\s\S])/.test(record.revision || '')) return;
+    const digest = createHash('sha256').update(JSON.stringify([record.eventId, record.participantId, record.revision])).digest('hex');
+    return `1.jam.${record.eventId}.${digest}.${record.participantId}`;
+  } else if (lane === 'listing') {
     if (!record.pagesUrl || canonicalPagesUrl(record.repositoryUrl) !== record.pagesUrl) return;
     id = record.repositoryId;
     fields = [record.accountId, record.repositoryUrl, record.pagesUrl, record.commit, String(record.runId)];

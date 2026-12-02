@@ -100,3 +100,21 @@ export async function publicListingPlayUrl(entry, {signal, readPublic = publicRe
     if (await liveMarker(canonical,readPublic,probeSignal) === receiptMarker(entry)) return canonical;
   } catch { /* Keep the repository card if Play cannot be confirmed. */ }
 }
+
+// A failed marker is not proof that the page is broken: it can also be a
+// different publication or an unavailable provider. Only a direct 404/410
+// from the canonical page is definitive. Never grant Play on page status alone.
+export async function observeListingPlay(entry, {signal, readPublic=publicReadiness, pageReader}) {
+  const canonical = canonicalPagesUrl(entry.repositoryUrl);
+  if (!canonical || canonical !== entry.pagesUrl || typeof pageReader !== 'function') return {siteStatus:'unknown'};
+  let markerMatches = false;
+  try {
+    const probeSignal = AbortSignal.any([signal, AbortSignal.timeout(2500)]);
+    markerMatches = await liveMarker(canonical,readPublic,probeSignal) === receiptMarker(entry);
+  } catch { /* A missing marker or provider failure does not establish health. */ }
+  if (signal.aborted) return {siteStatus:'unknown'};
+  let pageStatus = 'unknown';
+  try { pageStatus = await pageReader(canonical,{signal}); } catch { /* Advisory only. */ }
+  if (pageStatus === 'unreachable') return {siteStatus:'unreachable'};
+  return {siteStatus:markerMatches && pageStatus === 'reachable' ? 'reachable' : 'unknown'};
+}

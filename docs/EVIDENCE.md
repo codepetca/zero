@@ -1,3 +1,18 @@
+# Game Jam gallery and Play availability — 2026-12-02
+
+The local `codex/fast-jam-gallery` change starts at `edf21b666`. The Game Jam
+page reads eligible cards from the registry in pages of 30. Game Jam and
+Published Projects cards use the shared guarded Play launcher, and an optional
+Postgres store records availability separately from visibility and Play counts.
+
+GPT-6.2 Astra and GPT-6.2 Sol at high reasoning independently reviewed
+`03db5f1ae` for authority/correctness and compatibility/rollout. Astra reviewed
+the two remediation deltas through `e9671b612` and confirmed the final
+implementation fixes. The final listing test also asserts the successful-path
+ordering of membership and visibility. Review used four launches and two
+remediation batches. See [verification](VERIFICATION.md#game-jam-gallery-and-play-availability--2026-12-02)
+and [operator setup](ZEROJAMS-OPERATIONS.md#game-jam-gallery-and-play-availability).
+
 # Game Jam late submissions — 2026-12-01
 
 The organizer can set or clear a late deadline from **Edit schedule**, including

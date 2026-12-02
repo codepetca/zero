@@ -17,6 +17,7 @@ import {jamsPreviewAvailable} from './jams-visibility.mjs';
 import {createHubRequestDeadline} from './hub-request-deadline.mjs';
 import {createOpensStore,listingOpenId} from './hub-opens.mjs';
 import {projectPlayRef} from './hub-play-reference.mjs';
+import {readPlayHealth} from './play-health-store.mjs';
 
 export const PROJECT_PAGE_SIZE = 24;
 const SCAN_LIMIT = 96;
@@ -104,14 +105,17 @@ function selectCandidates(projectRecords, catalog, search, dates) {
   return candidates;
 }
 
-function listingDto(entry, visibility, env, opens) {
+function listingDto(entry, visibility, env, opens, site) {
   const winner = jamsPreviewAvailable(env) && visibility?.isGameJamWinner?.(entry.repositoryId, entry.accountId);
+  const playRef=projectPlayRef('listing',entry);
   return {id:entry.repositoryId,title:entry.title,author:entry.author,repositoryUrl:entry.repositoryUrl,
     identity:hash([entry.repositoryId,entry.accountId,entry.repositoryUrl,entry.pagesUrl,entry.commit,entry.runId]),
-    playRef:projectPlayRef('listing',entry),
+    playRef,
     ...(Number.isSafeInteger(opens) && opens >= 0 ? {opens} : {}),
     stars:entry.feedback?.stars ?? null, issuesEnabled:entry.feedback?.issuesEnabled ?? null,
-    ...(entry.playUrl ? {pagesUrl:entry.playUrl, thumbnail:listingThumbnailPath(entry.repositoryId, entry.commit)} : {}),
+    ...(playRef ? {thumbnail:listingThumbnailPath(entry.repositoryId, entry.commit)} : {}),
+    ...(entry.playUrl ? {pagesUrl:entry.playUrl} : {}),
+    ...(site ? {site} : {}),
     ...(winner ? {gameJamWinner:true} : {})};
 }
 
@@ -121,7 +125,7 @@ export async function hubProjectPageResponse(request, {env=process.env, catalogR
   visibilityReader=readJamHubVisibility, destinationReader, pagesBindingReader, projects:projectRecords=projects,
   previews:previewRecords=previews, authors:authorRecords=authors, releaseDates=sharedGameDates,
   getStore=configuredListingsStore, listingDestinationReader, playReader, opensStore=createOpensStore({env}),
-  responseBudgetMs=18_000, decisionNow=Date.now}={}) {
+  responseBudgetMs=18_000, decisionNow=Date.now, getHealthStore}={}) {
   const params = new URL(request.url).searchParams;
   const search = (params.get('q') ?? '').trim();
   const cursorValue = params.get('cursor');
@@ -253,7 +257,9 @@ export async function hubProjectPageResponse(request, {env=process.env, catalogR
       } catch { deadline.check(); }
       finally { counterDeadline.dispose(); }
     }
-    // Confirm the publication is still listed after destination and counter reads.
+    const refs=verifiedListings.map(entry=>projectPlayRef('listing',entry)).filter(Boolean);
+    const health=await readPlayHealth(refs,{env,signal:deadline.signal,getStore:getHealthStore});
+    // Confirm the publication is still listed after the optional reads.
     const currentOrders = new Set(verifiedListings.length
       ? (await deadline.run(()=>store.stillListed(verifiedListings)))
         .map(entry=>entry.order) : []);
@@ -268,7 +274,7 @@ export async function hubProjectPageResponse(request, {env=process.env, catalogR
     const result = {schema:1,maintained:page.flatMap(item=>
       item.project?[{...item.project,playRef:projectPlayRef('maintained',item.project)}]:[]),
       catalog:projectedCatalog,presentation:presentationFor(projectedCatalog,previewRecords,authorRecords),
-      listings:page.flatMap(item=>item.entry?[listingDto(item.entry,final,env,opens.get(listingOpenId(item.entry)))]:[]),
+      listings:page.flatMap(item=>item.entry?[listingDto(item.entry,final,env,opens.get(listingOpenId(item.entry)),health?.get(projectPlayRef('listing',item.entry)))]:[]),
       order:page.map(item=>item.key),next};
     deadline.check();
     assertJamVisibilityTime(final,decisionNow,env);

@@ -16,6 +16,10 @@ type Source = {repositoryUrl:string;commit:string};
 type Repository = {id:string;ownerId:string;fullName:string;commit?:string};
 type Manifest = {type:'game'|'app';title:string;summary:string;theme:string;rules:string;eligibility:string;websiteUrl?:string;timezone:string;schedule:Record<string,string>;style?:{theme:string;backdrop:string}};
 type Entry = {participantId:string;login:string;title:string;description:string;demoUrl?:string;instructions?:string;repository:Repository;submittedAt:string;status?:string;winner?:boolean;moderatedBy?:string;reason?:string};
+type GalleryCard = Pick<Entry,'participantId'|'login'|'title'|'submittedAt'|'winner'> & {
+  description?:string;instructions?:string;playRef:string;playable:boolean;sourceLabel?:string;hasDemo?:boolean;
+  siteStatus?:'reachable'|'unreachable'|'unknown';
+};
 type Event = Manifest & {creator?:{id:string;login:string};id:string;revision:string|null;approvalHistory?:{revision:string;approvedAt:string;manifest:Manifest}[];approvalMode?:string;reviewStatus:string;moderation:{status:string;reason?:string};registrationOpen:boolean;submissionsOpen:boolean;galleryRevealed?:boolean;participantCount:number;participantLimit:number;galleryIncomplete?:boolean;participants:{id:string;login:string}[];entries:Entry[];updatedAt:string};
 type PublishProgress = {firstAcceptedAt:string|null;latestAcceptedAt:string|null;checkpointMet:boolean|null};
 type OrganizerProgress = PublishProgress & {participantId:string;login:string};
@@ -756,10 +760,31 @@ export function JamOrganizer({id}:{id:string}) {
     </>}
   </>;
 }
-function JamGalleryEntries({event,moderation}:{event:Event;moderation?:(entry:Entry)=>ReactNode}) {
+function gameGalleryLink(ref:string,action?:'source'|'demo') {
+  return `/hub/play?${new URLSearchParams(action?{ref,action}:{ref})}`;
+}
+function JamGalleryEntries({event,cards,moderation}:{event:Event;cards?:GalleryCard[];moderation?:(entry:Pick<Entry,'participantId'>)=>ReactNode}) {
   const isGame=event.type==='game';
   return <ul className={isGame?`jam-game-gallery ${styles.cards} ${styles.projectCards} ${styles.compactProjectCards}`:'jam-entries'}>
-    {event.entries.map(entry=>{
+    {(cards??event.entries).map(entry=>{
+      if ('playRef' in entry) {
+        const unavailable = entry.siteStatus==='unreachable';
+        return <li key={entry.participantId}>
+          <HubProjectCard compact title={entry.title} description={entry.description??''} author={entry.login}
+            fallbackPlayHref={entry.playable?gameGalleryLink(entry.playRef):undefined}
+            retryableUnavailable={unavailable} details={identity=><>
+              {identity}
+              {entry.description&&<p className="jam-prose">{entry.description}</p>}
+              {entry.instructions&&<p className="jam-prose">{entry.instructions}</p>}
+              {unavailable&&<p className="jam-muted">Game temporarily unavailable. Select Play to check again.</p>}
+              <a href={gameGalleryLink(entry.playRef,'source')} target="_blank" rel="noopener noreferrer">{entry.sourceLabel??'Project source'}</a>
+              {entry.hasDemo&&<> · <a href={gameGalleryLink(entry.playRef,'demo')} target="_blank" rel="noopener noreferrer">Open demo</a></>}
+            </>}>
+            {moderation?.(entry)}
+          </HubProjectCard>
+          {entry.winner&&<span className={`jam-game-winner ${styles.winnerBadge}`}>Game Jam winner</span>}
+        </li>;
+      }
       const repositoryHref=`https://github.com/${entry.repository.fullName}`;
       const sourceHref=entry.repository.commit?`${repositoryHref}/tree/${entry.repository.commit}`:repositoryHref;
       const source=<a href={sourceHref} target="_blank" rel="noopener noreferrer">{entry.repository.commit?'Exact source':'Project source'}</a>;
@@ -772,7 +797,7 @@ function JamGalleryEntries({event,moderation}:{event:Event;moderation?:(entry:En
       // Keep those accessible in details and reserve Play for checked sites.
       const playHref=entry.repository.commit?undefined:entry.demoUrl;
       return <li key={entry.participantId}>{isGame?<>
-        <HubProjectCard compact showPlay title={entry.title} description={entry.description} author={entry.login}
+        <HubProjectCard compact title={entry.title} description={entry.description} author={entry.login}
           repositoryHref={repositoryHref} playHref={playHref} details={()=> <>
             {details}{source}
             {!playHref&&entry.demoUrl&&<> · <a href={entry.demoUrl} target="_blank" rel="noopener noreferrer">Open demo</a></>}
@@ -797,10 +822,18 @@ export function JamDetail({id}:{id:string}) {
   const [moderationNotice,setModerationNotice]=useState<{id:string;userId:string}|null>(null);
   const [cancelNotice,setCancelNotice]=useState<{id:string;userId:string}|null>(null);
   const cursor=page.id===id?page.cursor:null,previous=page.id===id?page.previous:[];
-  const path=`/api/jams/${encodeURIComponent(id)}?view=gallery${cursor?`&cursor=${encodeURIComponent(cursor)}`:''}`;
+  const path=`/api/jams/${encodeURIComponent(id)}?view=gallery-cards${cursor?`&cursor=${encodeURIComponent(cursor)}`:''}`;
   const currentIdentity=useRef(identity);
   currentIdentity.current=identity;
-  const {data,error,loading,refresh}=useResource<Detail & {nextCursor:string|null}>(path,true,true);
+  const {data,error,loading,refresh}=useResource<Detail & {nextCursor:string|null;galleryCards?:GalleryCard[];galleryPage?:{offset:number;total:number}}>(path,true,true);
+  const galleryHeading=useRef<HTMLHeadingElement>(null);
+  const focusOnPage=useRef(false);
+  useEffect(()=>{
+    if(data&&focusOnPage.current&&galleryHeading.current) {
+      focusOnPage.current=false;
+      galleryHeading.current.focus();
+    }
+  },[data]);
   const now=useJamClock(data?.event.schedule,()=>{
     if(cursor)setPage({id,cursor:null,previous:[]});
     else void refresh();
@@ -823,11 +856,12 @@ export function JamDetail({id}:{id:string}) {
   const isGame=event?.type==='game';
   const time=now??Date.now();
   const gameState=event&&isGame?gameJamState(event,time):null;
-  const entries=event?.entries??[];
+  const cards=data?.galleryCards;
+  const entries=cards??event?.entries??[];
   // Some imported jams published entries immediately. Preserve pagination
   // and recovery even when verification has removed every entry on one page.
   const importedGallery=Boolean(event&&isGame&&!event.schedule.galleryRevealAt&&event.revision&&
-    (cursor||data?.nextCursor||event.galleryIncomplete));
+    (entries.length||cursor||data?.nextCursor||event.galleryIncomplete));
   const ownerEntry=user&&data?.entry?.participantId===user.id?data.entry:null;
   const registration=user&&data?.registration?.id===user.id?data.registration:null;
   const checkpointProgress=registration?data?.checkpointProgress:undefined;
@@ -846,19 +880,40 @@ export function JamDetail({id}:{id:string}) {
     return ()=>window.removeEventListener('focus',onFocus);
   },[canRefreshParticipation,refresh]);
 
+  function changeGalleryPage(cursor:string|null,previous:(string|null)[]) {
+    focusOnPage.current=true;
+    setPage({id,cursor,previous});
+  }
+  const paging=data?.galleryPage;
+  const nextCursor=data?.nextCursor;
+  const hasMore=Boolean(previous.length||nextCursor);
+  const firstEntry=(paging?.offset??0)+1;
+  const lastEntry=firstEntry+entries.length-1;
+  const entryRange=firstEntry===lastEntry?String(firstEntry):`${firstEntry}–${lastEntry}`;
+  const galleryNav=(label:string)=><nav className="jam-gallery-pages" aria-label={label}>
+    {previous.length>0&&<button type="button" disabled={loading}
+      onClick={()=>changeGalleryPage(previous.at(-1)??null,previous.slice(0,-1))}>Previous page</button>}
+    {nextCursor&&<button type="button" disabled={loading} onClick={()=>changeGalleryPage(nextCursor,[...previous,cursor])}>Next page</button>}
+  </nav>;
   const gallery=event&&data&&(!isGame||gameState?.released||importedGallery)?<section className="jam-gallery" aria-labelledby="jam-gallery">
-    <h2 id="jam-gallery" tabIndex={-1}>{isGame?'Play Jams':'Submitted work'}</h2>
+    <div className="jam-gallery-heading">
+      <h2 id="jam-gallery" ref={galleryHeading} tabIndex={-1}>{isGame?'Play Jams':'Submitted work'}</h2>
+      {paging&&paging.total>0&&<div className="jam-gallery-pages">
+        <span>{entryRange} of {paging.total} entries</span>
+        {hasMore&&galleryNav('Gallery pages')}
+      </div>}
+    </div>
     {event.galleryIncomplete&&<div className="jam-notice">
       <p role="status">Some submissions could not be verified. Try again later to see the complete gallery.</p>
       <button type="button" disabled={loading} onClick={()=>void refresh()}>Retry verification for this page</button>
     </div>}
-    {entries.length?<JamGalleryEntries event={event} moderation={user&&(data.canMaintain||data.canHostRemoveEntry)?entry=>
+    {entries.length?<JamGalleryEntries event={event} cards={cards} moderation={user&&(data.canMaintain||data.canHostRemoveEntry)?entry=>
       <EntryModeration key={identity} id={id} participantId={entry.participantId} onChanged={refreshAfterModeration} host={!data.canMaintain}/>:undefined}/>
       :<p>{!isGame&&event.schedule.galleryRevealAt&&Date.parse(event.schedule.galleryRevealAt)>time
         ?'The gallery opens after submissions close, at the time shown in the schedule.'
         :event.galleryIncomplete?'No verified submissions are available right now.'
         :data.nextCursor||previous.length?'No visible submissions on this page.':'No submissions are available to display.'}</p>}
-    {(cursor||previous.length>0||data.nextCursor)&&<div className="jam-actions">
+    {paging?(hasMore&&galleryNav('Gallery pages below entries')):(cursor||previous.length>0||data.nextCursor)&&<div className="jam-actions">
       {cursor&&<button type="button" disabled={loading} onClick={()=>setPage({id,cursor:null,previous:[]})}>Start gallery again</button>}
       {previous.length>0&&<button type="button" disabled={loading} onClick={()=>setPage({id,cursor:previous.at(-1)??null,previous:previous.slice(0,-1)})}>Previous gallery page</button>}
       {data.nextCursor&&<button type="button" disabled={loading} onClick={()=>setPage({id,cursor:data.nextCursor,previous:[...previous,cursor]})}>Next gallery page</button>}
@@ -880,7 +935,7 @@ export function JamDetail({id}:{id:string}) {
   const tracksToday=calendarEnd?time<calendarEnd+3*86_400_000:true;
   return <>
     {organizer&&<OrganizerSummary id={id} detail={data}/>}
-    {isGame?<JamHero id={id} event={event} now={now} detail={{...data,registration,entry:ownerEntry,checkpointProgress}} showGallery={Boolean(gameState?.released)} hasGames={Boolean(entries.length)} winner={winner}/>
+    {isGame?<JamHero id={id} event={event} now={now} detail={{...data,registration,entry:ownerEntry,checkpointProgress}} showGallery={Boolean(gameState?.released||importedGallery)} hasGames={Boolean(entries.length)} winner={winner}/>
       :<AppJamHero id={id} event={event} now={now}/>}
     {moderationReceipt}{cancellationReceipt}
     {error&&<Retry error={error} loading={loading} refresh={refresh}/>}

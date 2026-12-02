@@ -6,7 +6,7 @@ import {Pool} from 'pg';
 import {claimPublicHubRequest, hubListingsResponse, hubPublicListingsResponse, readProjectListingPage} from '../lib/hub-listings-http.mjs';
 import {createHubListingsStore} from '../lib/hub-listings-store.mjs';
 import {hubProjectPageResponse} from '../lib/hub-project-page.mjs';
-import {checkListingToken, publicListingPlayUrl, verifyListingPublication} from '../lib/hub-listings-verification.mjs';
+import {checkListingToken, observeListingPlay, publicListingPlayUrl, verifyListingPublication} from '../lib/hub-listings-verification.mjs';
 import {hubConfig, newSession} from '../lib/hub-github-auth.mjs';
 import app from '../../extension/src/github-app/config.json' with {type:'json'};
 
@@ -294,6 +294,21 @@ test('public Play links require the expected direct Pages marker', async () => {
   assert.equal(await publicListingPlayUrl(canonical, playOptions), receipt.pagesUrl);
   assert.equal(await publicListingPlayUrl(canonical, {...playOptions,
     readPublic:async()=>Response.redirect('https://new.example.test/')}), undefined);
+});
+
+test('listing health distinguishes a missing page from marker and provider failures', async()=>{
+  const entry={...receipt,accountId:'6'};
+  const observe=(readPublic,pageStatus)=>observeListingPlay(entry,{signal,readPublic,pageReader:async url=>{
+    assert.equal(url,entry.pagesUrl); return pageStatus;
+  }});
+  const matching=async()=>new Response(commit+'\n321');
+  const mismatch=async()=>new Response('different publication');
+  const outage=async()=>{throw new Error('provider unavailable');};
+  assert.equal((await observe(matching,'reachable')).siteStatus,'reachable');
+  assert.equal((await observe(mismatch,'reachable')).siteStatus,'unknown');
+  assert.equal((await observe(outage,'unknown')).siteStatus,'unknown');
+  assert.equal((await observe(outage,'unreachable')).siteStatus,'unreachable');
+  assert.equal((await observe(matching,'unreachable')).siteStatus,'unreachable');
 });
 
 const database = process.env.ZERO_HUB_LISTINGS_TEST_DATABASE;
