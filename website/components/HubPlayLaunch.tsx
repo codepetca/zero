@@ -20,6 +20,10 @@ export function HubPlayLaunch({reference,action}:{reference:string|null;action?:
         if (!response.ok) throw new Error('unavailable');
         const result = await response.json();
         if (controller.signal.aborted) return;
+        if (!action && result.siteStatus === 'unreachable') {
+          setError('This game is temporarily unavailable. Try again shortly.');
+          return;
+        }
         if (typeof result.url !== 'string' || new URL(result.url).protocol !== 'https:') throw new Error('unavailable');
         if (!action && parseProjectPlayRef(reference)?.lane === 'listing') recordListingPlayOpen(reference);
         else if (!action && typeof result.projectId === 'string') recordPlayOpen(result.projectId);

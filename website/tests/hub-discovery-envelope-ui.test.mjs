@@ -147,7 +147,9 @@ test('published cards use stored health and recheck only through the guarded Pla
   assert.equal(broken.fallbackPlayHref,`/hub/play?ref=${publishedRef}`);
   assert.equal(broken.playHref,undefined);
   assert.equal(broken.retryableUnavailable,true);
-  assert.equal(broken.details('Author').props.feedback.site.status,'unreachable');
+  const details=broken.details('Author').props;
+  assert.equal(details.feedback.site.status,'unreachable');
+  assert.equal(details.playHref,`https://zero.codepet.ca/hub/play?ref=${publishedRef}`);
   assert.equal(broken.image,thumbnail);
   assert.equal(readiness(h,publishedRef),undefined);
   assert.equal(h.calls.some(call=>call.url.includes('/discover')),false);

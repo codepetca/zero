@@ -457,8 +457,8 @@ before returning its destination. Unknown availability never removes a card.
 Play checks the selected Jam entry or Published Project. A confirmed missing
 canonical Pages URL can be recorded for the exact publication, and a later
 successful check clears that status. A timeout, provider outage, or an
-unverifiable deployment is uncertain. Direct probes establish reachability
-only. Reviewed noncanonical destinations can still open through the guarded
+unverifiable deployment does not replace the last definitive observation.
+Direct probes establish reachability only. Reviewed noncanonical destinations can still open through the guarded
 launcher after binding; the checker does not fetch them.
 
 The optional availability database is separate from the jam registry. Apply
@@ -477,7 +477,9 @@ after checking its request budget against the number of active publications.
 At five claims per hourly run the ceiling is 120 checks per day. The deadline,
 provider failures, and scheduler timing can reduce actual throughput. The job
 rotates through Jam and Published Project records, checks canonical Pages
-destinations only, and reports aggregate results without project URLs.
+destinations only, and reports aggregate results without project URLs. It
+defers a ref it cannot resolve for a day and prunes refs unseen for 30 days
+in bounded batches.
 Disable the workflow variable to stop background verification. Disable
 `ZERO_PLAY_HEALTH_ENABLED` to stop reading and writing health. These switches
 do not change the jam registry or the visibility gates on Play.

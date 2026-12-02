@@ -25,15 +25,17 @@ export function createPlayHealthStore(pool) {
     if (checked < started) throw new Error('Invalid observation time');
     await pool.query(`INSERT INTO zero_play_health.observations (ref,status,started_at,checked_at,next_due)
       VALUES ($1,$2,$3,$4,$4::timestamptz + CASE WHEN $2 = 'unknown' THEN interval '1 hour' ELSE interval '1 day' END)
-      ON CONFLICT (ref) DO UPDATE SET status=EXCLUDED.status, started_at=EXCLUDED.started_at,
-      checked_at=EXCLUDED.checked_at, next_due=EXCLUDED.next_due
+      ON CONFLICT (ref) DO UPDATE SET
+      status=CASE WHEN EXCLUDED.status='unknown' AND zero_play_health.observations.status IN ('reachable','unreachable') THEN zero_play_health.observations.status ELSE EXCLUDED.status END,
+      checked_at=CASE WHEN EXCLUDED.status='unknown' AND zero_play_health.observations.status IN ('reachable','unreachable') THEN zero_play_health.observations.checked_at ELSE EXCLUDED.checked_at END,
+      started_at=EXCLUDED.started_at, next_due=EXCLUDED.next_due, last_seen_at=clock_timestamp()
       WHERE zero_play_health.observations.started_at IS NULL OR
         zero_play_health.observations.started_at < EXCLUDED.started_at`, [ref,status,started,checked]);
   }
   async function enqueue(refs) {
     if (!Array.isArray(refs) || refs.length > 250 || refs.some(ref => !validRef(ref))) throw new Error('Invalid references');
     if (refs.length) await pool.query(`INSERT INTO zero_play_health.observations (ref) SELECT DISTINCT unnest($1::text[])
-      ON CONFLICT (ref) DO NOTHING`, [refs]);
+      ON CONFLICT (ref) DO UPDATE SET last_seen_at=clock_timestamp()`, [refs]);
   }
   async function claim(limit, leaseId) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 10 || !/^[a-f0-9-]{36}$/.test(leaseId)) throw new Error('Invalid claim');
@@ -45,20 +47,24 @@ export function createPlayHealthStore(pool) {
       FROM candidates c WHERE h.ref=c.ref RETURNING h.ref`, [limit,leaseId]);
     return rows.map(row=>row.ref);
   }
-  async function finish(ref, leaseId, {status,startedAt,checkedAt}) {
+  async function finish(ref, leaseId, {status,startedAt,checkedAt}, {defer=false}={}) {
     if (!validRef(ref) || !validStatus(status) || !/^[a-f0-9-]{36}$/.test(leaseId)) throw new Error('Invalid observation');
     const started=stamp(startedAt), checked=stamp(checkedAt);
     if (checked < started) throw new Error('Invalid observation time');
     await pool.query(`UPDATE zero_play_health.observations SET
-      status=CASE WHEN started_at IS NULL OR started_at < $3 THEN $2 ELSE status END,
-      checked_at=CASE WHEN started_at IS NULL OR started_at < $3 THEN $4 ELSE checked_at END,
-      next_due=CASE WHEN started_at IS NULL OR started_at < $3 THEN $4::timestamptz + CASE WHEN $2='unknown' THEN interval '1 hour' ELSE interval '1 day' END ELSE next_due END,
+      status=CASE WHEN (started_at IS NULL OR started_at < $3) AND NOT ($2='unknown' AND COALESCE(status IN ('reachable','unreachable'),false)) THEN $2 ELSE status END,
+      checked_at=CASE WHEN (started_at IS NULL OR started_at < $3) AND NOT ($2='unknown' AND COALESCE(status IN ('reachable','unreachable'),false)) THEN $4 ELSE checked_at END,
+      next_due=CASE WHEN started_at IS NULL OR started_at < $3 THEN $4::timestamptz + CASE WHEN $2='unknown' AND NOT $6::boolean THEN interval '1 hour' ELSE interval '1 day' END ELSE next_due END,
       started_at=CASE WHEN started_at IS NULL OR started_at < $3 THEN $3 ELSE started_at END,
-      lease_id=NULL, lease_until=NULL WHERE ref=$1 AND lease_id=$5 AND lease_until > clock_timestamp()`, [ref,status,started,checked,leaseId]);
+      lease_id=NULL, lease_until=NULL WHERE ref=$1 AND lease_id=$5 AND lease_until > clock_timestamp()`, [ref,status,started,checked,leaseId,defer]);
   }
-  async function removeClaimed(ref, leaseId, startedAt) {
-    await pool.query(`DELETE FROM zero_play_health.observations WHERE ref=$1 AND lease_id=$2 AND lease_until > clock_timestamp()
-      AND (started_at IS NULL OR started_at < $3)`, [ref,leaseId,stamp(startedAt)]);
+  async function prune() {
+    // Only long-unseen references are eligible; active scans and clicks refresh
+    // the heartbeat. Limit each pass and never remove an active worker lease.
+    await pool.query(`DELETE FROM zero_play_health.observations WHERE ref IN (
+      SELECT ref FROM zero_play_health.observations WHERE last_seen_at < clock_timestamp() - interval '30 days'
+      AND (lease_until IS NULL OR lease_until < clock_timestamp()) ORDER BY last_seen_at LIMIT 100
+      FOR UPDATE SKIP LOCKED)`);
   }
   async function cursor(lane) {
     const {rows} = await pool.query('SELECT position FROM zero_play_health.cursors WHERE lane=$1', [lane]);
@@ -68,7 +74,7 @@ export function createPlayHealthStore(pool) {
     await pool.query(`INSERT INTO zero_play_health.cursors (lane,position) VALUES ($1,$2)
       ON CONFLICT (lane) DO UPDATE SET position=EXCLUDED.position`, [lane,position]);
   }
-  return {getMany,recordObservation,enqueue,claim,finish,removeClaimed,cursor,setCursor};
+  return {getMany,recordObservation,enqueue,claim,finish,prune,cursor,setCursor};
 }
 
 export function configuredPlayHealthStore(env=process.env) {

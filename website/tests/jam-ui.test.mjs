@@ -954,6 +954,17 @@ test('a released gallery remains readable during suspension or cancellation',()=
   }
 });
 
+test('a public imported Game Jam shows its gallery shortcut before submissions close',()=>{
+  const clock={time:Date.parse('2030-01-03T00:00:00Z')};
+  const event={id:'jam-42',type:'game',timezone:'UTC',schedule:{submissionsCloseAt:'2030-01-04T00:00:00Z'},
+    revision:'a',moderation:{status:'active'},registrationOpen:false,submissionsOpen:true,entries:[]};
+  const entry={participantId:'13',login:'student',title:'Early entry',playRef:'archive-ref',playable:false};
+  const h=harness({clock,participateData:{event,galleryCards:[entry],galleryPage:{offset:0,total:1}}});
+  h.setActor(null);
+  const nodes=elements(h.render('JamDetail',{id:event.id}));
+  const hero=nodes.find(node=>node.type?.name==='JamHero');
+  assert.match(renderToStaticMarkup(hero),/href="#jam-gallery">Play Jams/);
+});
 test('an unverified first page of an imported Game Jam still exposes gallery recovery',()=>{
   const event={id:'jam-42',type:'game',timezone:'UTC',schedule:{submissionsCloseAt:'2030-01-04T00:00:00Z'},revision:'a',
     moderation:{status:'active'},registrationOpen:false,submissionsOpen:true,entries:[],galleryIncomplete:true};

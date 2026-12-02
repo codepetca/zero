@@ -14,7 +14,7 @@ test('health writes validate inputs and use observation start for ordering',asyn
 
 test('checker scans trusted sources, uses claims and marks unavailable probes unknown',async()=>{
   const seen=[]; const store={cursor:async()=>null,setCursor:async(...x)=>seen.push(['cursor',...x]),
-    enqueue:async x=>seen.push(['enqueue',...x]),claim:async()=>['ref1','ref2'],
+    prune:async()=>{},enqueue:async x=>seen.push(['enqueue',...x]),claim:async()=>['ref1','ref2'],
     finish:async(...x)=>seen.push(['finish',...x]),removeClaimed:async(...x)=>seen.push(['remove',...x])};
   let count=0;
   const result=await recheckPlayHealth({env:{},store,play:async()=>++count===1?Response.json({siteStatus:'reachable'}):new Response(null,{status:503})});
@@ -34,9 +34,18 @@ test('scheduler endpoint requires its secret and rejects input',async()=>{
 
 test('checker admits only canonical Jam destinations and advances its scan',async()=>{
   const enqueued=[], cursors=[];
-  const store={cursor:async()=>null,setCursor:async(...args)=>cursors.push(args),enqueue:async refs=>enqueued.push(...refs),claim:async()=>[]};
+  const store={cursor:async()=>null,setCursor:async(...args)=>cursors.push(args),prune:async()=>{},enqueue:async refs=>enqueued.push(...refs),claim:async()=>[]};
   const entry={eventId:'jam-101',participantId:'33',revision:'a'.repeat(64),repository:{id:'202',ownerId:'33',fullName:'student/project'},demoUrl:'https://student.github.io/project/'};
   const result=await recheckPlayHealth({env:{ZERO_JAMS_ENABLED:'1'},store,jamFactory:async()=>({listPublicPlayEntries:async()=>[entry,{...entry,participantId:'34',demoUrl:'https://custom.example/'}]})});
   assert.equal(result.status,'ok');assert.equal(enqueued.length,1);assert.match(enqueued[0],/^1\.jam\.jam-101\./);
   assert.deepEqual(cursors,[['jam',null]]);
+});
+
+test('a missing selection is deferred rather than deleted and requeued immediately',async()=>{
+  const completed=[];
+  const store={prune:async()=>{},claim:async()=>['missing'],finish:async(...args)=>completed.push(args)};
+  const result=await recheckPlayHealth({env:{},store,play:async()=>new Response(null,{status:404})});
+  assert.equal(result.status,'ok');
+  assert.equal(completed[0][2].status,'unknown');
+  assert.deepEqual(completed[0][3],{defer:true});
 });

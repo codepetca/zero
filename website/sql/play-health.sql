@@ -8,11 +8,12 @@ CREATE TABLE zero_play_health.observations (
   status text CHECK (status IN ('reachable','unreachable','unknown')),
   started_at timestamptz,
   checked_at timestamptz,
+  last_seen_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   next_due timestamptz NOT NULL DEFAULT '-infinity',
   lease_id uuid,
   lease_until timestamptz,
   CHECK ((status IS NULL AND started_at IS NULL AND checked_at IS NULL) OR
-         (status IS NOT NULL AND started_at IS NOT NULL AND checked_at IS NOT NULL AND checked_at >= started_at)),
+         (status IS NOT NULL AND started_at IS NOT NULL AND checked_at IS NOT NULL)),
   CHECK ((lease_id IS NULL) = (lease_until IS NULL))
 );
 CREATE TABLE zero_play_health.cursors (lane text PRIMARY KEY, position text);

@@ -12,16 +12,14 @@ test('Postgres commits Play observations beside worker leases and keeps the newe
     assert.match(host||'',/^\/tmp\/zero-jams-integration\.[a-zA-Z0-9]+$/);
     assert.match(port||'',/^[1-9][0-9]{0,4}$/);
     assert.equal((await readFile(host+'/.zero-jams-disposable','utf8')).trim(),'zero-jams-test-only');
-    const pool=new Pool({host,port:Number(port),user:userInfo().username,database:'postgres',max:4});
-    let ownsSchema=false;
-    t.after(async()=>{
-      try {if(ownsSchema)await pool.query('DROP SCHEMA zero_play_health CASCADE');}
-      finally {await pool.end();}
-    });
+    const admin=new Pool({host,port:Number(port),user:userInfo().username,database:'postgres',max:1});
+    const database='zero_health_test_'+randomUUID().replaceAll('-','');
+    await admin.query(`CREATE DATABASE ${database}`);
+    const pool=new Pool({host,port:Number(port),user:userInfo().username,database,max:4});
+    t.after(async()=>{await pool.end();try {await admin.query(`DROP DATABASE ${database}`);} finally {await admin.end();}});
     const {rows:[connection]}=await pool.query("SELECT inet_server_addr() AS address, to_regnamespace('zero_play_health') AS schema");
     assert.deepEqual(connection,{address:null,schema:null});
     await pool.query(await readFile(new URL('../sql/play-health.sql',import.meta.url),'utf8'));
-    ownsSchema=true;
     const store=createPlayHealthStore(pool);
     const older=Date.now()-2*86_400_000;
     const olderResult={status:'unreachable',startedAt:older,checkedAt:older+10};
@@ -42,6 +40,26 @@ test('Postgres commits Play observations beside worker leases and keeps the newe
     assert.equal((await store.getMany([first])).get(first).status,'reachable');
 
     await store.recordObservation(second,newerResult);
-    await store.removeClaimed(second,leaseFor(second),olderResult.startedAt);
+    await store.finish(second,leaseFor(second),{...olderResult,status:'unknown'},{defer:true});
     assert.equal((await store.getMany([second])).get(second).status,'reachable');
+    const before=(await store.getMany([first])).get(first);
+    await store.recordObservation(first,{status:'unknown',startedAt:older+50,checkedAt:older+60});
+    assert.deepEqual((await store.getMany([first])).get(first),before);
+    await store.recordObservation(first,{status:'unreachable',startedAt:older+70,checkedAt:older+80});
+    assert.equal((await store.getMany([first])).get(first).status,'unreachable');
+    // Repeated discovery of missing entries must not put them back at the head.
+    await pool.query("UPDATE zero_play_health.observations SET next_due=clock_timestamp()+interval '1 day'");
+    const missing=Array.from({length:6},(_,i)=>`missing-${i}`);
+    await store.enqueue(missing);
+    const lease=randomUUID(), initial=await store.claim(5,lease);
+    assert.equal(initial.length,5);
+    for (const ref of initial) await store.finish(ref,lease,{status:'unknown',startedAt:Date.now(),checkedAt:Date.now()},{defer:true});
+    await store.enqueue(missing);
+    const next=await store.claim(5,randomUUID());
+    assert.equal(next.length,1);assert.equal(next[0],missing.find(ref=>!initial.includes(ref)));
+    const deferred=await pool.query('SELECT status, next_due > clock_timestamp() AS deferred FROM zero_play_health.observations WHERE ref=$1',[initial[0]]);
+    assert.deepEqual(deferred.rows[0],{status:'unknown',deferred:true});
+    await pool.query("UPDATE zero_play_health.observations SET last_seen_at=clock_timestamp()-interval '31 days' WHERE ref=$1",[second]);
+    await store.prune();
+    assert.equal((await store.getMany([second])).has(second),false);
   });

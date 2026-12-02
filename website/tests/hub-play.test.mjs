@@ -16,7 +16,7 @@ const shared = {kind:'game',status:'available',id:'game-r11-sample',slug:'sample
   repository:{id:'11',ownerId:'7',url:repositoryUrl},web:project.web};
 const observed = {siteStatus:'reachable'};
 const bound = {repositoryId:'11',ownerId:'7',owner:'student',repo:'sample',repositoryUrl};
-const env = {NODE_ENV:'test',ZERO_HUB_LISTINGS_ENABLED:'1',ZERO_HUB_GITHUB_CLIENT_ID:app.clientId,
+const env = {NODE_ENV:'development',ZERO_JAMS_ENABLED:'1',ZERO_HUB_LISTINGS_ENABLED:'1',ZERO_HUB_GITHUB_CLIENT_ID:app.clientId,
   ZERO_HUB_GITHUB_CLIENT_SECRET:'fixture-only-secret-value',ZERO_HUB_GITHUB_SESSION_SECRET:'11'.repeat(32)};
 const visible = (held=false) => ({revision:sha,observedAt:Date.now(),isHeld:()=>held});
 const options = () => ({env,projectRecords:[project],visibilityReader:async()=>visible(),destinationReader:async()=>bound,
@@ -227,4 +227,51 @@ test('a broken listed page records definitive health without opening or relaxing
   const result=await check(listingRef,{observationReader,healthStore:{recordObservation:async(ref,value)=>writes.push({ref,...value})}});
   assert.equal(result.status,200); assert.equal(result.body.url,null);
   assert.equal(writes.length,1); assert.equal(writes[0].ref,listingRef); assert.equal(writes[0].status,'unreachable');
+});
+
+test('Jam membership is checked after the last slow repository binding with and without health writes',async()=>{
+  const row={eventId:'jam-1',participantId:'7',revision:'b'.repeat(64),repository:{id:'11',ownerId:'7',fullName:'student/sample'},demoUrl:canonical};
+  const ref=projectPlayRef('jam',row);
+  for (const [health,replacement] of [[false,null],[true,{...row,revision:'c'.repeat(64)}]]) {
+    let bindings=0, current=row;
+    const result=await check(ref,{
+      destinationReader:async()=>{if (++bindings===(health?3:2)) current=replacement; return bound;},
+      jamServiceReader:async()=>({readPublicPlayEntry:async()=>current}),
+      jamPagesReader:async()=>({status:'verified',pagesUrl:canonical,repositoryId:'11',ownerId:'7'}),
+      healthStore:health?{recordObservation:async()=>{}}:null
+    });
+    assert.equal(result.status,404);
+  }
+});
+
+test('every Jam action requires both admission switches throughout the request',async()=>{
+  const row={eventId:'jam-1',participantId:'7',revision:'b'.repeat(64),repository:{id:'11',ownerId:'7',fullName:'student/sample',commit:sha},demoUrl:'https://demo.example/game'};
+  const ref=projectPlayRef('jam',row);
+  const setup={jamServiceReader:async()=>({readPublicPlayEntry:async()=>row})};
+  for (const disabled of [{...env,ZERO_JAMS_ENABLED:'0'},{...env,NODE_ENV:'test'}]) {
+    for (const action of [undefined,'source','demo']) {
+      const params=new URLSearchParams({ref}); if(action)params.set('action',action);
+      const response=await hubPlayResponse(new Request('https://zero.example/play?'+params),{...options(),...setup,env:disabled});
+      assert.equal(response.status,404);
+    }
+  }
+  const changing={...env};
+  const result=await hubPlayResponse(new Request('https://zero.example/play?'+new URLSearchParams({ref,action:'source'})),
+    {...options(),...setup,env:changing,destinationReader:async()=>{changing.ZERO_JAMS_ENABLED='0';return bound;}});
+  assert.equal(result.status,404);
+});
+
+test('coalesced checks retain the actual probe start for every waiter and stored observation',async()=>{
+  let finish, wall=1000;
+  const observe=createPlayObservationReader({wallNow:()=>wall,pageReader:()=>new Promise(resolve=>{finish=resolve;})});
+  const first=observe(listingRef,'maintained',entry,canonical);
+  wall=2000;
+  const second=observe(listingRef,'maintained',entry,canonical);
+  await new Promise(resolve=>setImmediate(resolve)); finish('unreachable');
+  assert.equal((await first).startedAt.getTime(),1000);
+  assert.equal((await second).startedAt.getTime(),1000);
+  const writes=[];
+  await check(listingRef,{observationReader:async()=>({siteStatus:'unreachable',startedAt:new Date(1000)}),
+    healthStore:{recordObservation:async(_ref,value)=>writes.push(value)}});
+  assert.equal(writes[0].startedAt.getTime(),1000);
 });

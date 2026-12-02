@@ -16,6 +16,7 @@ import {playLink, selectReleases} from './sharing-client.mjs';
 import {createJamRuntime} from './jams-runtime.mjs';
 import {createJamPagesRuntimeReader} from './jam-pages-runtime.mjs';
 import {configuredPlayHealthStore} from './play-health-store.mjs';
+import {jamsPreviewAvailable} from './jams-visibility.mjs';
 
 const missing = () => json({error:'Project unavailable.'}, 404);
 const unavailable = () => json({error:'Could not check this project. Try again.'}, 503);
@@ -36,7 +37,7 @@ async function checkPage(url, {signal}) {
 // waiting request owns its own source binding, list membership and Jam decision.
 // A tab closing cannot cancel a probe another tab is about to use.
 export function createPlayObservationReader({pageReader=checkPage, listingPlayReader, listingObservationReader=observeListingPlay,
-  now=()=>performance.now(), cacheMs=30_000}={}) {
+  now=()=>performance.now(), wallNow=Date.now, cacheMs=30_000}={}) {
   const ready = new Map(), pending = new Map();
   return async (ref, lane, record, url) => {
     const cached = ready.get(ref);
@@ -44,6 +45,7 @@ export function createPlayObservationReader({pageReader=checkPage, listingPlayRe
     ready.delete(ref);
     if (pending.has(ref)) return pending.get(ref);
     if (pending.size >= 4) throw new Error('Site checks are busy.');
+    const startedAt = new Date(wallNow());
     const timeout = createHubRequestDeadline({budgetMs:3500});
     const probe = timeout.run(async signal => {
       if (lane === 'listing') return listingPlayReader
@@ -51,7 +53,7 @@ export function createPlayObservationReader({pageReader=checkPage, listingPlayRe
         : (await listingObservationReader(record, {signal,pageReader})).siteStatus;
       return pageReader(url, {signal});
     }).catch(()=>'unknown').then(siteStatus => {
-      const result = {siteStatus, expires:now()+(cacheMs || 30_000)};
+      const result = {siteStatus, startedAt, expires:now()+(cacheMs || 30_000)};
       if (siteStatus === 'reachable' && cacheMs > 0) {
         ready.set(ref, result);
         if (ready.size > 128) ready.delete(ready.keys().next().value);
@@ -75,6 +77,8 @@ export async function hubPlayResponse(request, {env=process.env, visibilityReade
   const action = query.get('action');
   if (!parsed || query.size !== (action ? 2 : 1) || action && (parsed.lane !== 'jam' || !['source','demo'].includes(action))) return json({error:'Invalid Play request.'},400);
   const {lane,id,runId} = parsed;
+  const jamEnabled = () => jamsPreviewAvailable(env) && env.ZERO_JAMS_ENABLED === '1';
+  if (lane === 'jam' && !jamEnabled()) return missing();
   const background = request.headers.get('X-ZeroHub-Background') === '1';
   const observe = observationReader ?? (background ? readObservation : readFreshObservation);
   if (background && backgroundChecks >= 2) return unavailable();
@@ -170,11 +174,11 @@ export async function hubPlayResponse(request, {env=process.env, visibilityReade
     // Reviewed noncanonical URLs are browser destinations. Only the canonical
     // GitHub-controlled address is eligible for a server-side health request.
     const canonical = canonicalPagesUrl(lane === 'listing' ? record.repositoryUrl : target.repositoryUrl);
-    const startedAt = new Date();
+    const invocationStartedAt = new Date();
     let observation = !action && url === canonical
       ? await deadline.run(()=>observe(ref,lane,record,url))
       : {siteStatus:'not-checked'};
-    if (lane === 'jam' && !jamPagesVerified && observation.siteStatus !== 'unreachable') observation = {siteStatus:'unknown'};
+    if (lane === 'jam' && !jamPagesVerified && observation.siteStatus !== 'unreachable') observation = {...observation,siteStatus:'unknown'};
     if (lane === 'listing') {
       if (!await deadline.run(signal=>listingReader(record,{signal})) ||
           !(await deadline.run(()=>store.stillListed([record]))).length) return missing();
@@ -195,7 +199,7 @@ export async function hubPlayResponse(request, {env=process.env, visibilityReade
       // Bound optional persistence; order by observation start so an older slow
       // check cannot replace a newer one. Recheck authority after waiting.
       let timer;
-      const write = Promise.resolve().then(()=>healthStore.recordObservation(ref,{status:observation.siteStatus,startedAt,checkedAt:new Date()})).catch(()=>{});
+      const write = Promise.resolve().then(()=>healthStore.recordObservation(ref,{status:observation.siteStatus,startedAt:observation.startedAt ?? invocationStartedAt,checkedAt:new Date()})).catch(()=>{});
       try { await Promise.race([write,new Promise(resolve=>{timer=setTimeout(resolve,1000);})]); }
       finally { clearTimeout(timer); }
       deadline.check();
@@ -210,6 +214,14 @@ export async function hubPlayResponse(request, {env=process.env, visibilityReade
       final = await deadline.run(readVisibility);
       if (!hubTargetVisible(target,final)) return missing();
     }
+    // The subject lookup is deliberately after the last slow destination and
+    // visibility work. A withdrawal or replacement during either cannot launch.
+    if (lane === 'jam') {
+      if (!jamEnabled()) return missing();
+      const current = await deadline.run(readJam);
+      if (!current || projectPlayRef('jam',current) !== ref || JSON.stringify(current) !== JSON.stringify(record)) return missing();
+      if (!jamEnabled()) return missing();
+    } else if (lane === 'listing' && !(await deadline.run(()=>store.stillListed([record]))).length) return missing();
     const available = observation.siteStatus === 'reachable' || observation.siteStatus === 'not-checked';
     const freshForMs = observation.expires === undefined ? 30_000 : Math.max(0,Math.floor(observation.expires - performance.now()));
     if (available && freshForMs === 0) return unavailable();

@@ -935,7 +935,7 @@ export function JamDetail({id}:{id:string}) {
   const tracksToday=calendarEnd?time<calendarEnd+3*86_400_000:true;
   return <>
     {organizer&&<OrganizerSummary id={id} detail={data}/>}
-    {isGame?<JamHero id={id} event={event} now={now} detail={{...data,registration,entry:ownerEntry,checkpointProgress}} showGallery={Boolean(gameState?.released)} hasGames={Boolean(entries.length)} winner={winner}/>
+    {isGame?<JamHero id={id} event={event} now={now} detail={{...data,registration,entry:ownerEntry,checkpointProgress}} showGallery={Boolean(gameState?.released||importedGallery)} hasGames={Boolean(entries.length)} winner={winner}/>
       :<AppJamHero id={id} event={event} now={now}/>}
     {moderationReceipt}{cancellationReceipt}
     {error&&<Retry error={error} loading={loading} refresh={refresh}/>}

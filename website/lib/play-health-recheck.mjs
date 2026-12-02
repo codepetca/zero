@@ -35,6 +35,7 @@ export async function recheckPlayHealth({env=process.env, signal, store=configur
         await deadline.run(()=>store.setCursor('jam',page.length===100?page.at(-1):null));
       }
     }
+    await deadline.run(()=>store.prune());
     const leaseId=randomUUID(), refs=await deadline.run(()=>store.claim(5,leaseId));
     const observationReader=createPlayObservationReader({cacheMs:0});
     for (const ref of refs) {
@@ -45,7 +46,7 @@ export async function recheckPlayHealth({env=process.env, signal, store=configur
         const url='https://zero.invalid/api/hub/projects/play?ref='+encodeURIComponent(ref);
         response=await deadline.run(signal=>play(new Request(url,{headers:{'X-ZeroHub-Background':'1'},signal}),{env,observationReader,healthStore:null}));
         attempted++;
-        if (response.status===404) {await deadline.run(()=>store.removeClaimed(ref,leaseId,startedAt));continue;}
+        if (response.status===404) {await deadline.run(()=>store.finish(ref,leaseId,{status:'unknown',startedAt,checkedAt:new Date(now()).toISOString()},{defer:true}));continue;}
         const body=response.ok ? await deadline.run(()=>response.json()) : null;
         const status=['reachable','unreachable'].includes(body?.siteStatus) ? body.siteStatus : 'unknown';
         await deadline.run(()=>store.finish(ref,leaseId,{status,startedAt,checkedAt:new Date(now()).toISOString()}));

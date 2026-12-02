@@ -478,7 +478,8 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
     image={listingThumbnail(item.thumbnail)?item.thumbnail:undefined}
     retryableUnavailable={item.site?.status==='unreachable'} compact
     metric={projectMetric(item.id,{id:item.id,kind:'game',opens:item.opens})}
-    details={identity=><HubProjectDetails title={item.title} repositoryHref={item.repositoryUrl} description="GitHub Pages app"
+    details={identity=><HubProjectDetails title={item.title} repositoryHref={item.repositoryUrl}
+      playHref={playHref?new URL(playHref,'https://zero.codepet.ca').href:undefined} description="GitHub Pages app"
       feedback={{id:item.id,kind:'game',repositoryUrl:item.repositoryUrl,stars:null,
         issuesEnabled:item.issuesEnabled??null,site:item.site??{status:'not-checked'}}}>{identity}</HubProjectDetails>}>
     {item.gameJamWinner && <span className={styles.winnerBadge}>Game Jam winner</span>}
