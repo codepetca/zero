@@ -12,7 +12,7 @@ const JAM = {
   schedule:{registrationClosesAt:'2026-11-25T12:00:00Z',submissionsCloseAt:'2026-11-30T12:00:00Z'}
 };
 
-function fixture({choose='new',choices=[],events=[JAM],send,change,registration=null,hasRegistrationSpace=true,canManageProjects,projectNames,projectNameInput,submittedRepositoryId,leaveRevision,openError,lookup}={}) {
+function fixture({choose='new',choices=[],events=[JAM],checkedAt='2026-11-24T12:00:00Z',send,change,registration=null,hasRegistrationSpace=true,canManageProjects,canOpenLateProjects,projectNames,projectNameInput,submittedRepositoryId,leaveRevision,openError,lookup}={}) {
   const ticket = {session:{accountId:'123',accessToken:'ghu_test'}};
   const calls = {picks:[],inputs:[],prompts:[],writes:[],projectChanges:[],leaves:[],urls:[],status:[],open:[],newProject:0,existing:0,lookups:[]};
   const saved = new Map();
@@ -62,7 +62,7 @@ function fixture({choose='new',choices=[],events=[JAM],send,change,registration=
         assert.equal(options.headers,undefined);
         const summaries=events.map(({id,title,type,revision,registrationOpen,participants,submissionsOpen,schedule,timezone})=>
           ({id,title,type,revision,registrationOpen,participants,submissionsOpen,schedule,timezone}));
-        return Response.json({configured:true,events:summaries,checkedAt:'2026-11-24T12:00:00Z'});
+        return Response.json({configured:true,events:summaries,checkedAt});
       }
       const id = new URL(url).pathname.split('/').at(-2);
       assert.equal(options.headers.Authorization,'Bearer ghu_test');
@@ -75,7 +75,7 @@ function fixture({choose='new',choices=[],events=[JAM],send,change,registration=
       }
       assert.equal(url,`https://zero.codepet.ca/api/desktop/jams/${id}/join`);
       if (options.method==='GET') return Response.json({configured:true,event:events.find(event=>event.id===id),registration,
-        hasRegistrationSpace,canManageProjects,projectRevision:'',projectNames,submittedRepositoryId,leaveRevision});
+        hasRegistrationSpace,canManageProjects,canOpenLateProjects,projectRevision:'',projectNames,submittedRepositoryId,leaveRevision});
       if(options.method==='DELETE') {
         const body=JSON.parse(options.body),check=options.headers['X-Zero-Check-Project-Change']==='1';
         calls.leaves.push({body,check});
@@ -150,6 +150,19 @@ test('a registered student can open the linked repository after registration clo
   assert.equal(f.calls.writes.length,0);
   assert.deepEqual(f.calls.open,[{repositoryUrl:REPO,preferredPath:undefined}]);
   assert.match(f.calls.status[0],/already joined/);
+});
+
+test('a student opens a linked project during the late window without project-management actions',async()=>{
+  const event={...JAM,registrationOpen:false,submissionsOpen:true,participants:[{id:'123'}],
+    schedule:{...JAM.schedule,lateSubmissionsCloseAt:'2026-12-02T12:00:00Z'}};
+  const f=fixture({events:[event],checkedAt:'2026-12-01T12:00:00Z',canOpenLateProjects:true,
+    registration:{status:'joined',repositories:[{id:'456',fullName:'student/moon-game'},{id:'457',fullName:'student/other'}]},
+    lookup:()=>({id:'456',private:false,html_url:REPO})});
+  await f.run();
+  assert.equal(f.calls.picks[0][0].label,`Open jam project · ${JAM.title}`);
+  assert.deepEqual(f.calls.picks[1].map(item=>item.label),['student/moon-game','student/other']);
+  assert.deepEqual(f.calls.open,[{repositoryUrl:REPO,preferredPath:undefined}]);
+  assert.deepEqual(f.calls.projectChanges,[]);
 });
 
 test('a joined student removes a deleted submitted repository without asking GitHub to resolve it',async()=>{

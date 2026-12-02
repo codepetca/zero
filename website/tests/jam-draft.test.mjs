@@ -113,3 +113,12 @@ test('switching a Game Jam draft to App Jam preserves the draft and omits its ch
   assert.deepEqual(app.errors,{});
   assert.equal(app.manifest.schedule.testPublishDueAt,undefined);
 });
+
+test('late submission edits use whole local hours and can be removed',async()=>{
+  const {prepareJamScheduleEdit}=await import('../lib/jam-draft.mjs');
+  const schedule={submissionsCloseAt:'2030-03-16T13:00:00.000Z',lateSubmissionsCloseAt:'2030-03-17T13:00:00.000Z'};
+  assert.deepEqual(prepareJamScheduleEdit(schedule,'America/Toronto',{lateSubmissionsCloseAt:''}).changes,{lateSubmissionsCloseAt:null});
+  assert.deepEqual(prepareJamScheduleEdit(schedule,'America/Toronto',{lateSubmissionsCloseAt:'2030-03-18T09:00'}).changes,{lateSubmissionsCloseAt:'2030-03-18T13:00:00.000Z'});
+  assert.match(prepareJamScheduleEdit(schedule,'America/Toronto',{lateSubmissionsCloseAt:'2030-03-18T09:30'}).errors.lateSubmissionsCloseAt,/whole hour/);
+  assert.match(prepareJamScheduleEdit(schedule,'America/Toronto',{lateSubmissionsCloseAt:'2030-03-16T09:00'}).errors.lateSubmissionsCloseAt,/after submissions close/);
+});

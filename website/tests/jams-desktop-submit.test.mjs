@@ -225,6 +225,55 @@ test('desktop publish verifies only the bound build, keeps authored details and 
   assert.equal((await store.read(event.eventId)).state.entries[participant.id].length,3);
 });
 
+test('desktop publishing can use a late deadline without reopening registration or project changes',async()=>{
+  const {service,setTime}=fixture({scheduleEditsEnabled:true,lateSubmissionEditsEnabled:true,pagesBindingReader:verifiedPages});
+  const {eventId:id,revision}=await register(service,creator,'late-desktop-jam');
+  const root='/api/desktop/jams/'+id;
+  let verificationCalls=0;
+  const options={env,service,fetchImpl:transport(participant,async url=>{
+    verificationCalls++;
+    if(url==='https://api.github.com/repos/student/project/pages')
+      return Response.json({html_url:pagesUrl,public:true,build_type:'workflow'});
+    assert.equal(url,'https://api.github.com/repos/student/project/actions/runs/'+runId);
+    return Response.json(workflowRun);
+  }),readPublishedMarker:async()=>new Response(commit+'\n'+runId)};
+  const submit=body=>postDesktopJamSubmitResponse(desktopRequest(root+'/submit',{body}),id,options);
+  const initial={operationId:'publish-after-regular',revision,repositoryId,pagesUrl,commit,runId,entryRevision:''};
+  setTime('2030-01-05T00:00:00Z');
+  assert.equal((await submit(initial)).status,409);
+  const late='2030-01-06T00:00:00.000Z';
+  const edit=await service.mutate({id,actor:creator,operationId:'enable-late-desktop',action:'edit-schedule',revision,
+    schedule:{lateSubmissionsCloseAt:late}});
+  const {destination}=await (await getDesktopJamProjectResponse(
+    desktopRequest('/api/desktop/jams/project?repositoryId='+repositoryId),options)).json();
+  assert.equal(destination.submissionsOpen,true);
+  assert.equal(destination.submissionsCloseAt,late);
+  assert.equal(destination.revision,edit.revision);
+  const details=await (await getDesktopJamJoinResponse(desktopRequest(root+'/join'),id,options)).json();
+  assert.equal(details.event.registrationOpen,false);
+  assert.equal(details.canOpenLateProjects,true);
+  assert.equal(details.canManageProjects,undefined);
+  assert.equal(details.leaveRevision,undefined);
+  assert.equal(details.registration.repository.id,repositoryId);
+  await assert.rejects(service.mutate({id,actor:participant,operationId:'remove-late-project',action:'remove-project',repositoryId},
+    {joinChannel:'editor'}),{status:409});
+  assert.equal((await submit(initial)).status,409,'the original schedule revision is stale');
+  assert.equal(verificationCalls,0);
+  const body={...initial,revision:edit.revision};
+  const accepted=await submit(body);
+  assert.equal(accepted.status,200,await accepted.clone().text());
+  const receipt=await accepted.json();
+  assert.equal(receipt.status,'submitted');
+  assert.equal((await service.read(id)).event.entries[0].participantId,participant.id);
+  assert.equal((await service.readOverview(id,participant)).entry.revision,receipt.revision);
+  const {receipt:reportSource}=await service.readRepoLightSource(id,creator,{participantId:participant.id,revision:receipt.revision,replayOnly:false});
+  assert.deepEqual([reportSource.commitSha,reportSource.pagesRunId],[commit,runId]);
+  setTime(late);
+  assert.equal((await submit({...body,operationId:'publish-after-late',commit:'c'.repeat(40),entryRevision:receipt.revision})).status,409);
+  assert.deepEqual(await (await submit(body)).json(),receipt);
+  assert.equal(verificationCalls,2);
+});
+
 test('publishing another linked project preserves each accepted revision receipt',async()=>{
   const {service,store}=fixture({verifyRepository:async({actor,repositoryId:id,repositoryUrl:url})=>{id ||= url?.endsWith('/second')?'203':'202';return {repository:{id,ownerId:actor.id,fullName:`${actor.login}/${id==='203'?'second':'project'}`}};}});
   const event=await register(service,creator,'two-project-receipts');

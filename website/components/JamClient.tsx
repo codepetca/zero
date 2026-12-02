@@ -4,6 +4,7 @@ import {gameJamAppLink} from '../lib/game-jam-app-link.mjs';
 import {defaultHostedJamDraft,prepareHostedJamDraft,hostedJamDraftStyle,browserJamTimezone,formatJamDateTime,jamScheduleLocalValues,prepareJamScheduleEdit,JAM_DRAFT_LIMITS} from '../lib/jam-draft.mjs';
 import {jamStyleClass,JAM_THEMES,JAM_BACKDROPS} from '../lib/jam-style.mjs';
 import {jamVisibilityStatus} from '../lib/jam-visibility-status.mjs';
+import {submissionDeadline} from '../../jams/schedule.mjs';
 import {createContext,useCallback,useContext,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import styles from '@/app/hub/hub.module.css';
 import {HubAccount,useHubGitHub} from './HubGitHub';
@@ -18,7 +19,7 @@ type Entry = {participantId:string;login:string;title:string;description:string;
 type Event = Manifest & {creator?:{id:string;login:string};id:string;revision:string|null;approvalHistory?:{revision:string;approvedAt:string;manifest:Manifest}[];approvalMode?:string;reviewStatus:string;moderation:{status:string;reason?:string};registrationOpen:boolean;submissionsOpen:boolean;galleryRevealed?:boolean;participantCount:number;participantLimit:number;galleryIncomplete?:boolean;participants:{id:string;login:string}[];entries:Entry[];updatedAt:string};
 type PublishProgress = {firstAcceptedAt:string|null;latestAcceptedAt:string|null;checkpointMet:boolean|null};
 type OrganizerProgress = PublishProgress & {participantId:string;login:string};
-type Detail = {configured:boolean;event:Event;registration:{id?:string;status:string;revision?:string;repository?:Repository;projects?:Repository[]}|null;entry:Entry|null;moderationEntries?:Entry[];canMaintain:boolean;canOpenOrganizer?:boolean;organizerProgress?:OrganizerProgress[];checkpointProgress?:PublishProgress;hasRegistrationSpace?:boolean;canEditSchedule?:boolean;checkedAt?:string;canHostRemoveEntry?:boolean;canPickWinner?:boolean;proposal?:{revision:string;manifest:Manifest;repository?:Repository;hosting?:string;organizerId?:string;organizerLogin?:string;status:string;reason?:string}};
+type Detail = {configured:boolean;event:Event;registration:{id?:string;status:string;revision?:string;repository?:Repository;projects?:Repository[]}|null;entry:Entry|null;moderationEntries?:Entry[];canMaintain:boolean;canOpenOrganizer?:boolean;organizerProgress?:OrganizerProgress[];checkpointProgress?:PublishProgress;hasRegistrationSpace?:boolean;canEditSchedule?:boolean;canEditLateSubmissions?:boolean;checkedAt?:string;canHostRemoveEntry?:boolean;canPickWinner?:boolean;proposal?:{revision:string;manifest:Manifest;repository?:Repository;hosting?:string;organizerId?:string;organizerLogin?:string;status:string;reason?:string}};
 type Mutation = Record<string,unknown>;
 type HostedJam = {id:string;type:string;title:string;revision:string|null;reviewStatus:string;moderation:{status:string;reason?:string};schedule:Record<string,string>;timezone:string;listed:boolean;registrationOpen:boolean;submissionsOpen:boolean;participantCount:number};
 type Directory = {configured:boolean;events:Event[];hosted?:HostedJam[];hostingAccess?:{accountId:string;canCreate:boolean|null};canMaintain?:boolean;proposals?:{id:string;title:string;type:string;revision:string;status:string;organizerLogin:string;submittedAt:string}[]};
@@ -153,6 +154,7 @@ const jamScheduleLabels = {
   testPublishDueAt:'Test publish',
   submissionsCloseAt:'Submissions close',
   galleryRevealAt:'Gallery opens',
+  lateSubmissionsCloseAt:'Late submissions due',
 } as const;
 function EventFacts({event,intro=true}:{event:Manifest;intro?:boolean}) {
   const labels=jamScheduleLabels;
@@ -170,13 +172,13 @@ const listedActive=(event:Event)=>Boolean(event.revision)&&(event.moderation?.st
 function isOpen(open:boolean,closesAt:string,now:number|null) {
   return open&&(now===null||!(Date.parse(closesAt)<=now));
 }
-function canOpenGameJam(event:Event,joined:boolean,now:number|null,accountKnown:boolean,hasRegistrationSpace?:boolean) {
+function canOpenGameJam(event:Event,joined:boolean,hasProject:boolean,now:number|null,accountKnown:boolean,hasRegistrationSpace?:boolean) {
   if(!listedActive(event))return false;
-  if(joined)return Date.parse(event.schedule.submissionsCloseAt)>(now??Date.now());
+  if(joined)return Date.parse(hasProject?submissionDeadline(event.schedule):event.schedule.submissionsCloseAt)>(now??Date.now());
   const canRegister=hasRegistrationSpace!==false&&isOpen(event.registrationOpen,event.schedule.registrationClosesAt,now);
   // The editor and the website use separate sessions. Let a signed-out
   // visitor resume existing participation in the editor during the window.
-  return canRegister||!accountKnown&&isOpen(event.submissionsOpen,event.schedule.submissionsCloseAt,now);
+  return canRegister||!accountKnown&&isOpen(event.submissionsOpen,submissionDeadline(event.schedule),now);
 }
 function AppJamHero({id,event,now}:{id:string;event:Event;now:number|null}) {
   return <header className={`jam-hero jam-art ${jamStyleClass(event)}`}>
@@ -195,13 +197,13 @@ function JamVisibility({event}:{event:Pick<Event,'revision'|'reviewStatus'|'mode
   return <div className="jam-notice jam-visibility"><p className="jam-status">{visibility.headline}</p>{visibility.details.map(detail=><p key={detail}>{detail}</p>)}</div>;
 }
 function jamTimeRemaining(schedule:Manifest['schedule'],now:number) {
-  const closes=Date.parse(schedule.submissionsCloseAt),reveal=Date.parse(schedule.galleryRevealAt);
-  const target=closes>now?closes:reveal;
+  const original=Date.parse(schedule.submissionsCloseAt),closes=Date.parse(submissionDeadline(schedule)),reveal=Date.parse(schedule.galleryRevealAt);
+  const target=original>now?original:closes>now?closes:reveal;
   if(!(target>now))return null;
   const minutes=Math.ceil((target-now)/60_000);
   const days=Math.floor(minutes/1440),hours=Math.floor(minutes%1440/60);
   const duration=days?`${days}d ${hours}h`:hours?`${hours}h ${minutes%60}m`:`${minutes}m`;
-  return `${target===closes?'Submissions due':'Gallery opens'} in ${duration}`;
+  return `${target===original?'Submissions due':target===closes?'Late submissions close':'Gallery opens'} in ${duration}`;
 }
 function useJamClock(schedule?:Manifest['schedule'],onBoundary?:()=>void,liveCountdown=false) {
   const [now,setNow]=useState<number|null>(null);
@@ -212,8 +214,8 @@ function useJamClock(schedule?:Manifest['schedule'],onBoundary?:()=>void,liveCou
     let timer:number|undefined,previous=Date.now();
     const dates=JSON.parse(scheduleKey) as Manifest['schedule'];
     const boundaries=Object.values(dates).map(value=>Date.parse(value)).filter(Number.isFinite);
-    const close=Date.parse(dates.submissionsCloseAt);
-    const calendarEnd=dates.galleryRevealAt ? Date.parse(dates.galleryRevealAt)+3*86_400_000 : close+3*86_400_000;
+    const close=Date.parse(submissionDeadline(dates));
+    const calendarEnd=Math.max(Date.parse(dates.galleryRevealAt)||0,close||0)+3*86_400_000;
     const trackUntil=liveCountdown&&Number.isFinite(calendarEnd)?calendarEnd:0;
     const tick=()=>{
       const time=Date.now();
@@ -516,12 +518,13 @@ function WinnerPicker({id,onChanged}:{id:string;onChanged:()=>Promise<void>}) {
     </> : <DirectPage path={`/hub/jams/${id}`}/>}
   </section>;
 }
-function EditSchedule({id,event,checkedAt,onChanged}:{
-  id:string;event:Event;checkedAt?:string;onChanged:()=>Promise<void>;
+function EditSchedule({id,event,checkedAt,onChanged,canEditSchedule=true,canEditLateSubmissions=false}:{
+  id:string;event:Event;checkedAt?:string;onChanged:()=>Promise<void>;canEditSchedule?:boolean;canEditLateSubmissions?:boolean;
 }) {
   const top = useTopLevel();
   const [values,setValues] = useState<Record<string,string>>(() => ({
     ...(event.type==='game'?{testPublishDueAt:''}:{}),
+    ...(canEditLateSubmissions?{lateSubmissionsCloseAt:''}:{}),
     ...jamScheduleLocalValues(event.schedule,event.timezone),
   }));
   const [errors,setErrors] = useState<Record<string,string>>({});
@@ -530,9 +533,11 @@ function EditSchedule({id,event,checkedAt,onChanged}:{
   const mutation = useMutation(`/api/jams/${encodeURIComponent(id)}/actions`);
   const observed = Date.parse(checkedAt||'');
   const [now,setNow] = useState(() => Number.isFinite(observed) ? observed : Date.now());
+  const clock = useRef<{base:number;start:number}|null>(null);
   useEffect(() => {
     const base = Number.isFinite(observed) ? observed : Date.now();
     const start = performance.now();
+    clock.current={base,start};
     const boundaries = Object.values(event.schedule).map(date=>Date.parse(date)).sort((a,b)=>a-b);
     let timer:number|undefined;
     function checkDates() {
@@ -556,7 +561,12 @@ function EditSchedule({id,event,checkedAt,onChanged}:{
       setConfirmationError('Change a date or time before saving.');
       return;
     }
-    const outdated = Object.keys(changes).filter(field=>Date.parse(event.schedule[field])<=now);
+    const saveTime=clock.current?clock.current.base+performance.now()-clock.current.start:now;
+    if(changes.lateSubmissionsCloseAt&&Date.parse(changes.lateSubmissionsCloseAt)<=saveTime) {
+      setErrors(current=>({...current,lateSubmissionsCloseAt:'Choose a future time.'}));
+      return;
+    }
+    const outdated = Object.keys(changes).filter(field=>field!=='lateSubmissionsCloseAt'&&Date.parse(event.schedule[field])<=saveTime);
     if(outdated.length) {
       const saved = jamScheduleLocalValues(event.schedule,event.timezone);
       setValues(current=>({...current,...Object.fromEntries(outdated.map(field=>[field,saved[field]]))}));
@@ -578,15 +588,16 @@ function EditSchedule({id,event,checkedAt,onChanged}:{
   return <details className="jam-review">
     <summary>Edit schedule</summary>
     <form className="jam-form" onSubmit={e=>void save(e)}>
-      <p>Dates and times use <strong>{event.timezone}</strong>. New times are on the hour. Dates lock when they pass.</p>
-      {Object.entries(jamScheduleLabels).filter(([field])=>field in values).map(([field,label])=>
-        <label key={field}>{field==='testPublishDueAt'?'Test publish (optional)':field==='galleryRevealAt'?'Play Jams opens':label}
+      <p>Dates and times use <strong>{event.timezone}</strong>. New times are on the hour. Regular schedule dates lock when they pass.</p>
+      {canEditLateSubmissions&&<p>Allow late submissions until a future time after the original deadline. Clearing this date stops late submissions; accepted entries remain eligible.</p>}
+      {Object.entries(jamScheduleLabels).filter(([field])=>field in values&&(field==='lateSubmissionsCloseAt'?canEditLateSubmissions:canEditSchedule)).map(([field,label])=>
+        <label key={field}>{field==='testPublishDueAt'?'Test publish (optional)':field==='lateSubmissionsCloseAt'?'Late submissions due (optional)':field==='galleryRevealAt'?'Play Jams opens':label}
           <input
             name={field}
             type="datetime-local"
-            required={field!=='testPublishDueAt'}
+            required={field!=='testPublishDueAt'&&field!=='lateSubmissionsCloseAt'}
             value={values[field]}
-            disabled={confirmed||mutation.busy||Date.parse(event.schedule[field])<=now}
+            disabled={confirmed||mutation.busy||(field!=='lateSubmissionsCloseAt'&&Date.parse(event.schedule[field])<=now)}
             aria-invalid={Boolean(errors[field])}
             aria-describedby={errors[field]?`${field}-edit-error`:undefined}
             onChange={e=>setValues({...values,[field]:e.target.value})}
@@ -604,14 +615,15 @@ function EditSchedule({id,event,checkedAt,onChanged}:{
 function gameJamState(event:Event,now:number) {
   const active=listedActive(event);
   const starts=Date.parse(event.schedule.startsAt);
-  const closes=Date.parse(event.schedule.submissionsCloseAt);
+  const originalCloses=Date.parse(event.schedule.submissionsCloseAt);
+  const closes=Date.parse(submissionDeadline(event.schedule));
   const submissionsClosed=now>=closes;
   const released=Boolean(event.revision)&&(event.schedule.galleryRevealAt
     ? (event.galleryRevealed??now>=Date.parse(event.schedule.galleryRevealAt))
-    : submissionsClosed||Boolean(event.entries?.length));
-  return {active,starts,closes,submissionsClosed,released,
+    : now>=originalCloses||Boolean(event.entries?.length));
+  return {active,starts,closes,originalCloses,submissionsClosed,released,
     registrationOpen:active&&isOpen(event.registrationOpen,event.schedule.registrationClosesAt,now),
-    submissionsOpen:active&&isOpen(event.submissionsOpen,event.schedule.submissionsCloseAt,now)};
+    submissionsOpen:active&&isOpen(event.submissionsOpen,submissionDeadline(event.schedule),now)};
 }
 function Countdown({label,target,now,warning=false}:{label:string;target:number;now:number;warning?:boolean}) {
   const seconds=Math.max(0,Math.ceil((target-now)/1000));
@@ -638,8 +650,9 @@ function JamHero({id,event,now,detail,showGallery,hasGames,winner=false}:{
   const submitted=entry?.status==='active';
   const hasProject=Boolean(detail.registration?.repository);
   const canJoin=state.registrationOpen&&detail.hasRegistrationSpace!==false;
-  const canManage=state.active&&joined&&!state.submissionsClosed;
-  const appLink=(canManage||!joined&&canJoin)?gameJamAppLink(id):null;
+  const canManage=state.active&&joined&&time<state.originalCloses;
+  const canSubmit=state.active&&joined&&hasProject&&state.submissionsOpen;
+  const appLink=(canManage||canSubmit||!joined&&canJoin)?gameJamAppLink(id):null;
   const action=joined ? submitted&&state.submissionsOpen?'Update in Zero':hasProject&&state.submissionsOpen?'Open in Zero':'Manage projects in Zero'
     : left?'Rejoin in Zero':'Register now';
   const accountStatus=submitted ? (winner?'Winner':'Submitted') : entry?.status==='withdrawn'
@@ -650,7 +663,8 @@ function JamHero({id,event,now,detail,showGallery,hasGames,winner=false}:{
     :!joined&&state.registrationOpen&&!canJoin?'Jam is full'
     :!joined&&!state.released&&!state.submissionsClosed&&time>=Date.parse(event.schedule.registrationClosesAt)?'Registration closed':'';
   const note=event.moderation.reason || (state.active&&joined&&!entry
-    ? state.submissionsClosed?'No submission was received.':!hasProject?'Link a project in Zero before you submit.':''
+    ? state.submissionsClosed?'No submission was received.':!hasProject
+      ? canManage?'Link a project in Zero before you submit.':'Your registration has no linked project.':''
     :state.active&&left&&canJoin?'You can rejoin while registration is open.':'');
   const checkpoint=Date.parse(event.schedule.testPublishDueAt);
   const showTest=state.active&&time>=state.starts&&time<checkpoint&&!detail.checkpointProgress?.checkpointMet;
@@ -663,7 +677,7 @@ function JamHero({id,event,now,detail,showGallery,hasGames,winner=false}:{
     </div>
     <p className="jam-hero-summary">{event.summary}</p>
     {showCountdown&&<div className="jam-countdowns">
-      <Countdown label={waitingForStart?'Jam starts in':'Jam closes in'} target={waitingForStart?state.starts:state.closes} now={time}/>
+      <Countdown label={waitingForStart?'Jam starts in':time>=state.originalCloses&&event.schedule.lateSubmissionsCloseAt?'Late submissions close in':'Jam closes in'} target={waitingForStart?state.starts:time<state.originalCloses?state.originalCloses:state.closes} now={time}/>
       {showTest&&<Countdown label="Test publish due in" target={checkpoint} now={time} warning/>}
     </div>}
     {note&&<p className="jam-hero-note">{note}</p>}
@@ -730,7 +744,7 @@ export function JamOrganizer({id}:{id:string}) {
       {event.moderation.status!=='active'||!event.revision?<EventStatus event={event} showRevision={false}/>:null}
       {data.organizerProgress&&<PublishingProgress progress={data.organizerProgress} timezone={event.timezone}
         checkpoint={event.schedule.testPublishDueAt} now={now??Date.now()} loading={loading} refresh={refresh}/>}
-      {data.canEditSchedule&&event.revision&&<EditSchedule key={`${identity}:${event.revision}`} id={id} event={event} checkedAt={data.checkedAt} onChanged={refresh}/>}
+      {(data.canEditSchedule||data.canEditLateSubmissions)&&event.revision&&<EditSchedule key={`${identity}:${event.revision}`} id={id} event={event} checkedAt={data.checkedAt} onChanged={refresh} canEditSchedule={Boolean(data.canEditSchedule)} canEditLateSubmissions={Boolean(data.canEditLateSubmissions)}/>}
       {data.canPickWinner&&<WinnerPicker id={id} key={identity} onChanged={refresh}/>}
       {event.type==='game'&&event.creator?.id===user.id&&<JamRepoLightReports key={identity} id={id} timezone={event.timezone}/>}
       {event.galleryRevealed&&<p><Link href={`${path}#jam-gallery`}>Review Play Jams</Link></p>}
@@ -862,7 +876,8 @@ export function JamDetail({id}:{id:string}) {
   </>;
   const organizer=Boolean(user&&(data.canOpenOrganizer||data.canMaintain&&isGame));
   const reveal=Date.parse(event.schedule.galleryRevealAt);
-  const tracksToday=Number.isFinite(reveal)?time<reveal+3*86_400_000:true;
+  const calendarEnd=Math.max(Number.isFinite(reveal)?reveal:0,Date.parse(submissionDeadline(event.schedule))||0);
+  const tracksToday=calendarEnd?time<calendarEnd+3*86_400_000:true;
   return <>
     {organizer&&<OrganizerSummary id={id} detail={data}/>}
     {isGame?<JamHero id={id} event={event} now={now} detail={{...data,registration,entry:ownerEntry,checkpointProgress}} showGallery={Boolean(gameState?.released)} hasGames={Boolean(entries.length)} winner={winner}/>
@@ -871,7 +886,8 @@ export function JamDetail({id}:{id:string}) {
     {error&&<Retry error={error} loading={loading} refresh={refresh}/>}
     {isGame?<>
       {ownerEntry&&<OwnGameJamReceipt entry={ownerEntry} timezone={event.timezone} winner={winner}
-        hasProject={Boolean(registration?.repository)} canSubmit={Boolean(gameState?.submissionsOpen)&&registration?.status==='joined'}
+        hasProject={Boolean(registration?.repository)} canSubmit={Boolean(gameState?.submissionsOpen&&registration?.status==='joined'&&
+          (registration.repository||time<gameState.originalCloses))}
         late={Boolean(checkpointProgress?.firstAcceptedAt&&checkpointProgress.checkpointMet===false)}/>}
       {gallery}
       {gameState?.submissionsClosed&&!gameState.released&&gameState.active&&Number.isFinite(reveal)&&
@@ -921,7 +937,7 @@ function JamParticipateForm({id,pagesInstallLink}:{id:string,pagesInstallLink:st
   if(data?.event?.type==='game')return <>
     <h1>{data.event.title}</h1>
     <Retry error={error} loading={loading} refresh={refresh}/>
-    {canOpenGameJam(data.event,joined,now,Boolean(user),data.hasRegistrationSpace)?<JoinGameJamInZero id={id} registrationOpen={!joined&&isOpen(data.event.registrationOpen,data.event.schedule.registrationClosesAt,now)}/>:
+    {canOpenGameJam(data.event,joined,Boolean(boundRepository),now,Boolean(user),data.hasRegistrationSpace)?<JoinGameJamInZero id={id} registrationOpen={!joined&&isOpen(data.event.registrationOpen,data.event.schedule.registrationClosesAt,now)}/>:
       <EventStatus event={data.event} now={now??undefined} showRevision={false}/>}
     {data.hasRegistrationSpace===false&&!joined&&isOpen(data.event.registrationOpen,data.event.schedule.registrationClosesAt,now)&&<p>This jam is full.</p>}
     {removalNotice}

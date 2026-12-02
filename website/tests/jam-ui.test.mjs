@@ -973,3 +973,34 @@ test('Game Jam starts and closes countdowns switch at kickoff and the checkpoint
   clock.next.callback();
   assert.deepEqual(countdowns(),[]);
 });
+
+test('late submission window keeps linked entrants publishing after gallery reveal without reopening project management',()=>{
+  const schedule={startsAt:'2030-01-01T00:00:00Z',registrationClosesAt:'2030-01-01T00:00:00Z',submissionsCloseAt:'2030-01-02T00:00:00Z',galleryRevealAt:'2030-01-03T00:00:00Z',lateSubmissionsCloseAt:'2030-01-04T00:00:00Z'};
+  const event={id:'jam-42',type:'game',title:'Jam',timezone:'UTC',schedule,revision:'a',galleryRevealed:true,moderation:{status:'active'},registrationOpen:false,submissionsOpen:true,entries:[]};
+  const registration={id:'12',status:'joined',repository:{fullName:'creator/game'}};
+  const clock={time:Date.parse('2030-01-03T12:00:00Z')};
+  const h=harness({clock,participateData:{event,registration,entry:{participantId:'12',status:'active'},canMaintain:false}});
+  const hero=()=>{const node=elements(h.render('JamDetail',{id:event.id})).find(node=>node.type?.name==='JamHero');return elements(node.type(node.props));};
+  assert.equal(hero().find(n=>n.props?.href==='zero-studio://jam/jam-42').props.children[0],'Update in Zero');
+  assert.equal(hero().find(n=>n.type?.name==='Countdown').props.label,'Late submissions close in');
+  h.setDetail({event,registration,entry:null,canMaintain:false});
+  assert.equal(hero().find(n=>n.props?.href==='zero-studio://jam/jam-42').props.children[0],'Open in Zero');
+  h.setDetail({event,registration:{id:'12',status:'joined'},entry:null,canMaintain:false});
+  assert.equal(hero().some(n=>n.props?.href==='zero-studio://jam/jam-42'),false);
+  h.setDetail({event,registration,entry:null,canMaintain:false});
+  hero();h.flushEffects();clock.time=Date.parse(schedule.lateSubmissionsCloseAt);clock.next.callback();
+  assert.equal(hero().some(n=>n.props?.href==='zero-studio://jam/jam-42'),false);
+});
+
+test('organizer can edit only the late deadline after other schedule editing closes',async()=>{
+  let received;
+  const event={id:'jam-42',type:'game',revision:'rev-a',timezone:'UTC',schedule:{submissionsCloseAt:'2030-01-02T00:00:00Z',galleryRevealAt:'2030-01-03T00:00:00Z'}};
+  const h=harness({participateData:{},fetcher:async(_url,init)=>{received=JSON.parse(init.body);return Response.json({configured:true,eventId:event.id,operationId:received.operationId,status:'schedule-updated',revision:'rev-b'});}});
+  const props={id:event.id,event,checkedAt:'2030-01-03T12:00:00Z',onChanged:async()=>{},canEditSchedule:false,canEditLateSubmissions:true};
+  let tree=h.render('EditSchedule',props),inputs=elements(tree).filter(n=>n.type==='input');
+  assert.deepEqual(inputs.map(n=>n.props.name),['lateSubmissionsCloseAt']);
+  inputs[0].props.onChange({target:{value:'2030-01-04T00:00'}});
+  tree=h.render('EditSchedule',props);elements(tree).find(n=>n.type==='form').props.onSubmit({preventDefault(){}});await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(JSON.parse(JSON.stringify(received.schedule)),{lateSubmissionsCloseAt:'2030-01-04T00:00:00.000Z'});
+  assert.equal(received.revision,'rev-a');
+});

@@ -93,7 +93,9 @@ Return methods:
   reads set `canHostRemoveEntry: true` for the host of an active jam at or after
   its gallery reveal (or submission close for legacy jams without a reveal).
   The organizer of an active, automatically approved Game Jam gets
-  `canEditSchedule: true` while its gallery opening is still in the future.
+  `canEditSchedule: true` while its gallery opening is still in the future and
+  `canEditLateSubmissions: true` even after reveal when both schedule editing and
+  late deadline editing are enabled.
 - `readWinnerSelection(id,actor)` -> `{winnerSelection:{currentRevision,entries}}`.
   Only the host of an active Zero-hosted Game Jam can read this view after the
   submission deadline. Entries expose the participant ID, exact submission
@@ -113,6 +115,13 @@ Return methods:
   in the future. The merged schedule must remain ordered. The same event ID,
   registrations and entries survive. The edit records a new approved revision,
   while entries from earlier schedule-only revisions stay eligible.
+  Its optional `lateSubmissionsCloseAt` must be a future whole local hour after
+  the regular deadline, or null to clear it. This field can change after passing
+  or after gallery release. It extends only submission admission for registered
+  entrants with existing linked repositories. A late entry retains the deadline
+  from its accepted revision when the extension is cleared or revised. The
+  effective deadline gates new winner selections. Existing awards remain visible
+  while their exact selected entries remain eligible.
   `join` and `submit` require accepted event `revision` as acknowledgment. For
   showcase events, Join binds a verified public repository without requiring a
   published site. Submit rechecks that repository and requires a Pages URL with

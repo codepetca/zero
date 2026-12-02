@@ -24,7 +24,8 @@ export function httpsUrl(value) {
 export const JAM_THEME_IDS = Object.freeze(['violet','ocean','sunset','forest','candy','midnight']);
 export const JAM_BACKDROP_IDS = Object.freeze(['stars','pixels','grid','waves','confetti','plain']);
 const scheduleFields = ['registrationOpensAt','registrationClosesAt','startsAt','submissionsOpenAt','submissionsCloseAt'];
-export const JAM_SCHEDULE_FIELDS = Object.freeze([...scheduleFields,'galleryRevealAt','testPublishDueAt']);
+const optionalDeadlines = ['testPublishDueAt','lateSubmissionsCloseAt'];
+export const JAM_SCHEDULE_FIELDS = Object.freeze([...scheduleFields,'galleryRevealAt',...optionalDeadlines]);
 
 function scheduleInstant(date) {
   if (typeof date !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(date) || !Number.isFinite(Date.parse(date))) {
@@ -39,7 +40,7 @@ export function scheduleChangesData(input) {
   keys(input,JAM_SCHEDULE_FIELDS,[]);
   const fields = Object.keys(input);
   if (!fields.length) fail(400,'Change at least one schedule date.');
-  return Object.fromEntries(fields.map(field => [field,field==='testPublishDueAt'&&input[field]===null?null:scheduleInstant(input[field])]));
+  return Object.fromEntries(fields.map(field => [field,optionalDeadlines.includes(field)&&input[field]===null?null:scheduleInstant(input[field])]));
 }
 
 function styleData(value) {
@@ -59,7 +60,7 @@ function normalizedManifest(input,hosted) {
   const hasReveal=Object.hasOwn(input.schedule||{},'galleryRevealAt');
   keys(input.schedule,JAM_SCHEDULE_FIELDS,hosted?[...scheduleFields,'galleryRevealAt']:scheduleFields);
   const schedule = {}, times = {};
-  for (const key of [...scheduleFields,...(hasReveal?['galleryRevealAt']:[]),...(Object.hasOwn(input.schedule,'testPublishDueAt')?['testPublishDueAt']:[])]) {
+  for (const key of JAM_SCHEDULE_FIELDS.filter(field=>Object.hasOwn(input.schedule,field))) {
     schedule[key] = scheduleInstant(input.schedule[key]);
     times[key] = Date.parse(schedule[key]);
   }
@@ -69,6 +70,9 @@ function normalizedManifest(input,hosted) {
     const parts=Object.fromEntries(new Intl.DateTimeFormat('en',{timeZone:timezone,hourCycle:'h23',minute:'2-digit',second:'2-digit'}).formatToParts(times.testPublishDueAt).map(part=>[part.type,part.value]));
     if(parts.minute!=='00'||parts.second!=='00'||times.testPublishDueAt%1000!==0) fail(400,'Choose a whole hour for the test publish deadline.');
   }
+  if (times.lateSubmissionsCloseAt!==undefined &&
+      (!hosted || input.type!=='game' || times.lateSubmissionsCloseAt<=times.submissionsCloseAt))
+    fail(400,'Choose a late submission deadline after the regular Game Jam deadline.');
   if(hasReveal&&times.galleryRevealAt<=times.submissionsCloseAt)fail(400,'The gallery reveal must be after the submission deadline.');
   return {schema:1,templateVersion:'1.0.0',type:input.type,title:text(input.title,120),summary:text(input.summary,1000),theme:text(input.theme,1000),rules:text(input.rules,8000),eligibility:text(input.eligibility,2000),...(hosted?{}:{websiteUrl:httpsUrl(input.websiteUrl)}),timezone,schedule,...(hosted&&Object.hasOwn(input,"style")?{style:styleData(input.style)}:{})};
 }

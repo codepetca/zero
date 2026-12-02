@@ -13,6 +13,7 @@ const milestones = [
   ['testPublishDueAt', 'Test publish', 'Test publish due'],
   ['submissionsCloseAt', 'Due', 'Submissions due'],
   ['galleryRevealAt', 'Play Jams', 'Play Jams opens'],
+  ['lateSubmissionsCloseAt', 'Late submissions due', 'Late submissions due'],
 ] as const;
 
 function dateNumber(value: number, formatter: Intl.DateTimeFormat) {

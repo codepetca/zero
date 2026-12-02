@@ -62,6 +62,19 @@ test('one session pool uses explicit TLS and fixed production SQL; request token
   assert.equal(db.updates,3);await selector.close();assert.equal(db.ends,1);await assert.rejects(selector.authorityForRequest(),unavailable);
 });
 
+test('the production selector passes the late submission switch to the Jam service',async t=>{
+  const {pool}=fakePool(),env={...config(),ZERO_JAMS_SCHEDULE_EDIT_ENABLED:'1',ZERO_JAMS_LATE_SUBMISSION_EDIT_ENABLED:'1'};
+  const selector=createProductionPostgresAuthoritySelector({env,now:()=>now,fetchImpl:noFetch,poolFactory:()=>pool});
+  t.after(()=>selector.close());
+  const {service}=await selector.authorityForRequest();
+  const actor={id:'11',login:'creator'};
+  const {eventId:id,revision}=await service.propose({actor,operationId:'production-late-jam',manifest:hostedManifest()});
+  assert.equal((await service.readOverview(id,actor)).canEditLateSubmissions,true);
+  const lateSubmissionsCloseAt='2030-01-06T00:00:00.000Z';
+  await service.mutate({id,actor,revision,operationId:'production-late-deadline',action:'edit-schedule',schedule:{lateSubmissionsCloseAt}});
+  assert.equal((await service.readOverview(id,actor)).event.schedule.lateSubmissionsCloseAt,lateSubmissionsCloseAt);
+});
+
 test('a slow Neon connection still resolves the linked desktop publishing destination',async t=>{
   const origin='http://127.0.0.1:3000',token='ghu_synthetic_visitor_token_1234';
   const env={...config(),ZERO_HUB_ORIGIN:origin,ZERO_HUB_GITHUB_CLIENT_ID:zeroApp.clientId,

@@ -1,3 +1,16 @@
+# Game Jam late submissions — 2026-12-01
+
+The organizer can set or clear a late deadline from **Edit schedule**, including
+after gallery release. Existing linked entrants can publish through that time.
+The regular deadline, registration and project management dates, and gallery
+reveal retain their original roles. Clearing the date preserves accepted entries.
+
+GPT-6.1 Sol at high effort reviewed deadline enforcement and repeated a
+write-retry check across the cutoff. GPT-6.1 Terra at high effort reviewed
+the organizer and desktop paths on `7358fed8b`, found a rollout risk, and
+verified the separate write switch and its selector wiring through `ba9dd455c`.
+Both reviews were read-only. See [verification](VERIFICATION.md#game-jam-late-submissions--2026-12-01).
+
 # Game Jam submission reports — 2026-12-01
 
 Zero preserves the public GitHub repository ID, verified source commit, Pages
