@@ -10,7 +10,7 @@ import {createHubRequestDeadline} from './hub-request-deadline.mjs';
 // Scan only server-owned sources. Cursors bound the work and wrap to include
 // newly published entries; the lease queue prevents concurrent duplicate probes.
 export async function recheckPlayHealth({env=process.env, signal, store=configuredPlayHealthStore(env),
-  listingsFactory=configuredListingsStore, jamFactory=createJamRuntime, play=hubPlayResponse, now=Date.now}={}) {
+  listingsFactory=configuredListingsStore, jamFactory=createJamRuntime, play=hubPlayResponse, observationFactory=createPlayObservationReader, now=Date.now}={}) {
   if (!store) return {status:'disabled'};
   const deadline=createHubRequestDeadline({budgetMs:20_000,signal});
   let attempted=0;
@@ -37,10 +37,15 @@ export async function recheckPlayHealth({env=process.env, signal, store=configur
     }
     await deadline.run(()=>store.prune());
     const leaseId=randomUUID(), refs=await deadline.run(()=>store.claim(5,leaseId));
-    const observationReader=createPlayObservationReader({cacheMs:0});
+    const freshObservation=observationFactory({cacheMs:0});
     for (const ref of refs) {
       deadline.check();
-      const startedAt=new Date(now()).toISOString();
+      let startedAt=new Date(now()).toISOString();
+      const observationReader=async (...args)=>{
+        const observation=await freshObservation(...args);
+        startedAt=new Date(observation.startedAt).toISOString();
+        return observation;
+      };
       let response;
       try {
         const url='https://zero.invalid/api/hub/projects/play?ref='+encodeURIComponent(ref);

@@ -91,6 +91,18 @@ test('listing launch requires its exact canonical marker, current membership and
   assert.equal(projectPlayRef('listing',{...entry,pagesUrl:'https://apps.example/'}),undefined);
 });
 
+test('a listing cannot launch when a Jam hold appears during its final membership read',async()=>{
+  for(const healthStore of [null,{recordObservation:async()=>{}}]) {
+    let held=false,reads=0;
+    const result=await check(listingRef,{healthStore,visibilityReader:async()=>visible(held),
+      getStore:()=>({listedForPlay:async()=>[entry],stillListed:async items=>{
+        if(++reads===(healthStore?2:1)) held=true;
+        return items;
+      }})});
+    assert.equal(result.status,404);
+    assert.equal(result.body.url,undefined);
+  }
+});
 test('an independently reviewed external browser destination is never a server probe',async()=>{
   const editorial={...project,web:{...project.web,url:'https://apps.example/game/'}};
   const found=await check(projectPlayRef('maintained',{...editorial,ownerId:'7'}),{projectRecords:[editorial],

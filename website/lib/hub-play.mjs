@@ -221,7 +221,7 @@ export async function hubPlayResponse(request, {env=process.env, visibilityReade
       const current = await deadline.run(readJam);
       if (!current || projectPlayRef('jam',current) !== ref || JSON.stringify(current) !== JSON.stringify(record)) return missing();
       if (!jamEnabled()) return missing();
-    } else if (lane === 'listing' && !(await deadline.run(()=>store.stillListed([record]))).length) return missing();
+    }
     const available = observation.siteStatus === 'reachable' || observation.siteStatus === 'not-checked';
     const freshForMs = observation.expires === undefined ? 30_000 : Math.max(0,Math.floor(observation.expires - performance.now()));
     if (available && freshForMs === 0) return unavailable();

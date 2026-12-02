@@ -23,14 +23,17 @@ export function createPlayHealthStore(pool) {
     if (!validRef(ref) || !validStatus(status)) throw new Error('Invalid observation');
     const started = stamp(startedAt), checked = stamp(checkedAt);
     if (checked < started) throw new Error('Invalid observation time');
-    await pool.query(`INSERT INTO zero_play_health.observations (ref,status,started_at,checked_at,next_due)
-      VALUES ($1,$2,$3,$4,$4::timestamptz + CASE WHEN $2 = 'unknown' THEN interval '1 hour' ELSE interval '1 day' END)
+    await pool.query(`INSERT INTO zero_play_health.observations (ref,status,started_at,evidence_started_at,checked_at,next_due)
+      VALUES ($1,$2,$3,CASE WHEN $2 <> 'unknown' THEN $3::timestamptz END,$4,$4::timestamptz + CASE WHEN $2 = 'unknown' THEN interval '1 hour' ELSE interval '1 day' END)
       ON CONFLICT (ref) DO UPDATE SET
-      status=CASE WHEN EXCLUDED.status='unknown' AND zero_play_health.observations.status IN ('reachable','unreachable') THEN zero_play_health.observations.status ELSE EXCLUDED.status END,
-      checked_at=CASE WHEN EXCLUDED.status='unknown' AND zero_play_health.observations.status IN ('reachable','unreachable') THEN zero_play_health.observations.checked_at ELSE EXCLUDED.checked_at END,
-      started_at=EXCLUDED.started_at, next_due=EXCLUDED.next_due, last_seen_at=clock_timestamp()
-      WHERE zero_play_health.observations.started_at IS NULL OR
-        zero_play_health.observations.started_at < EXCLUDED.started_at`, [ref,status,started,checked]);
+      status=CASE WHEN EXCLUDED.status <> 'unknown' AND (zero_play_health.observations.evidence_started_at IS NULL OR zero_play_health.observations.evidence_started_at < EXCLUDED.evidence_started_at) THEN EXCLUDED.status
+        WHEN zero_play_health.observations.status IS NULL THEN EXCLUDED.status ELSE zero_play_health.observations.status END,
+      checked_at=CASE WHEN EXCLUDED.status <> 'unknown' AND (zero_play_health.observations.evidence_started_at IS NULL OR zero_play_health.observations.evidence_started_at < EXCLUDED.evidence_started_at) THEN EXCLUDED.checked_at
+        WHEN zero_play_health.observations.status IS NULL THEN EXCLUDED.checked_at ELSE zero_play_health.observations.checked_at END,
+      evidence_started_at=CASE WHEN EXCLUDED.status <> 'unknown' AND (zero_play_health.observations.evidence_started_at IS NULL OR zero_play_health.observations.evidence_started_at < EXCLUDED.evidence_started_at) THEN EXCLUDED.evidence_started_at ELSE zero_play_health.observations.evidence_started_at END,
+      started_at=CASE WHEN zero_play_health.observations.started_at IS NULL OR zero_play_health.observations.started_at < EXCLUDED.started_at THEN EXCLUDED.started_at ELSE zero_play_health.observations.started_at END,
+      next_due=CASE WHEN zero_play_health.observations.started_at IS NULL OR zero_play_health.observations.started_at < EXCLUDED.started_at THEN EXCLUDED.next_due ELSE zero_play_health.observations.next_due END,
+      last_seen_at=clock_timestamp()`, [ref,status,started,checked]);
   }
   async function enqueue(refs) {
     if (!Array.isArray(refs) || refs.length > 250 || refs.some(ref => !validRef(ref))) throw new Error('Invalid references');
@@ -52,10 +55,11 @@ export function createPlayHealthStore(pool) {
     const started=stamp(startedAt), checked=stamp(checkedAt);
     if (checked < started) throw new Error('Invalid observation time');
     await pool.query(`UPDATE zero_play_health.observations SET
-      status=CASE WHEN (started_at IS NULL OR started_at < $3) AND NOT ($2='unknown' AND COALESCE(status IN ('reachable','unreachable'),false)) THEN $2 ELSE status END,
-      checked_at=CASE WHEN (started_at IS NULL OR started_at < $3) AND NOT ($2='unknown' AND COALESCE(status IN ('reachable','unreachable'),false)) THEN $4 ELSE checked_at END,
-      next_due=CASE WHEN started_at IS NULL OR started_at < $3 THEN $4::timestamptz + CASE WHEN $2='unknown' AND NOT $6::boolean THEN interval '1 hour' ELSE interval '1 day' END ELSE next_due END,
-      started_at=CASE WHEN started_at IS NULL OR started_at < $3 THEN $3 ELSE started_at END,
+      status=CASE WHEN $2 <> 'unknown' AND (evidence_started_at IS NULL OR evidence_started_at < $3::timestamptz) THEN $2 WHEN status IS NULL THEN $2 ELSE status END,
+      checked_at=CASE WHEN $2 <> 'unknown' AND (evidence_started_at IS NULL OR evidence_started_at < $3::timestamptz) THEN $4 WHEN status IS NULL THEN $4 ELSE checked_at END,
+      evidence_started_at=CASE WHEN $2 <> 'unknown' AND (evidence_started_at IS NULL OR evidence_started_at < $3::timestamptz) THEN $3 ELSE evidence_started_at END,
+      next_due=CASE WHEN started_at IS NULL OR started_at < $3::timestamptz THEN $4::timestamptz + CASE WHEN $2='unknown' AND NOT $6::boolean THEN interval '1 hour' ELSE interval '1 day' END ELSE next_due END,
+      started_at=CASE WHEN started_at IS NULL OR started_at < $3::timestamptz THEN $3 ELSE started_at END,
       lease_id=NULL, lease_until=NULL WHERE ref=$1 AND lease_id=$5 AND lease_until > clock_timestamp()`, [ref,status,started,checked,leaseId,defer]);
   }
   async function prune() {

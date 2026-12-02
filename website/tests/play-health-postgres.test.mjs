@@ -45,8 +45,22 @@ test('Postgres commits Play observations beside worker leases and keeps the newe
     const before=(await store.getMany([first])).get(first);
     await store.recordObservation(first,{status:'unknown',startedAt:older+50,checkedAt:older+60});
     assert.deepEqual((await store.getMany([first])).get(first),before);
+    // A later-started timeout finishes first, but cannot fence an earlier
+    // definitive probe that is newer than the last definitive evidence.
+    await store.recordObservation(first,{status:'reachable',startedAt:older+45,checkedAt:older+65});
+    assert.equal((await store.getMany([first])).get(first).checkedAt,new Date(older+65).toISOString());
+    await store.recordObservation(first,{status:'unreachable',startedAt:older+30,checkedAt:older+66});
+    assert.equal((await store.getMany([first])).get(first).status,'reachable');
     await store.recordObservation(first,{status:'unreachable',startedAt:older+70,checkedAt:older+80});
     assert.equal((await store.getMany([first])).get(first).status,'unreachable');
+    const reordered='reordered';
+    await store.recordObservation(reordered,{status:'unreachable',startedAt:older+100,checkedAt:older+101});
+    await store.recordObservation(reordered,{status:'unknown',startedAt:older+300,checkedAt:older+310});
+    await store.recordObservation(reordered,{status:'reachable',startedAt:older+200,checkedAt:older+320});
+    assert.deepEqual((await store.getMany([reordered])).get(reordered),{status:'reachable',checkedAt:new Date(older+320).toISOString()});
+    const ordering=await pool.query('SELECT started_at,evidence_started_at FROM zero_play_health.observations WHERE ref=$1',[reordered]);
+    assert.equal(ordering.rows[0].started_at.getTime(),older+300);
+    assert.equal(ordering.rows[0].evidence_started_at.getTime(),older+200);
     // Repeated discovery of missing entries must not put them back at the head.
     await pool.query("UPDATE zero_play_health.observations SET next_due=clock_timestamp()+interval '1 day'");
     const missing=Array.from({length:6},(_,i)=>`missing-${i}`);

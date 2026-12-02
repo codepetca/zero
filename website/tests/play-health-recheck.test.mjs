@@ -6,7 +6,7 @@ import {recheckPlayHealth,recheckPlayHealthResponse} from '../lib/play-health-re
 test('health writes validate inputs and use observation start for ordering',async()=>{
   const calls=[]; const store=createPlayHealthStore({query:async(...args)=>{calls.push(args);return {rows:[]};}});
   await store.recordObservation('1.listing.12.abc.10',{status:'reachable',startedAt:'2026-01-01T00:00:00Z',checkedAt:'2026-01-01T00:00:01Z'});
-  assert.match(calls[0][0],/started_at < EXCLUDED.started_at/);
+  assert.match(calls[0][0],/evidence_started_at < EXCLUDED.evidence_started_at/);
   await assert.rejects(store.recordObservation('bad ref',{status:'reachable',startedAt:0,checkedAt:1}));
   await assert.rejects(store.recordObservation('valid',{status:'reachable',startedAt:1,checkedAt:0}));
   assert.equal(configuredPlayHealthStore({}),null);
@@ -48,4 +48,13 @@ test('a missing selection is deferred rather than deleted and requeued immediate
   assert.equal(result.status,'ok');
   assert.equal(completed[0][2].status,'unknown');
   assert.deepEqual(completed[0][3],{defer:true});
+});
+
+ test('worker stores probe start instead of earlier admission time',async()=>{
+  const saved=[]; const store={prune:async()=>{},claim:async()=>['ref'],finish:async(...args)=>saved.push(args)};
+  const probeStart='2026-01-01T00:00:05.000Z';
+  const result=await recheckPlayHealth({env:{},store,now:()=>Date.parse('2026-01-01T00:00:10Z'),
+    observationFactory:()=>async()=>({siteStatus:'reachable',startedAt:new Date(probeStart)}),
+    play:async(_request,{observationReader})=>{await observationReader('ref','jam',{},'url');return Response.json({siteStatus:'reachable'});}});
+  assert.equal(result.status,'ok');assert.equal(saved[0][2].startedAt,probeStart);
 });
