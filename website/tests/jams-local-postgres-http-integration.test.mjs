@@ -24,8 +24,8 @@ test('default local authority shares a real PostgreSQL registry across authentic
   assert.equal(await readFile(`${socket}/.zero-jams-disposable`,'utf8'),'zero-jams-test-only\n');
   const {Pool}=createRequire(import.meta.url)('pg');
   const admin=new Pool({host:socket,port:Number(port),user:userInfo().username,database:'postgres',password:()=>'',ssl:false,options:'-c search_path=public',max:2,connectionTimeoutMillis:2000,statement_timeout:3000,lock_timeout:2000,query_timeout:4000});
-  const previousFetch=globalThis.fetch,previousNow=Date.now;
-  let ownsTable=false,ownsListings=false,originalDeleted=false,time=previousNow(),blocked=0,pagesCalls=0;
+  const previousFetch=globalThis.fetch,previousNow=Date.now,hour=3_600_000;
+  let ownsTable=false,ownsListings=false,originalDeleted=false,time=Math.floor(previousNow()/hour)*hour,blocked=0,pagesCalls=0;
   t.after(async()=>{Date.now=previousNow;globalThis.fetch=previousFetch;try{if(ownsTable){await admin.query('DROP TABLE IF EXISTS zero_jams_registry_poc');await admin.query('DROP TABLE IF EXISTS zero_jams_registry_poc_outage');}if(ownsListings)await admin.query('DROP SCHEMA zero_hub_listings CASCADE');}finally{await admin.end();}});
   const address=await admin.query('SELECT inet_server_addr() AS address, current_database() AS name');
   assert.equal(address.rows[0].address,null);assert.equal(address.rows[0].name,'postgres');
@@ -87,7 +87,7 @@ test('default local authority shares a real PostgreSQL registry across authentic
   const options={env,now:()=>time,fetchImpl:transport};
   const destinationReader=async url=>{assert.equal(url,'https://github.com/student/project');return {repositoryId:'202',ownerId:'33',owner:'student',repo:'project',repositoryUrl:url};};
   function post(name,path,body){const session=sessions[name];return new Request(config.origin+path,{method:'POST',headers:{Origin:config.origin,Cookie:session.cookie.split(';')[0],'X-Hub-CSRF':session.session.csrf,'Content-Type':'application/json'},body:JSON.stringify(body)});}
-  const at=offset=>new Date(time+offset).toISOString(),manifest=hostedManifest({schedule:{registrationOpensAt:at(-120000),registrationClosesAt:at(120000),startsAt:at(-60000),submissionsOpenAt:at(-30000),submissionsCloseAt:at(180000),galleryRevealAt:at(240000)}});
+  const at=offset=>new Date(time+offset).toISOString(),manifest=hostedManifest({schedule:{registrationOpensAt:at(-2*hour),registrationClosesAt:at(2*hour),startsAt:at(-hour),submissionsOpenAt:at(0),submissionsCloseAt:at(3*hour),galleryRevealAt:at(4*hour)}});
   let response=await postJamProposalResponse(post('creator','/api/jams/proposals',{operationId:'pg-http-propose-0001',manifest}),options);assert.equal(response.status,200,await response.clone().text());
   const proposal=await response.json(),id=proposal.eventId,action=`/api/jams/${id}/actions`,approval={operationId:'pg-http-approve-0001',action:'approve',revision:proposal.revision};
   response=await postJamActionResponse(post('student',action,approval),id,options);assert.equal(response.status,403);
@@ -106,7 +106,7 @@ test('default local authority shares a real PostgreSQL registry across authentic
   assert.equal(initial.registration.repository.id,'204');
   const {joinedAt}=(await persisted()).registrations['33'];
   originalDeleted=true;
-  time+=121000;
+  time+=2*hour+1000;
   response=await change('DELETE',{operationId:'pg-remove-deleted-project',repositoryId:'204',projectRevision:initial.projectRevision});
   assert.equal(response.status,200,await response.clone().text());
   const empty=await readProjects();
@@ -159,7 +159,7 @@ test('default local authority shares a real PostgreSQL registry across authentic
   assert.equal((await choices('creator')).status,409);
   response=await jam();assert.equal(response.status,200);assert.deepEqual((await response.json()).event.entries,[]);
   response=await hub();assert.equal(response.status,200);assert.deepEqual((await response.json()).releases,[]);
-  time+=59000;
+  time+=hour-1000;
   assert.equal((await choices('student')).status,403);
   assert.equal((await pick('student')).status,403);
   assert.equal((await pick('owner')).status,403);
@@ -172,10 +172,18 @@ test('default local authority shares a real PostgreSQL registry across authentic
   assert.deepEqual(await (await pick('creator')).json(),picked);
   response=await jam();assert.deepEqual((await response.json()).event,beforePick);
   response=await listings();assert.equal(response.status,200);assert.deepEqual((await response.json()).projects,[]);
-  time+=60000;
+  time+=hour;
   response=await jam();assert.equal(response.status,200,await response.clone().text());
   const entries=(await response.json()).event.entries;
   assert.equal(entries.length,1);assert.equal(entries[0].winner,true);
+  const beforeCardReads=pagesCalls;
+  response=await getJamResponse(new Request(config.origin+`/api/jams/${id}?view=gallery-cards`),id,options);
+  assert.equal(response.status,200,await response.clone().text());
+  const cardPage=await response.json();
+  assert.equal(cardPage.galleryPage.total,1);
+  assert.equal(cardPage.galleryCards[0].winner,true);
+  assert.equal(cardPage.galleryCards[0].repository,undefined);
+  assert.equal(pagesCalls,beforeCardReads,'The database card response does not contact GitHub Pages');
   response=await listings();assert.equal(response.status,200);
   assert.equal((await response.json()).projects[0].gameJamWinner,true);
   response=await hub();assert.equal(response.status,200);assert.equal((await response.json()).releases.length,1);

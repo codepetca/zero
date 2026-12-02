@@ -162,13 +162,13 @@ test('background verification leaves shared capacity for a foreground launch',as
 });
 
 test('canonical browser availability uses only a direct credential-free HEAD and does not follow redirects',async t=>{
-  const replies=[200,301,503];
+  const replies=[200,301,503,429,404,410];
   const called=[];
   t.mock.method(globalThis,'fetch',async(url,options)=>{
     called.push({url,options});
     return new Response(null,{status:replies.shift()});
   });
-  for (const expected of ['reachable','unknown','unreachable']) {
+  for (const expected of ['reachable','unknown','unknown','unknown','unreachable','unreachable']) {
     const result=await check(projectRef,{observationReader:createPlayObservationReader()});
     assert.equal(result.status,200);
     assert.equal(result.body.siteStatus,expected);
@@ -180,4 +180,51 @@ test('canonical browser availability uses only a direct credential-free HEAD and
     assert.equal(options.redirect,'manual');
     assert.equal(options.credentials,'omit');
   }
+});
+
+test('Jam launch checks the current entry and Pages binding before and after observation', async()=>{
+  const row={eventId:'jam-1',participantId:'7',revision:'b'.repeat(64),repository:{id:'11',ownerId:'7',fullName:'student/sample'},demoUrl:canonical};
+  const ref=projectPlayRef('jam',row);
+  assert.deepEqual(parseProjectPlayRef(ref),{lane:'jam',id:'jam-1',participantId:'7'});
+  let reads=0, writes=[];
+  const overrides={jamServiceReader:async()=>({readPublicPlayEntry:async()=>{reads++;return row;}}),
+    jamPagesReader:async()=>({status:'verified',pagesUrl:canonical,repositoryId:'11',ownerId:'7'}),
+    healthStore:{recordObservation:async(ref,value)=>writes.push({ref,...value})}};
+  const success=await check(ref,overrides);
+  assert.equal(success.body.url,canonical); assert.ok(reads>=2); assert.equal(writes[0].status,'reachable');
+  const broken=await check(ref,{...overrides,observationReader:async()=>({siteStatus:'unreachable'})});
+  assert.equal(broken.body.url,null); assert.equal(writes.at(-1).status,'unreachable');
+  const beforeBackground=writes.length;
+  const background=await hubPlayResponse(new Request('https://zero.example/play?'+new URLSearchParams({ref}),{headers:{'X-ZeroHub-Background':'1'}}),{...options(),...overrides});
+  assert.equal(background.status,200); assert.equal(writes.length,beforeBackground);
+  const unavailable=await check(ref,{...overrides,jamPagesReader:async()=>({status:'unverified',reason:'rate-limited'})});
+  assert.equal(unavailable.status,200); assert.equal(unavailable.body.url,null);
+  assert.equal(unavailable.body.siteStatus,'unknown'); assert.equal(writes.at(-1).status,'unknown');
+  const missingPage=await check(ref,{...overrides,jamPagesReader:async()=>({status:'unverified',reason:'not-found'}),
+    observationReader:async()=>({siteStatus:'unreachable'})});
+  assert.equal(missingPage.body.url,null); assert.equal(missingPage.body.siteStatus,'unreachable');
+  assert.equal(writes.at(-1).status,'unreachable');
+  let calls=0;
+  const replaced=await check(ref,{...overrides,jamServiceReader:async()=>({readPublicPlayEntry:async()=>++calls===1?row:{...row,revision:'c'.repeat(64)}})});
+  assert.equal(replaced.status,404);
+});
+
+test('Jam historical source and demo links use the guarded resolver without site probes',async()=>{
+  const row={eventId:'jam-1',participantId:'7',revision:'b'.repeat(64),repository:{id:'11',ownerId:'7',fullName:'student/sample',commit:sha},demoUrl:'https://demo.example/game'};
+  const ref=projectPlayRef('jam',row);
+  const setup={...options(),jamServiceReader:async()=>({readPublicPlayEntry:async()=>row}),
+    jamPagesReader:async()=>assert.fail('archive has no Pages probe'),observationReader:async()=>assert.fail('archive has no site probe')};
+  for (const [action,url] of [['source',`${repositoryUrl}/tree/${sha}`],['demo',row.demoUrl]]) {
+    const response=await hubPlayResponse(new Request('https://zero.example/play?'+new URLSearchParams({ref,action})),setup);
+    assert.equal(response.status,200); assert.equal((await response.json()).url,url);
+  }
+  assert.equal((await check(ref,setup)).status,404);
+});
+
+test('a broken listed page records definitive health without opening or relaxing marker authority',async()=>{
+  const writes=[];
+  const observationReader=createPlayObservationReader({listingObservationReader:async()=>({siteStatus:'unreachable'})});
+  const result=await check(listingRef,{observationReader,healthStore:{recordObservation:async(ref,value)=>writes.push({ref,...value})}});
+  assert.equal(result.status,200); assert.equal(result.body.url,null);
+  assert.equal(writes.length,1); assert.equal(writes[0].ref,listingRef); assert.equal(writes[0].status,'unreachable');
 });

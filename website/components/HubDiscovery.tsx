@@ -17,9 +17,9 @@ type Release = {playRef?:string;slug:string; kind:'library'|'game'; id:string; v
 type Catalog = {schema:number;revision:string;releases:Release[]};
 type MaintainedProject = {playRef?:string;id:string;title:string;description:string;author:string;repositoryId?:string;ownerId?:string;repositoryUrl:string;sourceCommit:string;image?:string;web?:{provider:'github-pages';url:string;commit:string;runId:number}};
 type Presentation = {id:string;sourceCommit:string;image?:string;description?:string;author?:string};
-type PublishedProject = {playRef?:string;id:string; title:string; author:string; repositoryUrl:string; identity:string; thumbnail?:string; opens?:number; stars?:number|null; issuesEnabled?:boolean|null; gameJamWinner?:boolean};
+type PublishedProject = {playRef?:string;id:string; title:string; author:string; repositoryUrl:string; identity:string; thumbnail?:string; opens?:number; stars?:number|null; issuesEnabled?:boolean|null; gameJamWinner?:boolean; site?:ProjectFeedback['site']};
 type GalleryAllowance = {maintained:string[];releases:string[]};
-type PlayResult = {state:'observed';url?:string;site:ProjectFeedback['site'];thumbnail?:string}|{state:'hidden'|'quarantined'};
+type PlayResult = {state:'observed';url?:string;site:ProjectFeedback['site']}|{state:'hidden'|'quarantined'};
 const PROJECT_REFRESH_INTERVAL = 60_000;
 const numericIdentity=(value:unknown)=>typeof value==='string'&&/^[1-9][0-9]{0,19}$/.test(value);
 const sourceIdentity=(value:unknown)=>typeof value==='string'&&/^[a-f0-9]{40}$/.test(value);
@@ -53,6 +53,8 @@ function validProjectPage(data:Discovery) {
         (item.playRef!==undefined && !validPlayRef(item.playRef)) ||
         (item.stars != null && (!Number.isSafeInteger(item.stars) || item.stars < 0)) ||
         (item.issuesEnabled != null && typeof item.issuesEnabled !== 'boolean') ||
+        (item.site!==undefined && (!item.site || !['reachable','unreachable','unknown'].includes(item.site.status) ||
+          typeof item.site.checkedAt!=='string' || !Number.isFinite(Date.parse(item.site.checkedAt)))) ||
         typeof item.identity!=='string' || !/^[a-f0-9]{64}$/.test(item.identity) || identities.has(item.id)) return false;
     identities.add(item.id);
   }
@@ -240,13 +242,12 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
     enforceJamVisibility && !showDiscoveryCards ? releases.filter(release=>{
       const identity=gameIdentity(release);return identity!==null&&allowance?.releases.includes(identity);
     }) : releases;
-  const visibleListings = listings.filter(visiblePlayItem);
   const visibilityFailed = requiresGalleryCheck && feedbackResult?.key===feedbackKey && feedbackResult.failed;
   const metricIds = showDiscoveryCards ? '' : [...(projectPage?projects:visibleProjects).map(project=>project.id),
     ...(projectPage?releases:visibleReleases).filter(release=>release.status==='available').map(release=>release.id)].join(',');
-  const quarantined = [...projects,...releases,...listings].some(item=>
+  const quarantined = [...projects,...releases].some(item=>
     item.playRef && currentPlayItem(item.playRef)?.state==='quarantined');
-  const playRefs = projectPage ? [...new Set([...projects,...releases,...listings].map(item=>item.playRef).filter(validPlayRef))].join(',') : '';
+  const playRefs = projectPage ? [...new Set([...projects,...releases].map(item=>item.playRef).filter(validPlayRef))].join(',') : '';
   useEffect(()=>{
     if (projectPage) {
       const checkRestored=()=>setRetry(value=>value+1);
@@ -318,8 +319,7 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
           if (typeof data.url!=='string'||!data.url.startsWith('https://')) throw new Error('Invalid Play destination');
           const target=new URL(data.url);
           if (target.protocol!=='https:'||target.username||target.password) throw new Error('Invalid Play destination');
-          const observation:PlayResult={state:'observed',site:{status:data.siteStatus},
-            thumbnail:listingThumbnail(data.thumbnail)?data.thumbnail:undefined};
+          const observation={state:'observed' as const,site:{status:data.siteStatus}};
           const remaining=Number.isFinite(data.freshForMs)?Math.min(30_000,data.freshForMs)-(performance.now()-started):0;
           update(ref,remaining>0?{...observation,url:target.href}:observation);
           if (remaining>0) expiryTimers.push(setTimeout(()=>update(ref,observation),remaining));
@@ -426,8 +426,7 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
       // Direct URLs belong to one check. Later checks can use the guarded link
       // while refreshing, even if cleanup canceled the previous URL's timer.
       playHref:play?.state==='observed'?play.url:undefined,
-      site:cached?.state==='observed'?cached.site:undefined,
-      thumbnail:cached?.state==='observed'?cached.thumbnail:undefined};
+      site:cached?.state==='observed'?cached.site:undefined};
   }
   function changePage(cursors:string[]) {
     heading.current?.focus();
@@ -438,8 +437,8 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
     setRetry(value=>value+1);
   }
   const projectCards = visibleProjects.map(project => {
-    const {site,thumbnail:_thumbnail,...playProps}=projectPage?cardPlay(project.playRef):
-      {site:undefined,thumbnail:undefined,playHref:showDiscoveryCards?undefined:maintainedPlayLink(project)};
+    const {site,...playProps}=projectPage?cardPlay(project.playRef):
+      {site:undefined,playHref:showDiscoveryCards?undefined:maintainedPlayLink(project)};
     const observed=observedFeedback(project.id,project.repositoryUrl), description=projectSummary(project.description);
     const checked=projectPage ? {...observed,site:site??{status:'not-checked' as const},id:project.id,kind:'game' as const,
       repositoryUrl:project.repositoryUrl,stars:null,issuesEnabled:observed?.issuesEnabled??null} : observed;
@@ -450,8 +449,8 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
         sourceCommit={project.sourceCommit} description={description} feedback={checked} pending={showDiscoveryCards}>{identity}</HubProjectDetails>} />] as const;
   });
   const releaseCards = visibleReleases.map(release=>{
-    const {site,thumbnail:_thumbnail,...playProps}=projectPage?cardPlay(release.playRef):
-      {site:undefined,thumbnail:undefined,playHref:showDiscoveryCards?undefined:playLink(release)};
+    const {site,...playProps}=projectPage?cardPlay(release.playRef):
+      {site:undefined,playHref:showDiscoveryCards?undefined:playLink(release)};
     const isGame=release.kind==='game', available=release.status==='available';
     const description=releaseSummary(release, projectPreviews), repositoryHref=release.repository.url;
     const observed=observedFeedback(release.id,repositoryHref);
@@ -472,16 +471,16 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
     </details> : null}
       </HubProjectCard>] as const;
   });
-  const listingCards = visibleListings.map(item=>{
-    const {site,thumbnail,...playProps}=cardPlay(item.playRef);
+  const listingCards = listings.map(item=>{
+    const playHref=item.playRef?playLinkFor(item.playRef):undefined;
     return [`l:${item.id}`, <HubProjectCard key={item.identity} title={item.title} description="GitHub Pages app"
-    author={item.author} repositoryHref={item.repositoryUrl} {...playProps}
-    image={thumbnail??(listingThumbnail(item.thumbnail)?item.thumbnail:undefined)}
-    siteUnavailable={site?.status==='unreachable'} compact
+    author={item.author} repositoryHref={item.repositoryUrl} fallbackPlayHref={playHref}
+    image={listingThumbnail(item.thumbnail)?item.thumbnail:undefined}
+    retryableUnavailable={item.site?.status==='unreachable'} compact
     metric={projectMetric(item.id,{id:item.id,kind:'game',opens:item.opens})}
-    details={identity=><HubProjectDetails title={item.title} repositoryHref={item.repositoryUrl} playHref={playProps.playHref} description="GitHub Pages app"
+    details={identity=><HubProjectDetails title={item.title} repositoryHref={item.repositoryUrl} description="GitHub Pages app"
       feedback={{id:item.id,kind:'game',repositoryUrl:item.repositoryUrl,stars:null,
-        issuesEnabled:item.issuesEnabled??null,site:site??{status:'not-checked'}}}>{identity}</HubProjectDetails>}>
+        issuesEnabled:item.issuesEnabled??null,site:item.site??{status:'not-checked'}}}>{identity}</HubProjectDetails>}>
     {item.gameJamWinner && <span className={styles.winnerBadge}>Game Jam winner</span>}
     {!item.playRef && <a href={item.repositoryUrl}>Open on GitHub</a>}
     </HubProjectCard>] as const;
@@ -506,7 +505,7 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
     {quarantined && <div role="status"><p>Some projects couldn’t be verified.</p><button className={styles.retry} type="button" onClick={retryDiscovery}>Try again</button></div>}
     {visibilityFailed && <div role="status"><p>Project availability is unavailable. Try again shortly.</p><button className={styles.retry} onClick={()=>{setFeedbackResult(null);setRetry(value=>value+1);}}>Try again</button></div>}
     {error ? <div role="status"><p>{error}</p><button className={styles.retry} onClick={retryDiscovery}>{restartPage?'First page':'Try again'}</button></div> : !catalog ? (projectPage ? null : <p role="status">Loading {label}…</p>) : selectionError ? <p role="status">{selectionError}</p> : <>
-      {!includeListings && !quarantined && !visibleReleases.length && !visibleProjects.length && !visibleListings.length && !visibilityPending && !visibilityFailed && <p role="status">{id || version ? 'This exact release is not in the catalog. No other version was substituted.' : search.trim() ? `No ${label} match this search.` : libraryOwnerId ? 'You have no libraries in the main catalog yet.' : `No ${label} are available yet.`}</p>}
+      {!includeListings && !quarantined && !visibleReleases.length && !visibleProjects.length && !listings.length && !visibilityPending && !visibilityFailed && <p role="status">{id || version ? 'This exact release is not in the catalog. No other version was substituted.' : search.trim() ? `No ${label} match this search.` : libraryOwnerId ? 'You have no libraries in the main catalog yet.' : `No ${label} are available yet.`}</p>}
       {!projectPage && releaseCards.map(([,card])=>card)}
     </>}
     </div>

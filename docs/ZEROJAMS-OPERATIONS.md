@@ -444,6 +444,44 @@ also interrupt ordinary Zero features; choose the response with that impact in
 view. These are operating steps to rehearse and verify before launch, not evidence
 that the current configuration has been secured or that any action is authorized.
 
+## Game Jam gallery and Play availability
+
+Game Jam details fetch up to 30 eligible cards from the current registry with
+the jam information. The original eight-entry API view and App Jam gallery
+remain available. The card view serves saved public metadata while GitHub is
+slow or unreachable. A released gallery remains readable after event
+suspension or cancellation. Entry withdrawal and cross-jam reveal holds still
+control membership. Play and source actions resolve the current publication
+before returning its destination. Unknown availability never removes a card.
+
+Play checks the selected Jam entry or Published Project. A confirmed missing
+canonical Pages URL can be recorded for the exact publication, and a later
+successful check clears that status. A timeout, provider outage, or an
+unverifiable deployment is uncertain. Direct probes establish reachability
+only. Reviewed noncanonical destinations can still open through the guarded
+launcher after binding; the checker does not fetch them.
+
+The optional availability database is separate from the jam registry. Apply
+`website/sql/play-health.sql` to an operator-selected Postgres database and
+grant the dedicated runtime role only the schema and table permissions listed
+in that file. The website uses `ZERO_PLAY_HEALTH_DATABASE_URL` and
+`ZERO_PLAY_HEALTH_ENABLED=1`. Enable observation storage after checking the
+migration and credentials in a separate rollout. If the store is unavailable,
+browsing and guarded Play continue with best-effort availability.
+
+The disabled-by-default workflow **Recheck public project health** calls
+`POST /api/hub/projects/recheck`. Configure the website and workflow with the
+same purpose-specific `ZERO_PLAY_HEALTH_RECHECK_SECRET`. Enable the workflow
+with the repository variable `ZERO_PLAY_HEALTH_RECHECK_ENABLED=true` only
+after checking its request budget against the number of active publications.
+At five claims per hourly run the ceiling is 120 checks per day. The deadline,
+provider failures, and scheduler timing can reduce actual throughput. The job
+rotates through Jam and Published Project records, checks canonical Pages
+destinations only, and reports aggregate results without project URLs.
+Disable the workflow variable to stop background verification. Disable
+`ZERO_PLAY_HEALTH_ENABLED` to stop reading and writing health. These switches
+do not change the jam registry or the visibility gates on Play.
+
 ## Registry and privacy
 
 The production authority is the dedicated Neon registry described above, not a

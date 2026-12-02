@@ -22,7 +22,7 @@ function harness({storage=new Map(),fetcher=async()=>{throw new Error('network')
   const self={},window={self,top:self,setTimeout:()=>1,clearTimeout:()=>{},addEventListener:()=>{},removeEventListener:()=>{}};
   const react={createContext:defaultValue=>({defaultValue,Provider:()=>null}),useContext:ctx=>directory??ctx.defaultValue,useRef(value){const i=index++;return slots[i]??(slots[i]={current:value});},useState(value){const i=index++;if(!(i in slots))slots[i]=typeof value==='function'?value():value;return [slots[i],next=>{slots[i]=typeof next==='function'?next(slots[i]):next;}];},useCallback(fn){index++;return fn;},useEffect(fn){index++;effects.push(fn);}};
   const module={exports:{}};
-  const context={participateData,refreshImpl,module,exports:module.exports,require(name){if(name==='react')return react;if(name==='./JamPreparation')return {JamPreparation:()=>null};if(name==='./HubGitHub')return {useHubGitHub:()=>({user:actor}),HubAccount:()=>null};if(name==='next/link')return {default:()=>null};return clientRequire(name);},window,crypto:webcrypto,sessionStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},fetch:(...args)=>fetcher(...args),AbortSignal,Response,Request,URL,Map,console};
+  const context={participateData,refreshImpl,module,exports:module.exports,require(name){if(name==='react')return react;if(name==='./JamPreparation')return {JamPreparation:()=>null};if(name==='./HubGitHub')return {useHubGitHub:()=>({user:actor}),HubAccount:()=>null};if(name==='next/link')return {default:()=>null};return clientRequire(name);},window,crypto:webcrypto,sessionStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},fetch:(...args)=>fetcher(...args),AbortSignal,Response,Request,URL,URLSearchParams,Map,console};
   if(clock) {
     context.Date=class extends Date {static now(){return clock.time;}};
     window.setTimeout=(callback,delay)=>{clock.next={callback,delay};return 1;};
@@ -68,7 +68,7 @@ test('the public Game Jam gallery uses Projects cards for visible entries',()=>{
   const cards=galleryNodes(detail);
   const card=cards.find(node=>node.type?.name==='HubProjectCard');
   assert.equal(card.props.compact,true);
-  assert.equal(card.props.showPlay,true);
+  assert.equal(card.props.showPlay,undefined);
   assert.equal(card.props.playHref,entry.demoUrl);
   assert.equal(card.props.repositoryHref,'https://github.com/creator/moon-game');
   assert.match(renderToStaticMarkup(card.props.details()),/Use the arrow keys/);
@@ -92,6 +92,25 @@ test('the public Game Jam gallery uses Projects cards for visible entries',()=>{
   const appEntries=galleryNodes(render());
   assert.ok(appEntries.some(node=>node.props?.href===entry.demoUrl&&node.props.children==='Open demo'));
   assert.ok(!appEntries.some(node=>node.type?.name==='HubProjectCard'));
+});
+test('Game Jam cards use guarded Play and source links and show the new page range',()=>{
+  const event={id:'jam-42',type:'game',title:'Jam',summary:'A jam',theme:'Play',rules:'Be kind',eligibility:'Everyone',timezone:'UTC',
+    schedule:{galleryRevealAt:'2020-01-05T00:00:00Z'},revision:'a',moderation:{status:'active'},registrationOpen:false,
+    submissionsOpen:false,participantCount:36,participants:[],entries:[]};
+  const playRef=`1.jam.jam-42.${'a'.repeat(64)}.12`;
+  const card={participantId:'12',login:'student',title:'Moon game',playRef,playable:true,siteStatus:'unreachable'};
+  const data={event,registration:null,entry:null,canMaintain:false,galleryCards:[card],galleryPage:{offset:30,total:31},nextCursor:null};
+  const h=harness({participateData:data});
+  h.setActor(null);
+  const nodes=elements(h.render('JamDetail',{id:event.id}));
+  const button=galleryNodes(nodes).find(node=>node.type?.name==='HubProjectCard');
+  assert.equal(button.props.repositoryHref,undefined);
+  assert.equal(button.props.fallbackPlayHref,`/hub/play?ref=${playRef}`);
+  assert.equal(button.props.retryableUnavailable,true);
+  assert.match(renderToStaticMarkup(button.props.details()), /action=source/);
+  assert.doesNotMatch(renderToStaticMarkup(button.props.details()), /github\.com/);
+  const count=nodes.find(node=>node.type==='span'&&Array.isArray(node.props.children)&&node.props.children.includes(' entries'));
+  assert.equal(count.props.children.join(''),'31 of 31 entries');
 });
 test('gallery navigation permits rechecking the current page and returning to earlier pages',()=>{
   const event={id:'jam-42',type:'game',title:'Jam',summary:'A jam',theme:'Play',rules:'Be kind',eligibility:'Everyone',timezone:'UTC',

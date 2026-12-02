@@ -181,8 +181,10 @@ still read their own `entry`. A fresh complete snapshot holds bound repository
 IDs across events and Hub discovery until the last applicable reveal. Withdrawal,
 leaving and moderation do not erase held history. This controls Zero discovery,
 not access to public GitHub repositories or independently hosted Pages sites.
-Showcase entries lacking an on-time receipt or a fresh matching Pages observation
-are excluded from public galleries; owner and maintainer access remains. GitHub
+Showcase entries lacking an on-time receipt are excluded from public galleries.
+The original full and eight-candidate gallery projections also require a fresh
+matching Pages observation. The metadata-only Game Jam card view is described
+below. Owner and maintainer access remains. GitHub
 metadata is an observation, not proof of site contents or an immutable commit.
 Pending creator view may have `revision:null` and proposal-derived
 display fields, but never open actions. Latest proposal reviewStatus does not
@@ -237,6 +239,18 @@ or rollback must keep the two on the same reviewed authority.
   is an opaque, authenticated continuation or null. Every page verifies fresh
   authority, current Pages associations and destination identity. A changed
   registry, expired cursor or crossed reveal horizon requires restart (409).
+  `?view=gallery-cards` returns the Game Jam header and up to 30 eligible entries
+  ordered by numeric participant ID. `galleryCards` contains saved public submission
+  text and an internal action reference, `galleryPage` contains the zero-based
+  offset and total eligible count, and `event.entries` is empty. The current
+  registry controls reveal, cross-jam holds, active participation, moderation
+  and withdrawals. A previously public submission's text can remain visible
+  after an upstream change. Each outbound action requires current destination
+  and repository identity checks. Availability does not change page membership.
+  Archived exact-source entries have a guarded source action and, when available,
+  an author-supplied demo action. App Jams retain the eight-candidate verified
+  projection in this view. Cursors cannot be exchanged between views. Both views
+  enforce the same revision, reveal-horizon and expiration checks.
   `?view=overview` omits public entries and Pages work while preserving the
   caller's own registration and entry. `?view=moderation` is maintainer-only and
   returns the current private moderation list, including held entries, without

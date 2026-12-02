@@ -375,6 +375,7 @@ current task's content visually prominent.
 | Scrollbars | Transparent tracks matching the surrounding background, with thin muted thumbs. |
 | Website title | Use the approved icon followed by outlined lowercase zero as one SVG image. Dark mode uses the light-purple accent icon without a background and white lettering. |
 | ZeroHub Projects | Square previews with a contrasting top row and a fade for long titles. Play counts sit at the top right. Select the title to open project details. Leave the bottom of the preview clear. Mute previews that cannot be played. Owner refinement, 2026-11-24. |
+| ZeroHub Play overlay | Published Projects and Game Jam cards expose Play on thumbnail hover and keyboard focus, with Play visible on touch. Game Jam paging shows the entry range and up to 30 eligible games per page. |
 | Website account | The header shows a GitHub avatar when signed in. Match the visible avatar to the height of the Zero mark and keep a 44 px click and tap target (2026-11-10). Its dropdown holds sign-out and appearance settings. |
 | Themes | Apply the same choices in light and dark; the root page follows the selected theme too. |
 

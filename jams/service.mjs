@@ -1,13 +1,14 @@
 import {projectVisibility} from './project-visibility.mjs';
 import {submissionDeadline} from './schedule.mjs';
 import {canPickGameJamWinner, eligibleGameJamEntry, gameJamWinningEntry, onTimePages} from './winner.mjs';
-import {JamError, LIMITS, PRO_AUTO_APPROVAL, ID, SHA, ACCOUNT, SAFETY_SLOT_BYTES, safetySlots, operationCounts, stateBudget, actorIdentity, digest, fail, keys, manifestData, hostedManifestData, repositoryData, participantRepositoryData, registrationRepositories, pagesVerificationData, publicationReceiptData, repositoryUrl, validateState, validateSettlements} from './schema.mjs';
+import {JamError, LIMITS, PRO_AUTO_APPROVAL, ID, SHA, ACCOUNT, SAFETY_SLOT_BYTES, safetySlots, operationCounts, stateBudget, actorIdentity, digest, httpsUrl, fail, keys, manifestData, hostedManifestData, repositoryData, participantRepositoryData, registrationRepositories, pagesVerificationData, publicationReceiptData, repositoryUrl, validateState, validateSettlements} from './schema.mjs';
 export {JamError} from './schema.mjs';
 
 // Trusted in-process provenance, deliberately absent from JSON and object spreads.
 // HTTP must retain this exact result until its final complete-authority check.
 export const JAM_PROJECTION_REVISION=Symbol('ZeroJams projection revision');
 // Server-only routing metadata. It is never a public cursor or cached authority.
+export const GAME_GALLERY_PAGE_SIZE=30;
 export const JAM_PAGE_METADATA=Symbol('ZeroJams gallery page metadata');
 function taggedProjection(result,revision) {
   if(typeof revision!=='string'||!SHA.test(revision))fail(503,'Project visibility is unavailable.');
@@ -436,7 +437,60 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     }));
     return {pagesEligible,pagesUnverified};
   }
-  async function pageDiscovery(scope,eventId,{offset,revision,validUntil,notBefore}) {
+  // Eligibility here is decided by Zero's registry. Current link ownership and
+  // reachability are separate checks performed when someone opens a destination.
+  function galleryCandidates(state,{time,visibility}) {
+    const schedule=state?.accepted?.manifest.schedule;
+    if(!schedule || schedule.galleryRevealAt && time<Date.parse(schedule.galleryRevealAt))return [];
+    return Object.values(state.entries).map(history=>history.at(-1)).filter(entry=>
+      entry?.status==='active' && state.registrations[entry.participantId]?.status==='joined' &&
+      !visibility.isHeld(entry.repository.id) && (Object.hasOwn(entry.repository,'commit') || onTimePages(state,entry))
+    ).sort(participantOrder);
+  }
+  function publicGameEntries(state,authority) {
+    // An already released gallery remains readable on its direct page during
+    // suspension or cancellation. Discovery and admission have separate rules.
+    if(state?.accepted?.manifest.type!=='game')return [];
+    return galleryCandidates(state,authority);
+  }
+  function publicPlayEntry(eventId,entry) {
+    const {participantId,repository,demoUrl}=entry;
+    // Older imported entries need an exact identity even without a stored revision.
+    const revision=typeof entry.revision==='string' && /^[a-f0-9]{64}$/.test(entry.revision)
+      ? entry.revision : digest(entry);
+    return {eventId,participantId,revision,repository:{...repository},demoUrl};
+  }
+  async function readPublicPlayEntry(eventId,participantId,options={}) {
+    const {signal}=readOptions(options);
+    if(typeof eventId!=='string'||!ID.test(eventId)||typeof participantId!=='string'||!ACCOUNT.test(participantId))
+      fail(400,'Choose a Game Jam submission.');
+    return withDiscoveryDeadline(signal,DISCOVERY_TIMEOUT_MS,async scope=>{
+      const authority=await discovery(scope);
+      const entry=publicGameEntries(authority.states.get(eventId),authority).find(item=>item.participantId===participantId);
+      return entry?publicPlayEntry(eventId,entry):null;
+    });
+  }
+  async function listPublicPlayEntries(options={}) {
+    const {signal}=readOptions(options);
+    return withDiscoveryDeadline(signal,DISCOVERY_TIMEOUT_MS,async scope=>{
+      const authority=await discovery(scope);
+      return [...authority.states].flatMap(([id,state])=>publicGameEntries(state,authority)
+        .filter(entry=>!Object.hasOwn(entry.repository,'commit')).map(entry=>publicPlayEntry(id,entry)));
+    });
+  }
+  function galleryCard(state,entry,winner) {
+    const {participantId,login,title,description,instructions,submittedAt}=entryWithProjectTitle(state,entry);
+    const {revision}=publicPlayEntry(state.id,entry);
+    const playable=!Object.hasOwn(entry.repository,'commit');
+    let hasDemo=false;
+    if(!playable && entry.demoUrl) {
+      try {hasDemo=!!httpsUrl(entry.demoUrl);} catch { /* Imported invalid links have no demo action. */ }
+    }
+    return {participantId,revision,login,title,description,instructions,submittedAt,playable,
+      sourceLabel:playable?'Project source':'Exact source',...(hasDemo?{hasDemo:true}:{}),
+      ...(winner?.revision===entry.revision && winner?.participantId===participantId?{winner:true}:{})};
+  }
+  async function pageDiscovery(scope,eventId,{offset,revision,validUntil,notBefore},cardsView) {
     const initial=await discovery(scope);
     if(revision!==undefined&&revision!==initial.revision||notBefore!==undefined&&initial.time<notBefore)
       fail(409,'The gallery changed. Restart loading its pages.');
@@ -449,21 +503,25 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     }
     if(validUntil!==undefined&&(validUntil!==horizon||validUntil!==null&&initial.time>=validUntil))
       fail(409,'The gallery changed. Restart loading its pages.');
-    const state=initial.states.get(eventId),schedule=state?.accepted?.manifest.schedule;
-    const candidates=!schedule||schedule.galleryRevealAt&&initial.time<Date.parse(schedule.galleryRevealAt)?[]:
-      Object.values(state.entries).map(history=>history.at(-1)).filter(entry=>entry?.status==='active'&&
-        state.registrations[entry.participantId]?.status==='joined'&&!initial.visibility.isHeld(entry.repository.id)&&
-        (Object.hasOwn(entry.repository,'commit')||onTimePages(state,entry))).sort(participantOrder);
-    const selected=candidates.slice(offset,offset+8),entryParticipants=new Set(selected.map(entry=>entry.participantId));
-    const observations=await observePages(scope,new Map(selected.filter(entry=>!Object.hasOwn(entry.repository,'commit')).map(entry=>[pagesKey(entry),entry])));
-    // Cursors select bounded work, never old authority. Even an empty or entirely
-    // legacy page rechecks the complete registry before returning its projection.
-    const final=await discovery(scope);
+    const state=initial.states.get(eventId);
+    const gameCards=cardsView && (state?.accepted??state?.proposals.at(-1))?.manifest.type==='game';
+    const candidates=gameCards?publicGameEntries(state,initial):galleryCandidates(state,initial);
+    const size=gameCards?GAME_GALLERY_PAGE_SIZE:8;
+    const selected=candidates.slice(offset,offset+size);
+    const entryParticipants=new Set(selected.map(entry=>entry.participantId));
+    let final=initial,observations;
+    if(!gameCards) {
+      observations=await observePages(scope,new Map(selected.filter(entry=>!Object.hasOwn(entry.repository,'commit')).map(entry=>[pagesKey(entry),entry])));
+      // Legacy projections contain outbound URLs. Fence the slow provider work.
+      final=await discovery(scope);
+    }
     if(final.revision!==initial.revision)discoveryUnavailable();
     const finalTime=currentTime(now);
     if(final.time<initial.time||finalTime<final.time||horizon!==null&&(final.time>=horizon||finalTime>=horizon))
       fail(409,'The gallery changed. Restart loading its pages.');
+    const winner=gameCards?gameJamWinningEntry(state,initial.time):null;
     return {...final,...observations,entryParticipants,
+      ...(gameCards?{galleryCards:selected.map(entry=>galleryCard(state,entry,winner)),galleryPage:{offset,total:candidates.length}}:{}),
       pageMetadata:Object.freeze({nextOffset:offset+selected.length<candidates.length?offset+selected.length:null,revision:initial.revision,validUntil:horizon,observedAt:final.time})};
   }
   async function publicDiscovery(scope,{eventId,directory=false}={}) {
@@ -631,10 +689,14 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     const page=pageOptions(options);
     return withDiscoveryDeadline(page.signal,DISCOVERY_TIMEOUT_MS,scope=>readScoped(id,actor,scope,page));
   }
-  async function readScoped(id,actor,scope,page,{overview=false,editor=false}={}) {
+  async function readGalleryCards(id,actor,options) {
+    const page=pageOptions(options);
+    return withDiscoveryDeadline(page.signal,DISCOVERY_TIMEOUT_MS,scope=>readScoped(id,actor,scope,page,{cardsView:true}));
+  }
+  async function readScoped(id,actor,scope,page,{overview=false,editor=false,cardsView=false}={}) {
     if(actor)actor=actorIdentity(actor);
     if(typeof id!=='string'||!ID.test(id))fail(400,'Invalid jam ID.');
-    const discoveryResult=await (page?pageDiscovery(scope,id,page):publicDiscovery(scope,{eventId:id,directory:overview}));
+    const discoveryResult=await (page?pageDiscovery(scope,id,page,cardsView):publicDiscovery(scope,{eventId:id,directory:overview}));
     const {states,time,visibility,pagesEligible,pagesUnverified,revision,pageMetadata}=discoveryResult;
     const entryParticipants=overview?new Set():discoveryResult.entryParticipants;
     const state=states.get(id),canMaintain=!!actor&&maintainers.has(actor.id);
@@ -651,11 +713,12 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
       ?{...entryHistory.find(entry=>entry.revision===latestEntry.previousRevision),...latestEntry}
       :ownWinner?{...latestEntry,winner:true}:latestEntry||null;
     const proposal=authorized?state.proposals.at(-1):null;
-    const event=summary(state,time,visibility,{pagesEligible,pagesUnverified,entryParticipants});
+    const {galleryCards,galleryPage}=discoveryResult;
+    const event=summary(state,time,visibility,{pagesEligible,pagesUnverified,entryParticipants:galleryCards?new Set():entryParticipants});
     if(page)event.entries.sort(participantOrder);
     if(overview)delete event.entries;
     const publicParticipants=new Set((event.entries??[]).map(item=>item.participantId));
-    const moderationEntries=canMaintain&&!overview?summary(state,time,visibility,{moderation:true,entryParticipants}).entries.filter(item=>!publicParticipants.has(item.participantId)):[];
+    const moderationEntries=canMaintain&&!overview&&!galleryCards?summary(state,time,visibility,{moderation:true,entryParticipants}).entries.filter(item=>!publicParticipants.has(item.participantId)):[];
     if(page)moderationEntries.sort(participantOrder);
     const canPickWinner=overview&&actor?.id===state.creator.id&&canPickGameJamWinner(state,time);
     const canHostRemove=!overview&&canHostRemoveEntry(state,actor,time);
@@ -678,7 +741,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     })):null;
     const checkpointProgress=checkpoint&&registration?.status==='joined'?progressFor(actor.id):null;
     const canOpenOrganizer=!!actor&&actor.id===state.creator.id&&(state.accepted||state.proposals.at(-1))?.manifest.type==='game';
-    const result=taggedProjection({event,...(canOpenOrganizer?{canOpenOrganizer:true}:{}),...(organizerProgress?{organizerProgress}:{}),...(checkpointProgress?{checkpointProgress}:{}),registration:structuredClone(registration),entry:structuredClone(entryWithProjectTitle(state,entry)),...(projectNames?{projectNames}:{}),canMaintain,...joinAvailability,...(canHostRemove?{canHostRemoveEntry:true}:{}),...(canPickWinner?{canPickWinner}:{}),...(canEditSchedule?{canEditSchedule}:{}),...(canEditLateSubmissions?{canEditLateSubmissions}:{}),...(canMaintain&&!overview?{moderationEntries}:{}),...(proposal?{proposal:structuredClone(proposal)}:{})},revision);
+    const result=taggedProjection({event,...(galleryCards?{galleryCards,galleryPage}:{}),...(canOpenOrganizer?{canOpenOrganizer:true}:{}),...(organizerProgress?{organizerProgress}:{}),...(checkpointProgress?{checkpointProgress}:{}),registration:structuredClone(registration),entry:structuredClone(entryWithProjectTitle(state,entry)),...(projectNames?{projectNames}:{}),canMaintain,...joinAvailability,...(canHostRemove?{canHostRemoveEntry:true}:{}),...(canPickWinner?{canPickWinner}:{}),...(canEditSchedule?{canEditSchedule}:{}),...(canEditLateSubmissions?{canEditLateSubmissions}:{}),...(canMaintain&&!overview?{moderationEntries}:{}),...(proposal?{proposal:structuredClone(proposal)}:{})},revision);
     return page?Object.defineProperty(result,JAM_PAGE_METADATA,{value:pageMetadata}):result;
   }
   async function repoLightState(id,actor,signal) {
@@ -1074,5 +1137,5 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     }
     fail(409,'Official records changed repeatedly. Keep the earlier request and retry closing it.');
   }
-  return {list,listSummaries,read,readOverview,readEditorJoin,projectDestination,readModeration,readWinnerSelection,readPage,readRepoLightEntries,readRepoLightSource,propose,mutate,settle:settlement};
+  return {list,listSummaries,read,readOverview,readEditorJoin,projectDestination,readModeration,readWinnerSelection,readPage,readGalleryCards,readPublicPlayEntry,listPublicPlayEntries,readRepoLightEntries,readRepoLightSource,propose,mutate,settle:settlement};
 }

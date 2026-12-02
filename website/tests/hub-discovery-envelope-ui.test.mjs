@@ -132,69 +132,45 @@ test('the Projects grid renders the server order across lanes and rejects incomp
   h.unmount();
 });
 
-test('server-rendered Projects use their initial metadata once and verify Play per card',async()=>{
+test('published cards use stored health and recheck only through the guarded Play link',async()=>{
   const h=harness([],true,true,true);
   const publishedRef=`1.listing.235.${'a'.repeat(64)}.42`;
-  const slowRef=`1.listing.236.${'b'.repeat(64)}.42`;
-  const hiddenRef=`1.listing.237.${'c'.repeat(64)}.42`;
-  const published={id:'235',identity:'e'.repeat(64),title:'Published app',author:'student',playRef:publishedRef,opens:0,
-    repositoryUrl:'https://github.com/student/app',stars:0,issuesEnabled:true};
-  const slow={...published,id:'236',identity:'f'.repeat(64),title:'Slow app',playRef:slowRef};
-  const hidden={...published,id:'237',identity:'1'.repeat(64),title:'Hidden app',playRef:hiddenRef};
-  const initialProjects={...envelope([]),listings:[published,slow,hidden],next:null};
-  const render=()=>h.render({paginatedProjects:true,initialProjects});
-  const [pending]=h.cards(render());
-  assert.equal(pending.feedback,undefined);
-  assert.match(pending.metric.props.title,/^0 opens/);
-  assert.equal(pending.fallbackPlayHref,`/hub/play?ref=${publishedRef}`);
-  assert.equal(pending.playHref,undefined);
-  assert.equal(h.calls.some(call=>call.url.includes('/discover')),false);
-
-  const url='https://student.github.io/app/';
-  assert.equal(readiness(h,hiddenRef),undefined,'only two projects are checked at a time');
   const thumbnail=`/api/hub/listings/thumbnail/235/${'e'.repeat(40)}`;
-  reply(readiness(h,publishedRef),{url,siteStatus:'reachable',freshForMs:30_000,thumbnail});
-  await tick();
-  readiness(h,hiddenRef).resolve({status:404,ok:false});
-  await tick();
-  const [ready,stillPending]=h.cards(render());
-  assert.equal(h.cards(render()).length,2);
-  assert.equal(ready.playHref,url);
-  assert.equal(ready.image,thumbnail);
-  assert.equal(stillPending.fallbackPlayHref,`/hub/play?ref=${slowRef}`);
-  const details=ready.details('Author').props;
-  assert.equal(details.feedback.issuesEnabled,true);
-  assert.equal(details.feedback.site.status,'reachable');
-  h.advance(30_000);
-  assert.equal(h.cards(render())[0].playHref,undefined);
-  assert.equal(h.cards(render())[0].image,thumbnail);
-
-  h.fire('window:blur');
-  h.fire('window:focus');
-  assert.equal(h.cards(render()).length,2);
+  const published={id:'235',identity:'e'.repeat(64),title:'Published app',author:'student',playRef:publishedRef,opens:0,
+    repositoryUrl:'https://github.com/student/app',stars:0,issuesEnabled:true,thumbnail,
+    site:{status:'unreachable',checkedAt:'2026-12-02T12:00:00Z'}};
+  const initialProjects={...envelope([]),listings:[published],next:null};
+  const render=()=>h.render({paginatedProjects:true,initialProjects});
+  const [broken]=h.cards(render());
+  assert.equal(broken.feedback,undefined);
+  assert.match(broken.metric.props.title,/^0 opens/);
+  assert.equal(broken.fallbackPlayHref,`/hub/play?ref=${publishedRef}`);
+  assert.equal(broken.playHref,undefined);
+  assert.equal(broken.retryableUnavailable,true);
+  assert.equal(broken.details('Author').props.feedback.site.status,'unreachable');
+  assert.equal(broken.image,thumbnail);
+  assert.equal(readiness(h,publishedRef),undefined);
   assert.equal(h.calls.some(call=>call.url.includes('/discover')),false);
+
   h.document.visibilityState='hidden';h.fire('document:visibilitychange');
   h.advance(120_000);render();
   assert.equal(h.calls.some(call=>call.url.includes('/discover')),false);
   h.document.visibilityState='visible';h.fire('document:visibilitychange');
-  h.advance(59_999);render();
-  assert.equal(h.calls.some(call=>call.url.includes('/discover')),false);
-  h.advance(1);
-  assert.equal(h.cards(render()).length,2);
-  assert.equal(readiness(h,slowRef).options.signal.aborted,false);
+  h.advance(60_000);
+  assert.equal(h.cards(render())[0].retryableUnavailable,true);
   const fresh=h.calls.at(-1);
   assert.equal(fresh.url,'/api/hub/projects/discover?q=');
-  reply(fresh,{...envelope([]),listings:[],next:null});await tick();
-  assert.equal(h.cards(render()).length,0);
-  assert.equal(readiness(h,slowRef).options.signal.aborted,true);
+  reply(fresh,{...initialProjects,listings:[{...published,site:{...published.site,status:'reachable'}}]});
+  await tick();
+  assert.equal(h.cards(render())[0].retryableUnavailable,false);
+  assert.equal(h.cards(render())[0].fallbackPlayHref,`/hub/play?ref=${publishedRef}`);
+  assert.equal(readiness(h,publishedRef),undefined);
 });
 
 test('background checks renew Play readiness without borrowing a previous direct URL',async()=>{
   const h=harness([],true,true);
-  const playRef=`1.listing.235.${'a'.repeat(64)}.42`;
-  const listing={id:'235',identity:'e'.repeat(64),title:'Published app',author:'student',
-    repositoryUrl:'https://github.com/student/app',playRef};
-  const page={...envelope([]),listings:[listing],next:null};
+  const playRef=`1.maintained.maintained.${'a'.repeat(64)}`;
+  const page={...envelope([{...project,playRef}]),listings:[],next:null};
   const props={paginatedProjects:true,initialProjects:page};
   const card=()=>h.cards(h.render(props))[0];
   const url='https://student.github.io/app/';
@@ -244,10 +220,9 @@ test('same-document history traversal discards a cached server-rendered project 
 
 test('lost visibility authority quarantines only the affected card',async()=>{
   const h=harness([],true,true);
-  const a={id:'235',identity:'e'.repeat(64),title:'Uncertain visibility',author:'student',
-    repositoryUrl:'https://github.com/student/app',playRef:`1.listing.235.${'a'.repeat(64)}.42`};
-  const b={...a,id:'236',identity:'f'.repeat(64),title:'Capacity limited',playRef:`1.listing.236.${'b'.repeat(64)}.43`};
-  const props={paginatedProjects:true,initialProjects:{...envelope([]),listings:[a,b],next:null}};
+  const a={...project,title:'Uncertain visibility',playRef:`1.maintained.maintained.${'a'.repeat(64)}`};
+  const b={...project,id:'second',title:'Capacity limited',playRef:`1.maintained.second.${'b'.repeat(64)}`};
+  const props={paginatedProjects:true,initialProjects:{...envelope([a,b]),listings:[],next:null}};
   assert.equal(h.cards(h.render(props)).length,2);
   const check=readiness(h,a.playRef);
   assert.equal(check.options.headers['X-ZeroHub-Background'],'1');
