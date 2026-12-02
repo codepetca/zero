@@ -1,3 +1,24 @@
+# Game Jam gallery and Play availability — 2026-12-02
+
+Game Jam tests covered 0, 29, 30, 31, 60, 61, and 200 eligible cards, release
+and withdrawal boundaries, old API cursors, and no provider calls for the
+database card projection. The local website and a disposable PostgreSQL
+registry showed 30 and 6 cards from a 36-entry jam. Paging moved keyboard
+focus to the gallery heading. On both Jam and Published Projects cards,
+the main Play overlay was hidden at rest and visible on keyboard focus.
+
+Local browser Play opened a guarded retry page for missing Jam and listing
+fixtures. A reload kept each card visible with its saved retry state.
+Provider fixtures and the disposable health database verified that a fresh
+successful check saved recovery for both publications. PostgreSQL tests
+covered concurrent claims and reversed completion of a successful check and
+a later inconclusive one. The shared browser tools comparison matched
+`origin/main` and the reviewed baseline.
+
+The browser run used local desktop IAB and fixture GitHub responses. Live
+Neon/provider latency, physical touch, production configuration, and the
+hosted scheduler remain unverified.
+
 # Game Jam late submissions — 2026-12-01
 
 Local organizer and editor fixtures exercised setting the late date after

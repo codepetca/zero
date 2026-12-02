@@ -101,6 +101,15 @@ test('a listing cannot launch when a Jam hold appears during its final membershi
       }})});
     assert.equal(result.status,404);
     assert.equal(result.body.url,undefined);
+
+    const order=[];
+    const ready=await check(listingRef,{healthStore,visibilityReader:async()=>{
+      order.push('visibility');return visible();
+    },getStore:()=>({listedForPlay:async()=>[entry],stillListed:async items=>{
+      order.push('membership');return items;
+    }})});
+    assert.equal(ready.body.url,canonical);
+    assert.ok(order.lastIndexOf('visibility')>order.lastIndexOf('membership'));
   }
 });
 test('an independently reviewed external browser destination is never a server probe',async()=>{
