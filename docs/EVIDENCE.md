@@ -11,6 +11,22 @@ the organizer and desktop paths on `7358fed8b`, found a rollout risk, and
 verified the separate write switch and its selector wiring through `ba9dd455c`.
 Both reviews were read-only. See [verification](VERIFICATION.md#game-jam-late-submissions--2026-12-01).
 
+# Game Jam submission reports — 2026-12-01
+
+Zero preserves the public GitHub repository ID, verified source commit, Pages
+run and acceptance time for each official desktop publication. The private
+Organizer tools page opens a Saved Report for that revision. Replacing the
+project preserves earlier report IDs and feedback. Older entries remain
+available with an exact-version-unavailable status.
+
+An isolated PostgreSQL run covered the actual Zero desktop and organizer
+handlers, RepoLight's service and worker, an in-flight replacement, historical
+reopening, and access denial for unrelated workspaces and integration read
+keys. GPT-6.2 Astra at high reasoning reviewed the organizer/receipt boundary
+and the later merge with the renamed-project and checkpoint flows. See
+[verification](VERIFICATION.md#game-jam-submission-reports--2026-12-01) and
+[operator setup](ZEROJAMS-OPERATIONS.md#repolight-submission-reports).
+
 # Project display names — 2026-12-01
 
 The local worktree based on `313cfc0e1` adds **Rename game** to Game Jam

@@ -3,6 +3,7 @@ import test from 'node:test';
 import {approved,fixture,legacyProposal,manifest,maintainer,NEXT_COMMIT,hostedManifest,participant,creator,verifiedPages} from '../../jams/test/fixtures.mjs';
 import zeroApp from '../../extension/src/github-app/config.json' with {type:'json'};
 import {deleteDesktopJamJoinResponse,desktopJamProjectChangeResponse,getDesktopJamJoinResponse,getDesktopJamProjectResponse,postDesktopJamSubmitResponse} from '../lib/jams-http.mjs';
+import {validateState} from '../../jams/schema.mjs';
 
 const origin='http://127.0.0.1:3000',token='ghu_'+'d'.repeat(24);
 const env={NODE_ENV:'test',ZERO_JAMS_ENABLED:'1',ZERO_HUB_ORIGIN:origin,
@@ -178,18 +179,32 @@ test('desktop publish verifies only the bound build, keeps authored details and 
   assert.equal(initial.title,'project');
   assert.equal(initial.description,'');
   assert.equal(initial.pagesVerification.repositoryId,repositoryId);
+  assert.deepEqual(initial.publicationReceipt,{commit,runId});
+  const rows=await service.readRepoLightEntries(event.eventId,creator);
+  assert.deepEqual(rows,[{participantId:participant.id,revision:initial.revision,title:'project',login:participant.login,repositoryName:'project',acceptedAt:initial.submittedAt,hasReceipt:true,canAnalyze:true,state:'current'}]);
+  const source=await service.readRepoLightSource(event.eventId,creator,{participantId:participant.id,revision:initial.revision,replayOnly:false});
+  assert.deepEqual(source.receipt,{eventId:event.eventId,repositoryId,repositoryUrl,commitSha:commit,pagesRunId:runId,acceptedAt:initial.submittedAt});
+  await assert.rejects(service.readRepoLightEntries(event.eventId,participant),{status:403});
+  await assert.rejects(service.readRepoLightSource(event.eventId,participant,{participantId:participant.id,revision:initial.revision,replayOnly:true}),{status:403});
   const repeat={...body,operationId:'publish-first-build-again',entryRevision:initial.revision};
   const repeated=await submit(repeat);
   assert.equal(repeated.status,200);
   assert.deepEqual(await repeated.json(),{configured:true,eventId:event.eventId,operationId:repeat.operationId,
     status:'submitted',revision:initial.revision,alreadySubmitted:true});
   const afterRepeat=(await store.read(event.eventId)).state;
+  for(const invalid of [{commit:'x'.repeat(40),runId},{commit,runId:'0'},{commit,runId,forged:true}]) {
+    const corrupt=structuredClone(afterRepeat);corrupt.entries[participant.id][0].publicationReceipt=invalid;
+    assert.throws(()=>validateState(corrupt,event.eventId),{status:503});
+  }
   assert.equal(afterRepeat.entries[participant.id].length,1);
   assert.equal(Object.keys(afterRepeat.operations).length,3);
   assert.deepEqual([pagesCalls,runCalls,markerCalls],[2,2,2]);
 
   const authored=await service.mutate({id:event.eventId,actor:participant,action:'submit',revision:event.revision,operationId:'author-entry-copy',
     title:'Student title',description:'Student description',instructions:'Press Space',demoUrl:pagesUrl});
+  await assert.rejects(service.readRepoLightSource(event.eventId,creator,{participantId:participant.id,revision:initial.revision,replayOnly:false}),{status:409});
+  assert.equal((await service.readRepoLightSource(event.eventId,creator,{participantId:participant.id,revision:initial.revision,replayOnly:true})).state,'superseded');
+  await assert.rejects(service.readRepoLightSource(event.eventId,creator,{participantId:participant.id,revision:authored.revision,replayOnly:true}),{status:404});
   store.afterCas=async()=>{throw Error('Lost acknowledgment');};
   const update={...base,operationId:'publish-updated-build',entryRevision:authored.revision};
   assert.equal((await submit(update)).status,503);
@@ -251,10 +266,66 @@ test('desktop publishing can use a late deadline without reopening registration 
   assert.equal(receipt.status,'submitted');
   assert.equal((await service.read(id)).event.entries[0].participantId,participant.id);
   assert.equal((await service.readOverview(id,participant)).entry.revision,receipt.revision);
+  const {receipt:reportSource}=await service.readRepoLightSource(id,creator,{participantId:participant.id,revision:receipt.revision,replayOnly:false});
+  assert.deepEqual([reportSource.commitSha,reportSource.pagesRunId],[commit,runId]);
   setTime(late);
   assert.equal((await submit({...body,operationId:'publish-after-late',commit:'c'.repeat(40),entryRevision:receipt.revision})).status,409);
   assert.deepEqual(await (await submit(body)).json(),receipt);
   assert.equal(verificationCalls,2);
+});
+
+test('publishing another linked project preserves each accepted revision receipt',async()=>{
+  const {service,store}=fixture({verifyRepository:async({actor,repositoryId:id,repositoryUrl:url})=>{id ||= url?.endsWith('/second')?'203':'202';return {repository:{id,ownerId:actor.id,fullName:`${actor.login}/${id==='203'?'second':'project'}`}};}});
+  const event=await register(service,creator,'two-project-receipts');
+  const first={repositoryId,pagesUrl,commit,runId,entryRevision:''};
+  const verifyPublication=async publication=>({pagesUrl:publication.pagesUrl,commit:publication.commit,runId:publication.runId});
+  const publish=(operationId,publication)=>service.mutate({id:event.eventId,actor:participant,action:'submit',operationId,revision:event.revision,publication},{verifyPublication});
+  const a=await publish('publish-project-one',first);
+  await service.mutate({id:event.eventId,actor:participant,action:'add-project',operationId:'add-second-project',repositoryId:'203',repositoryUrl:'https://github.com/student/second',projectRevision:''},{joinChannel:'editor'});
+  const registration=(await service.readEditorJoin(event.eventId,participant)).registration;
+  const second={repositoryId:'203',pagesUrl:'https://student.github.io/second/',commit:'c'.repeat(40),runId:'31',entryRevision:a.revision,projectRevision:registration.projectRevision};
+  const b=await publish('publish-project-two',second);
+  const history=(await store.read(event.eventId)).state.entries[participant.id];
+  assert.deepEqual(history.map(item=>item.publicationReceipt),[{commit,runId},{commit:second.commit,runId:second.runId}]);
+  assert.equal((await service.readRepoLightSource(event.eventId,creator,{participantId:participant.id,revision:a.revision,replayOnly:true})).receipt.repositoryId,repositoryId);
+  assert.equal((await service.readRepoLightSource(event.eventId,creator,{participantId:participant.id,revision:b.revision,replayOnly:false})).receipt.repositoryId,'203');
+  await service.mutate({id:event.eventId,actor:participant,action:'rename-project',operationId:'rename-second-entry',repositoryId:'203',projectRevision:registration.projectRevision,title:'Renamed game',previousTitle:''},{joinChannel:'editor'});
+  const afterRename=await service.readRepoLightEntries(event.eventId,creator);
+  assert.deepEqual(afterRename.map(row=>[row.revision,row.title]),[[b.revision,'Renamed game'],[a.revision,'project']]);
+  await service.mutate({id:event.eventId,actor:participant,action:'remove-project',operationId:'remove-second-entry',repositoryId:'203',projectRevision:registration.projectRevision},{joinChannel:'editor'});
+  assert.equal((await service.readRepoLightSource(event.eventId,creator,{participantId:participant.id,revision:b.revision,replayOnly:true})).state,'withdrawn');
+  await assert.rejects(service.readRepoLightSource(event.eventId,creator,{participantId:participant.id,revision:b.revision,replayOnly:false}),{status:409});
+  const {state}=await store.read(event.eventId);
+  const withdrawn=state.entries[participant.id].at(-1);
+  assert.equal(Object.hasOwn(withdrawn,'publicationReceipt'),false);
+  assert.equal(withdrawn.title,'Renamed game');
+  withdrawn.publicationReceipt={commit:second.commit,runId:second.runId};
+  assert.ok(await store.compareAndSwap(event.eventId,(await store.snapshot()).revision,state));
+  const rows=await service.readRepoLightEntries(event.eventId,creator);
+  assert.deepEqual(rows.map(row=>[row.revision,row.state,row.canAnalyze]),[[b.revision,'withdrawn',false],[a.revision,'superseded',false]]);
+  await assert.rejects(service.readRepoLightSource(event.eventId,creator,{participantId:participant.id,revision:withdrawn.revision,replayOnly:true}),{status:404});
+  withdrawn.publicationReceipt.runId='32';
+  assert.throws(()=>validateState(state,event.eventId),{status:503});
+});
+
+test('a cancelled Jam offers exact report replay for its last accepted entry',async()=>{
+  const {service,store}=fixture();
+  const event=await register(service,creator,'jam-report-cancel');
+  const publication={repositoryId,pagesUrl,commit,runId,entryRevision:''};
+  const source=await service.mutate({id:event.eventId,actor:participant,action:'submit',operationId:'publish-before-cancel',revision:event.revision,publication},
+    {verifyPublication:async()=>({pagesUrl,commit,runId})});
+  await service.mutate({id:event.eventId,actor:participant,action:'withdraw',operationId:'withdraw-before-cancel'});
+  const withdrawn=(await store.read(event.eventId)).state.entries[participant.id].at(-1);
+  assert.equal(Object.hasOwn(withdrawn,'publicationReceipt'),false);
+  const active=await service.mutate({id:event.eventId,actor:participant,action:'submit',operationId:'publish-again-before-cancel',revision:event.revision,publication:{...publication,entryRevision:withdrawn.revision}},
+    {verifyPublication:async()=>({pagesUrl,commit,runId})});
+  assert.notEqual(active.revision,source.revision);
+  await service.mutate({id:event.eventId,actor:creator,action:'cancel',operationId:'cancel-with-active-entry',reason:'The Jam has ended.'});
+  const rows=await service.readRepoLightEntries(event.eventId,creator);
+  assert.deepEqual(rows.map(row=>[row.revision,row.state,row.canAnalyze]),[[active.revision,'current',false],[source.revision,'superseded',false]]);
+  const selected={participantId:participant.id,revision:active.revision};
+  await assert.rejects(service.readRepoLightSource(event.eventId,creator,{...selected,replayOnly:false}),{status:409});
+  assert.equal((await service.readRepoLightSource(event.eventId,creator,{...selected,replayOnly:true})).receipt.commitSha,commit);
 });
 
 test('concurrent writes preserve the entry revision precondition and unchanged transactional repeats avoid new history',async()=>{
@@ -266,7 +337,7 @@ test('concurrent writes preserve the entry revision precondition and unchanged t
   async function verifyPublication(){
     if(++visits===2)arrive();
     await gate;
-    return {pagesUrl};
+    return {pagesUrl,commit,runId};
   }
   const submit=(operationId,entryRevision='')=>service.mutate({id:event.eventId,actor:participant,action:'submit',
     operationId,revision:event.revision,publication:{...publication,entryRevision}},{verifyPublication});
@@ -342,7 +413,7 @@ test('retry of an unrecorded no-op cannot reinstate an entry withdrawn in the br
   let visits=0;
   const submit=(operationId,entryRevision)=>service.mutate({id:event.eventId,actor:participant,action:'submit',
     operationId,revision:event.revision,publication:{...publication,entryRevision}},
-    {verifyPublication:async()=>{visits++;return {pagesUrl};}});
+    {verifyPublication:async()=>{visits++;return {pagesUrl,commit,runId};}});
   const accepted=await submit('withdraw-first-build','');
   const noOpId='withdraw-repeat-lost-ack';
   const repeat=await submit(noOpId,accepted.revision);
@@ -383,7 +454,7 @@ test('Manage projects edits only the owner’s Game Jam display name and keeps t
 
   const publish=(operationId,entryRevision,runId)=>service.mutate({id,actor:participant,operationId,
     action:'submit',revision,publication:{repositoryId,pagesUrl,commit,runId,entryRevision,projectRevision:''}},
-  {verifyPublication:async()=>({pagesUrl})});
+  {verifyPublication:async({pagesUrl,commit,runId})=>({pagesUrl,commit,runId})});
   const initial=(await publish('named-first-publish','','30')).revision;
   const originalEntry=(await service.readOverview(id,participant)).entry;
   assert.equal(originalEntry.title,'Night Bus');

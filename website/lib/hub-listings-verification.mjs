@@ -84,7 +84,8 @@ export async function verifyListingPublication(receipt, {account, token, signal,
 export async function verifyLinkedProjectPublication(input, repository, {token,signal,fetchImpl=fetch,readPublic=publicReadiness}) {
   const receipt=listingReceipt({...input,repositoryUrl:'https://github.com/'+repository.fullName});
   if(!receipt || repository.id!==receipt.repositoryId)return null;
-  return verifyPagesWorkflow(receipt,projectGitHubReader(receipt.repositoryUrl,{token,signal,fetchImpl}),readPublic,signal,{detectSuperseded:true});
+  const verified=await verifyPagesWorkflow(receipt,projectGitHubReader(receipt.repositoryUrl,{token,signal,fetchImpl}),readPublic,signal,{detectSuperseded:true});
+  return verified&&!verified.superseded?{...verified,commit:receipt.commit,runId:receipt.runId}:verified;
 }
 
 // Keep public Play links on GitHub-controlled addresses. The owner still

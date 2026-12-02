@@ -432,6 +432,60 @@ function JamAccountTools({id,onModeration,galleryError=''}:{
     {data?.canMaintain&&data.event?.type!=='game'&&<ModerationInbox id={id} onChanged={onModeration}/>}
   </>;
 }
+type JamReportEntry = {participantId:string;revision:string;title:string;login:string;repositoryName:string;acceptedAt:string;hasReceipt:boolean;canAnalyze:boolean;state:'current'|'superseded'|'withdrawn'};
+type JamReportLink = {revision:string;status:'queued'|'running'|'succeeded'|'failed';reportUrl:string;state:JamReportEntry['state']};
+const jamReportStatus = {queued:'Queued',running:'Analyzing',succeeded:'Report ready',failed:'Analysis failed'};
+
+function JamRepoLightReports({id,timezone}:{id:string;timezone:string}) {
+  const {user}=useHubGitHub(),top=useTopLevel();
+  const path=`/api/jams/${encodeURIComponent(id)}/repolight`;
+  const {data,error,loading,refresh}=useResource<{entries:JamReportEntry[]|null}>(top?path:null,true);
+  const [busy,setBusy]=useState(''),[actionError,setActionError]=useState('');
+  const [links,setLinks]=useState<Record<string,JamReportLink>>({});
+  async function open(entry:JamReportEntry) {
+    if(!user||busy||!top)return;
+    setBusy(entry.revision);setActionError('');
+    try {
+      const body=await jsonResponse(await fetch(path,{
+        method:'POST',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(22000),
+        headers:{'Content-Type':'application/json','x-hub-csrf':user.csrfToken},
+        body:JSON.stringify({participantId:entry.participantId,revision:entry.revision,replayOnly:!entry.canAnalyze}),
+      })) as JamReportLink;
+      const url=new URL(body.reportUrl);
+      const local=url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname);
+      if(body.revision!==entry.revision||!Object.hasOwn(jamReportStatus,body.status)||
+         (!local&&url.protocol!=='https:')||url.username||url.password||url.hash||
+         url.pathname!=='/workspace/reports'||!/^\?analysis=[a-f0-9-]{36}$/.test(url.search))
+        throw new Error('Zero could not confirm this report. Retry the selected entry.');
+      setLinks(previous=>({...previous,[entry.revision]:body}));
+      if(body.state!==entry.state)void refresh();
+    } catch(caught) {setActionError(message(caught));}
+    finally {setBusy('');}
+  }
+  if(!top||(!data&&loading)||data?.entries===null)return null;
+  return <section className="jam-review" aria-labelledby="jam-repolight-heading">
+    <h2 id="jam-repolight-heading">Submission reports</h2>
+    <Retry error={error} loading={loading} refresh={refresh}/>
+    {actionError&&<p className="jam-error" role="alert">{actionError}</p>}
+    {data?.entries?.length===0&&<p>No entries have been submitted yet.</p>}
+    {Boolean(data?.entries?.length)&&<ul className="jam-entries">
+      {data?.entries?.map(entry=>{
+        const link=links[entry.revision];
+        return <li key={entry.revision}>
+          <h3>{entry.title}</h3>
+          <p className="jam-muted">@{entry.login} · {entry.repositoryName} · {{current:'Current submission',superseded:'Superseded',withdrawn:'Withdrawn'}[entry.state]}</p>
+          <p className="jam-muted"><time dateTime={entry.acceptedAt}>{formatJamDateTime(entry.acceptedAt,timezone)}</time> · {entry.revision.slice(0,8)}</p>
+          {!entry.hasReceipt?<p>Exact version unavailable</p>:link?<div className="jam-actions">
+            <span role="status">{jamReportStatus[link.status]}</span>
+            <a href={link.reportUrl} target="_blank" rel="noopener noreferrer">Open in RepoLight</a>
+          </div>:<button type="button" disabled={Boolean(busy)} onClick={()=>void open(entry)}>
+            {busy===entry.revision?'Checking report…':entry.canAnalyze?'Analyze submission':'Open saved report'}
+          </button>}
+        </li>;
+      })}
+    </ul>}
+  </section>;
+}
 type WinnerCandidate = {participantId:string;revision:string;title:string;login:string;demoUrl?:string};
 type WinnerSelection = {configured:boolean;winnerSelection:{currentRevision:string|null;entries:WinnerCandidate[]}};
 function WinnerPicker({id,onChanged}:{id:string;onChanged:()=>Promise<void>}) {
@@ -692,6 +746,7 @@ export function JamOrganizer({id}:{id:string}) {
         checkpoint={event.schedule.testPublishDueAt} now={now??Date.now()} loading={loading} refresh={refresh}/>}
       {(data.canEditSchedule||data.canEditLateSubmissions)&&event.revision&&<EditSchedule key={`${identity}:${event.revision}`} id={id} event={event} checkedAt={data.checkedAt} onChanged={refresh} canEditSchedule={Boolean(data.canEditSchedule)} canEditLateSubmissions={Boolean(data.canEditLateSubmissions)}/>}
       {data.canPickWinner&&<WinnerPicker id={id} key={identity} onChanged={refresh}/>}
+      {event.type==='game'&&event.creator?.id===user.id&&<JamRepoLightReports key={identity} id={id} timezone={event.timezone}/>}
       {event.galleryRevealed&&<p><Link href={`${path}#jam-gallery`}>Review Play Jams</Link></p>}
       <CreatorCancel key={identity} id={id} event={event} onChanged={refresh}
         confirmedByParent={cancellationConfirmed} onConfirmed={()=>setConfirmedIdentity(identity)}/>
@@ -878,8 +933,8 @@ function JamParticipateForm({id,pagesInstallLink}:{id:string,pagesInstallLink:st
   const repositoryUrl=source.repositoryUrl||(!repositoryEdited&&boundRepository?`https://github.com/${boundRepository.fullName}`:'');
   const joined=data?.registration?.status==='joined',activeEntry=data?.entry?.status==='active';
   const removalNotice=user&&participantRemovalNotice(data?.entry);
-  const now=useJamClock(data?.event.schedule,()=>{if(data?.event.type==='game')void refresh();});
-  if(data?.event.type==='game')return <>
+  const now=useJamClock(data?.event.schedule,()=>{if(data?.event?.type==='game')void refresh();});
+  if(data?.event?.type==='game')return <>
     <h1>{data.event.title}</h1>
     <Retry error={error} loading={loading} refresh={refresh}/>
     {canOpenGameJam(data.event,joined,Boolean(boundRepository),now,Boolean(user),data.hasRegistrationSpace)?<JoinGameJamInZero id={id} registrationOpen={!joined&&isOpen(data.event.registrationOpen,data.event.schedule.registrationClosesAt,now)}/>:

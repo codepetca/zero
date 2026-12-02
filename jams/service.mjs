@@ -1,7 +1,7 @@
 import {projectVisibility} from './project-visibility.mjs';
 import {submissionDeadline} from './schedule.mjs';
 import {canPickGameJamWinner, eligibleGameJamEntry, gameJamWinningEntry, onTimePages} from './winner.mjs';
-import {JamError, LIMITS, PRO_AUTO_APPROVAL, ID, SHA, ACCOUNT, SAFETY_SLOT_BYTES, safetySlots, operationCounts, stateBudget, actorIdentity, digest, fail, keys, manifestData, hostedManifestData, repositoryData, participantRepositoryData, registrationRepositories, pagesVerificationData, repositoryUrl, validateState, validateSettlements} from './schema.mjs';
+import {JamError, LIMITS, PRO_AUTO_APPROVAL, ID, SHA, ACCOUNT, SAFETY_SLOT_BYTES, safetySlots, operationCounts, stateBudget, actorIdentity, digest, fail, keys, manifestData, hostedManifestData, repositoryData, participantRepositoryData, registrationRepositories, pagesVerificationData, publicationReceiptData, repositoryUrl, validateState, validateSettlements} from './schema.mjs';
 export {JamError} from './schema.mjs';
 
 // Trusted in-process provenance, deliberately absent from JSON and object spreads.
@@ -80,6 +80,10 @@ function assertJoinChannel(accepted, channel, editorJoinRequired) {
 }
 function latestEntry(state,actor) {
   return state?.entries[actor.id]?.at(-1);
+}
+function withdrawnEntry(entry,revision,stamp) {
+  const {publicationReceipt:ignoredReceipt,...withdrawn}=structuredClone(entry);
+  return {...withdrawn,status:'withdrawn',withdrawnAt:stamp,previousRevision:entry.revision,revision};
 }
 function participationRevision(eventRevision,registration,entry) {
   return digest({eventRevision,registration,entryRevision:entry?.revision??null});
@@ -677,6 +681,47 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     const result=taggedProjection({event,...(canOpenOrganizer?{canOpenOrganizer:true}:{}),...(organizerProgress?{organizerProgress}:{}),...(checkpointProgress?{checkpointProgress}:{}),registration:structuredClone(registration),entry:structuredClone(entryWithProjectTitle(state,entry)),...(projectNames?{projectNames}:{}),canMaintain,...joinAvailability,...(canHostRemove?{canHostRemoveEntry:true}:{}),...(canPickWinner?{canPickWinner}:{}),...(canEditSchedule?{canEditSchedule}:{}),...(canEditLateSubmissions?{canEditLateSubmissions}:{}),...(canMaintain&&!overview?{moderationEntries}:{}),...(proposal?{proposal:structuredClone(proposal)}:{})},revision);
     return page?Object.defineProperty(result,JAM_PAGE_METADATA,{value:pageMetadata}):result;
   }
+  async function repoLightState(id,actor,signal) {
+    actor=actorIdentity(actor);
+    return withDiscoveryDeadline(signal,DISCOVERY_TIMEOUT_MS,async scope=>{
+      const {state}=await load(id,undefined,scope);
+      if(!state||state.hosting!=='zero'||state.accepted?.manifest.type!=='game')fail(404,'Game Jam not found.');
+      if(state.creator.id!==actor.id)fail(403,'Only the organizer can review reports.');
+      return state;
+    });
+  }
+  function repoLightEntryState(state,history,entry) {
+    const latest=history.at(-1);
+    if(latest===entry&&entry.status==='active'&&state.registrations[entry.participantId]?.status==='joined')return 'current';
+    if(latest?.status==='withdrawn'&&latest.previousRevision===entry.revision)return 'withdrawn';
+    return 'superseded';
+  }
+  async function readRepoLightEntries(id,actor,options={}) {
+    keys(options,['signal'],[]);
+    const state=await repoLightState(id,actor,options.signal);
+    return Object.values(state.entries).flatMap(history=>history.filter(entry=>entry.status==='active'&&
+      state.proposals.some(proposal=>proposal.revision===entry.eventRevision&&proposal.status==='approved')).reverse().map(entry=>{
+      const entryState=repoLightEntryState(state,history,entry),hasReceipt=!!entry.publicationReceipt;
+      const title=entryState==='current'?entryWithProjectTitle(state,entry).title:entry.title;
+      return {participantId:entry.participantId,revision:entry.revision,title,login:entry.login,
+        repositoryName:entry.repository.fullName.split('/')[1],acceptedAt:entry.submittedAt,hasReceipt,state:entryState,
+        canAnalyze:hasReceipt&&entryState==='current'&&state.moderation.status==='active'};
+    }));
+  }
+  async function readRepoLightSource(id,actor,options={}) {
+    keys(options,['participantId','revision','replayOnly','signal'],['participantId','revision','replayOnly']);
+    const {participantId,revision,replayOnly,signal}=options;
+    if(typeof participantId!=='string'||!ACCOUNT.test(participantId)||typeof revision!=='string'||! /^[a-f0-9]{64}$/.test(revision)||typeof replayOnly!=='boolean')fail(400,'Choose an accepted entry revision.');
+    const state=await repoLightState(id,actor,signal),history=state.entries[participantId]||[];
+    const entry=history.find(item=>item.status==='active'&&item.revision===revision);
+    const proposal=state.proposals.find(item=>item.revision===entry?.eventRevision&&item.status==='approved');
+    if(!entry||!proposal||!entry.publicationReceipt)fail(404,'This entry has no verified publication receipt.');
+    const entryState=repoLightEntryState(state,history,entry);
+    if(!replayOnly&&(state.moderation.status!=='active'||entryState!=='current'))fail(409,'This entry is no longer current.');
+    return {state:entryState,receipt:{eventId:id,repositoryId:entry.repository.id,repositoryUrl:`https://github.com/${entry.repository.fullName}`,
+      commitSha:entry.publicationReceipt.commit,pagesRunId:entry.publicationReceipt.runId,acceptedAt:entry.submittedAt},
+      login:entry.login,startsAt:proposal.manifest.schedule.startsAt,timezone:proposal.manifest.timezone};
+  }
   async function propose(input) {
     // Creator-hosted intake is closed even to direct service callers. Archived
     // records retain their original schema and remain readable/reviewable.
@@ -770,7 +815,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     if((REVIEW.has(action)||MODERATION.has(action))&&!maintainers.has(actor.id)&&!(action==='cancel'&&canCancelOwnJam(before,actor)))fail(403,'A Zero maintainer must perform this action.');
     if(action==='withdraw-entry'&&!maintainers.has(actor.id)&&before.creator.id!==actor.id)fail(403,'Only the host or a Zero maintainer can remove this entry.');
     if(action==='approve'&&before.creator.id===actor.id)fail(403,'A different maintainer must approve your jam.');
-    let joinedRepository=null,replacedRepositoryId,verified=null,pagesVerification=null;
+    let joinedRepository=null,replacedRepositoryId,verified=null,pagesVerification=null,publicationReceipt=null;
     if((action==='join'||action==='add-project')&&payload.repositoryUrl) {
       if(typeof verifyRepository!=='function')fail(503,'The public project repository could not be verified.');
       joinedRepository=participantRepositoryData((await safeCall(()=>callScope.run(()=>verifyRepository({repositoryUrl:payload.repositoryUrl,actor}))))?.repository,actor);
@@ -795,8 +840,9 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
         const checked=await safeCall(()=>callScope.run(()=>verifyPublication(payload.publication,current,{signal:callScope.signal})));
         if(checked?.superseded===true)
           return settleSupersededPublication(id,actor,op,payloadDigest,callScope);
-        if(checked?.pagesUrl!==payload.publication.pagesUrl)
+        if(checked?.pagesUrl!==payload.publication.pagesUrl||checked.commit!==payload.publication.commit||checked.runId!==payload.publication.runId)
           fail(503,'The live Game Jam build could not be verified. Retry with the same operation ID.');
+        publicationReceipt=publicationReceiptData({commit:checked.commit,runId:checked.runId});
         pagesVerification=pagesVerificationData({pagesUrl:checked.pagesUrl,repositoryId:current.id,ownerId:current.ownerId,
           verifiedAt:new Date(currentTime(now)).toISOString()},current,payload.publication.pagesUrl);
       } else {
@@ -896,8 +942,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
           if(entry?.status==='active'&&entry.repository.id===payload.repositoryId) {
             const history=next.entries[actor.id];
             if(history.length>=bound.entryHistory)fail(429,'This entry has reached its revision capacity.');
-            history.push({...structuredClone(entryWithProjectTitle(next,entry)),status:'withdrawn',withdrawnAt:stamp,previousRevision:entry.revision,
-              revision:digest({actor:actor.id,operationId:op,payload})});
+            history.push(withdrawnEntry(entryWithProjectTitle(next,entry),digest({actor:actor.id,operationId:op,payload}),stamp));
           }
           retainProjectHold(next,payload.repositoryId);
           assignGameProjects(member,projects.filter(repo=>repo.id!==payload.repositoryId),projectRevision);
@@ -958,7 +1003,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
         const repository=payload.publication&&!schedule.galleryRevealAt?{...project,commit:payload.publication.commit}:project;
         const entry={participantId:actor.id,login:actor.login,title:registration.projectTitles?.[project.id]??authored?.title??project.fullName.split('/')[1],
           description:authored?.description??'',demoUrl:payload.publication?.pagesUrl??payload.demoUrl,
-          instructions:authored?.instructions??'',repository,...(pagesVerification?{pagesVerification}:{}),submittedAt:stamp,status:'active',
+          instructions:authored?.instructions??'',repository,...(pagesVerification?{pagesVerification}:{}),...(publicationReceipt?{publicationReceipt}:{}),submittedAt:stamp,status:'active',
           eventRevision:accepted.revision,revision:digest({actor:actor.id,operationId:op,payload}),previousRevision:history.at(-1)?.revision||null};
         history.push(entry);next.entries[actor.id]=history;registration.revision=accepted.revision;registration.login=actor.login;
         return {status:'submitted',revision:entry.revision};
@@ -969,7 +1014,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
         fail(409,'Your Game Jam participation changed. Open Manage projects and review it before leaving.');
       if(activeEntry?.status==='active') {
         if(history.length>=bound.entryHistory)fail(429,'This entry has reached its revision capacity.');
-        history.push({...structuredClone(activeEntry),status:'withdrawn',withdrawnAt:stamp,previousRevision:activeEntry.revision,revision:digest({actor:actor.id,operationId:op,payload})});
+        history.push(withdrawnEntry(activeEntry,digest({actor:actor.id,operationId:op,payload}),stamp));
       }
       if(action==='leave') {
         if(desktopLeave)assignGameProjects(registration,registrationRepositories(registration),digest({actor:actor.id,operationId:op,payload}));
@@ -1029,5 +1074,5 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     }
     fail(409,'Official records changed repeatedly. Keep the earlier request and retry closing it.');
   }
-  return {list,listSummaries,read,readOverview,readEditorJoin,projectDestination,readModeration,readWinnerSelection,readPage,propose,mutate,settle:settlement};
+  return {list,listSummaries,read,readOverview,readEditorJoin,projectDestination,readModeration,readWinnerSelection,readPage,readRepoLightEntries,readRepoLightSource,propose,mutate,settle:settlement};
 }
