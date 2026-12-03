@@ -15,6 +15,16 @@ PostgreSQL 14 instance verified the pre-migration reader, additive migration,
 title adoption, and rollback writer guards. Production migrations, live
 GitHub publishing and installed-editor acceptance remain separate.
 
+The integrated focused suite passed 362 checks, with two environment skips.
+The listings database test also passed in the disposable PostgreSQL run.
+Independent initial reviews by GPT-6.2 Astra and Sol at high reasoning covered
+security and compatibility. Two targeted high-reasoning Astra passes checked
+the fixes. The final source `afb7702886a8` cleared review. The last pass confirmed
+that a concurrent editor save survives the Git checks. All seven file tests
+passed on that source. The rollout order is recorded in the
+[website guide](../website/README.md). Classroom-scale cover load has not been
+measured.
+
 # Game Jam organizer controls in the card — 2026-12-03
 
 The Game Jam card places the pencil **Edit** link and available organizer
