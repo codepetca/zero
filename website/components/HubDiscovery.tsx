@@ -443,7 +443,7 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
     const checked=projectPage ? {...observed,site:site??{status:'not-checked' as const},id:project.id,kind:'game' as const,
       repositoryUrl:project.repositoryUrl,stars:null,issuesEnabled:observed?.issuesEnabled??null} : observed;
     return [`m:${project.id}`, <HubProjectCard projectId={project.id} key={project.id} title={project.title} description={description} author={project.author}
-      compact siteUnavailable={checked?.site.status==='unreachable'} image={project.image} {...playProps} repositoryHref={project.repositoryUrl}
+      compact playInSameTab={browseProjects} siteUnavailable={checked?.site.status==='unreachable'} image={project.image} {...playProps} repositoryHref={project.repositoryUrl}
       metric={showDiscoveryCards?null:projectMetric(project.id)}
       details={identity=><HubProjectDetails title={project.title} repositoryHref={project.repositoryUrl} playHref={playProps.playHref}
         sourceCommit={project.sourceCommit} description={description} feedback={checked} pending={showDiscoveryCards}>{identity}</HubProjectDetails>} />] as const;
@@ -458,7 +458,7 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
       repositoryUrl:repositoryHref,stars:null,issuesEnabled:observed?.issuesEnabled??null} : observed;
     const entry={title:release.title,repositoryHref,playHref:playProps.playHref,sourceCommit:release.source.commit,version:release.version,feedback:checked};
     return [`r:${release.id}@${release.version}`, <HubProjectCard projectId={!practiceOnly&&available?release.id:undefined} key={`${release.id}/${release.version}`} title={release.title} description={description} author={releaseAuthor(release, releaseAuthors)}
-    compact={isGame} siteUnavailable={isGame&&checked?.site.status==='unreachable'} version={release.version} repositoryHref={repositoryHref} image={releaseImage(release, projectPreviews)} {...playProps}
+    compact={isGame} playInSameTab={browseProjects} siteUnavailable={isGame&&checked?.site.status==='unreachable'} version={release.version} repositoryHref={repositoryHref} image={releaseImage(release, projectPreviews)} {...playProps}
     metric={isGame&&available&&!showDiscoveryCards?projectMetric(release.id):null}
     details={isGame&&available?identity=><HubProjectDetails {...entry} description={description} pending={showDiscoveryCards}>{identity}</HubProjectDetails>:undefined}
     feedback={!isGame&&!practiceOnly&&available?<HubProjectFeedback {...entry} id={release.id} kind="library" metric={projectMetric(release.id)} />:undefined}>
@@ -476,7 +476,7 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
     return [`l:${item.id}`, <HubProjectCard key={item.identity} title={item.title} description="GitHub Pages app"
     author={item.author} repositoryHref={item.repositoryUrl} fallbackPlayHref={playHref}
     image={listingThumbnail(item.thumbnail)?item.thumbnail:undefined}
-    retryableUnavailable={item.site?.status==='unreachable'} compact
+    retryableUnavailable={item.site?.status==='unreachable'} compact playInSameTab
     metric={projectMetric(item.id,{id:item.id,kind:'game',opens:item.opens})}
     details={identity=><HubProjectDetails title={item.title} repositoryHref={item.repositoryUrl}
       playHref={playHref?new URL(playHref,'https://zero.codepet.ca').href:undefined} description="GitHub Pages app"

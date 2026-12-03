@@ -770,7 +770,7 @@ function JamGalleryEntries({event,cards,moderation}:{event:Event;cards?:GalleryC
       if ('playRef' in entry) {
         const unavailable = entry.siteStatus==='unreachable';
         return <li key={entry.participantId}>
-          <HubProjectCard compact title={entry.title} description={entry.description??''} author={entry.login}
+          <HubProjectCard compact playInSameTab title={entry.title} description={entry.description??''} author={entry.login}
             fallbackPlayHref={entry.playable?gameGalleryLink(entry.playRef):undefined}
             retryableUnavailable={unavailable} details={identity=><>
               {identity}
@@ -797,7 +797,7 @@ function JamGalleryEntries({event,cards,moderation}:{event:Event;cards?:GalleryC
       // Keep those accessible in details and reserve Play for checked sites.
       const playHref=entry.repository.commit?undefined:entry.demoUrl;
       return <li key={entry.participantId}>{isGame?<>
-        <HubProjectCard compact title={entry.title} description={entry.description} author={entry.login}
+        <HubProjectCard compact playInSameTab title={entry.title} description={entry.description} author={entry.login}
           repositoryHref={repositoryHref} playHref={playHref} details={()=> <>
             {details}{source}
             {!playHref&&entry.demoUrl&&<> · <a href={entry.demoUrl} target="_blank" rel="noopener noreferrer">Open demo</a></>}

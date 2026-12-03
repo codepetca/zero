@@ -39,7 +39,7 @@ export function HubPublishedProjects({search, hasOtherProjects}:{search:string; 
   if (!page) return hasOtherProjects ? null : <p role="status">Checking published apps…</p>;
   return <>
     {page.projects.map(project=><HubProjectCard key={project.id} title={project.title}
-      description="GitHub Pages app" author={project.author} playHref={project.pagesUrl} repositoryHref={project.repositoryUrl} compact>
+      description="GitHub Pages app" author={project.author} playHref={project.pagesUrl} repositoryHref={project.repositoryUrl} compact playInSameTab>
       {project.gameJamWinner && <span className={styles.winnerBadge}>Game Jam winner</span>}
       {!project.pagesUrl && <a href={project.repositoryUrl}>Open on GitHub</a>}
     </HubProjectCard>)}

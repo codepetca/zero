@@ -26,11 +26,10 @@ including repeat opens. Cards show a filled play triangle and number; the
 tooltip and screen-reader text name opens and retain the measurement limits. Primary clicks, keyboard activation and middle clicks
 are recorded; opening through the browser's context menu or with JavaScript
 disabled may not be recorded. They do not prove the destination loaded, unique
-visitors, play duration or successful gameplay. Counter errors never delay or
-cancel the ordinary direct link. The client sends a project ID or an exact published app Play reference and omits
-credentials. Counter records contain only project keys and totals; Zero stores
-no IP addresses, browser identifiers, cookies, accounts or event history for
-this feature. Hosting providers may retain their ordinary request logs.
+visitors, play duration or successful gameplay. Counter work runs independently
+of game navigation. It uses a project ID or an exact published app Play reference
+without account credentials. Zero's counter stores only project keys and totals.
+Hosting providers may retain their ordinary request logs.
 
 **Used by N shared projects** counts distinct numeric source repository IDs
 declaring a library in current available shared game snapshots. Each game ID
@@ -77,10 +76,12 @@ selected cards in bounded batches. Existing site-check limits stay separate. Pro
 verified published app listings in batches. The final listing and visibility
 checks also cover the counts. Unavailable counts stay hidden.
 
-Play opens use `POST /api/hub/opens` with one project ID, such as
-`{"id":"drawing-pad"}`, or one current published app Play reference. Writes
-require the configured same origin and a verified, currently visible project. The
-handler accepts at most 256 body bytes and never accepts a destination URL.
+Direct links use `POST /api/hub/opens` with one project ID, such as
+`{"id":"drawing-pad"}`, or one current published app Play reference. The guarded
+Play route schedules the same handler after a verified same-origin browser
+navigation. Writes require the configured same origin and a verified, currently
+visible project. The handler accepts at most 256 body bytes and uses the stored
+project record to resolve its destination.
 Reads use one Redis `MGET` per uncached batch and each open uses one atomic
 `INCR`; uncertain writes are not retried. The key prefix is
 `zero:hub:opens:v1:`. A published app keeps its count across republishes by the same owner. Counting

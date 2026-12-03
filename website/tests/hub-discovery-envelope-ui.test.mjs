@@ -75,6 +75,7 @@ test('Projects show the public card before status, then add Play after revalidat
   reply(h.calls.find(call=>call.url.includes('revalidate=1')),envelope([published]));await tick();
   const [ready]=h.cards(h.render());
   assert.equal(ready.playHref,published.web.url);
+  assert.equal(ready.playInSameTab,true);
   assert.equal(ready.siteUnavailable,false);
   assert.equal(ready.feedback,undefined);
   assert.equal(ready.details('Author').props.pending,false);
@@ -146,6 +147,7 @@ test('published cards use stored health and recheck only through the guarded Pla
   assert.match(broken.metric.props.title,/^0 opens/);
   assert.equal(broken.fallbackPlayHref,`/hub/play?ref=${publishedRef}`);
   assert.equal(broken.playHref,undefined);
+  assert.equal(broken.playInSameTab,true);
   assert.equal(broken.retryableUnavailable,true);
   const details=broken.details('Author').props;
   assert.equal(details.feedback.site.status,'unreachable');
@@ -284,4 +286,15 @@ test('presentation metadata is mapped by release ID and source commit',async()=>
   ]));await tick();const cards=h.cards(h.render());
   assert.equal(cards[0].description,'Current');assert.equal(cards[0].author,'Current author');assert.equal(cards[0].image,'/current.png');
   reply(statuses(h),{schema:1,items:[]});await tick();
+});
+
+test('exact game release links retain their new-tab Play behavior',async()=>{
+  const h=harness([],false);
+  h.setQuery('kind=game&id=shared&version=1');
+  h.render();
+  reply(discovery(h),envelope([],{schema:1,releases:[release]}));await tick();
+  const [card]=h.cards(h.render());
+  assert.equal(card.playHref,'/play');
+  assert.equal(card.playInSameTab,false);
+  h.unmount();
 });

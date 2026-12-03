@@ -7,7 +7,7 @@ import {claimPublicHubRequest} from './hub-listings-http.mjs';
 import {configuredListingsStore, listingsEnabled} from './hub-listings-store.mjs';
 import {observeListingPlay} from './hub-listings-verification.mjs';
 import {projectPlayRef} from './hub-play-reference.mjs';
-import {parseProjectPlayRef} from './hub-play-selector.mjs';
+import {parseHubPlayQuery} from './hub-play-selector.mjs';
 import {bindHubProjectDestination, canonicalPagesUrl, hubTargetVisible, hubVisibilityDecision, repositoryParts} from './hub-project-status.mjs';
 import {createHubRequestDeadline} from './hub-request-deadline.mjs';
 import {assertJamVisibilityTime, readJamHubVisibility} from './jam-hub-visibility.mjs';
@@ -72,11 +72,9 @@ export async function hubPlayResponse(request, {env=process.env, visibilityReade
   catalogReader=readCatalog, observationReader, decisionNow=Date.now, responseBudgetMs=14_000,
   jamServiceReader=()=>createJamRuntime({env}), jamPagesReader=createJamPagesRuntimeReader({env}),
   healthStore=optionalHealthStore(env)}={}) {
-  const query = new URL(request.url).searchParams;
-  const ref = query.get('ref'), parsed = parseProjectPlayRef(ref);
-  const action = query.get('action');
-  if (!parsed || query.size !== (action ? 2 : 1) || action && (parsed.lane !== 'jam' || !['source','demo'].includes(action))) return json({error:'Invalid Play request.'},400);
-  const {lane,id,runId} = parsed;
+  const parsed = parseHubPlayQuery(new URL(request.url).searchParams);
+  if (!parsed) return json({error:'Invalid Play request.'},400);
+  const {lane,id,runId,ref,action} = parsed;
   const jamEnabled = () => jamsPreviewAvailable(env) && env.ZERO_JAMS_ENABLED === '1';
   if (lane === 'jam' && !jamEnabled()) return missing();
   const background = request.headers.get('X-ZeroHub-Background') === '1';
