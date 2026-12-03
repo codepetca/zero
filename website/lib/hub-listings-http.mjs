@@ -124,7 +124,8 @@ export async function readProjectListingPage({env = process.env, signal, search 
   if (confirmed && !entries.length) throw new Error('Listing page changed');
   return {entries, more:!!confirmed, lookahead:confirmed};
 }
-const ownerDto = ({repositoryId, title, pagesUrl, listed, protected:keep}) => ({repositoryId, title, pagesUrl, listed, protected:keep});
+const ownerDto = ({repositoryId, title, pagesUrl, listed, protected:keep, repositoryTitle}) =>
+  ({repositoryId, title, pagesUrl, listed, protected:keep, ...(repositoryTitle ? {repositoryTitle:true} : {})});
 
 // Legacy pilot grants remain independent until the owner migrates them. An
 // unavailable central authority must not silently downgrade an account and
@@ -152,6 +153,19 @@ export async function hubListingsResponse(request, {
     const authorization = request.headers.get('authorization');
     const desktop = authorization !== null;
     const session = desktop ? null : await readSession(request, config, Date.now(), env);
+    if (request.method === 'GET' && desktop) {
+      const params = new URL(request.url).searchParams;
+      const repositoryId = params.get('repositoryId');
+      if (request.headers.has('origin') || !listingId(repositoryId) || [...params.keys()].some(key=>key !== 'repositoryId')) return invalid();
+      const token = /^Bearer (ghu_[A-Za-z0-9_]{10,512})$/.exec(authorization)?.[1];
+      if (!token) return authRequired();
+      const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8000)]);
+      const account = await tokenOwner(token, config, signal);
+      if (!account) return authRequired('github-user-token-rejected');
+      const saved = await store.legacyTitle(account, repositoryId);
+      signal.throwIfAborted();
+      return saved ? json({repositoryId,title:saved.title}) : json({error:'This app is unavailable.'},404);
+    }
     if (request.method === 'GET') {
       if (!session) return authRequired();
       const before = new URL(request.url).searchParams.get('before');
@@ -215,6 +229,8 @@ export async function hubListingsResponse(request, {
         return json({error:'Enter a project name on one line, up to 100 characters.'}, 400);
       signal.throwIfAborted();
       const outcome = await store.rename(account, body.repositoryId, body.title.trim(), body.previousTitle);
+      if (outcome === 'repository')
+        return json({error:'Change this project name in Zero, then publish again.',code:'repository-title'},409);
       if (outcome === 'stale')
         return json({error:'This project name changed. Refresh your apps before saving again.',code:'stale-title'},409);
       if (outcome === 'missing') return json({error:'This app listing is unavailable.'},404);

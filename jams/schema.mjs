@@ -67,6 +67,21 @@ export function publicationReceiptData(input) {
   if(typeof input.commit!=='string'||!SHA.test(input.commit)||typeof input.runId!=='string'||!ACCOUNT.test(input.runId)||!Number.isSafeInteger(Number(input.runId)))fail(503,'The project publication could not be verified.');
   return {...input};
 }
+// Optional entry metadata stays outside the receipt so prior schema-1 readers
+// can keep reading complete registries without weakening receipt validation.
+export function publicationDetailsData(input,repository,commit) {
+  keys(input,['titleSource','thumbnail'],[]);
+  if(!Object.keys(input).length||Object.hasOwn(input,'titleSource')&&input.titleSource!=='repository')
+    fail(503,'The project publication details could not be verified.');
+  if(Object.hasOwn(input,'thumbnail')) {
+    const image=input.thumbnail;
+    keys(image,['repositoryFullName','commitSha','path','sha']);
+    if(image.repositoryFullName!==repository.fullName||image.commitSha!==commit||
+        image.path!=='zerohub/thumbnail.png'||typeof image.sha!=='string'||!SHA.test(image.sha))
+      fail(503,'The project publication details could not be verified.');
+  }
+  return structuredClone(input);
+}
 function submissionFields(entry) {
   const {status,revision,previousRevision,withdrawnAt,title,...fields}=entry;
   return fields;
@@ -142,6 +157,14 @@ export function validateState(state, id, limit = LIMITS, {enforceReserve=true} =
         if(Object.hasOwn(entry,'pagesVerification')) {
           pagesVerificationData(entry.pagesVerification,repo,entry.demoUrl);
           if(!Number.isFinite(Date.parse(entry.submittedAt))||Date.parse(entry.pagesVerification.verifiedAt)>Date.parse(entry.submittedAt))throw Error();
+        }
+        if(Object.hasOwn(entry,'publishDetails')) {
+          const original=entry.status==='withdrawn'?history.slice(0,index).find(item=>item.status==='active'&&item.revision===entry.previousRevision):entry;
+          if(state.accepted?.manifest.type!=='game'||!original?.publicationReceipt||
+              entry.status==='withdrawn'&&canonical(entry.publishDetails)!==canonical(original.publishDetails)||
+              entry.publishDetails.titleSource==='repository'&&entry.title!==original.title)throw Error();
+          publicationDetailsData(entry.publishDetails,repo,original.publicationReceipt.commit);
+          if(entry.publishDetails.titleSource==='repository'&&projectTitleData(entry.title)!==entry.title)throw Error();
         }
         if(Object.hasOwn(entry,'publicationReceipt')) {
           const receipt=publicationReceiptData(entry.publicationReceipt);

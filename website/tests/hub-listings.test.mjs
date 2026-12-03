@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {generateKeyPairSync, verify} from 'node:crypto';
+import {createHash, generateKeyPairSync, verify} from 'node:crypto';
 import {createListingRepositoryReader} from '../lib/hub-listings-github-app.mjs';
 import {Pool} from 'pg';
 import {claimPublicHubRequest, hubListingsResponse, hubPublicListingsResponse, readProjectListingPage} from '../lib/hub-listings-http.mjs';
@@ -25,9 +25,17 @@ test('the listing verifier binds the public repository, Pages site, run and live
   const run = {id:321, repository:{id:21}, head_sha:commit, head_branch:'main', path:'.github/workflows/zero-web.yml',
     event:'workflow_dispatch', status:'completed', conclusion:'success', run_attempt:1, created_at:'2026-11-10T15:00:00Z'};
   let marker = commit + '\n321';
+  let metadata=null, detailsReads=0;
   const fetchImpl = async (url, options) => {
     assert.equal(options.headers.Authorization, 'Bearer ' + token);
     assert.equal(options.redirect, 'error');
+    if (url.includes('/contents/')) {
+      detailsReads++;
+      if (!url.includes('/project.json') || !metadata) return new Response(null,{status:404});
+      const bytes=Buffer.from(JSON.stringify(metadata));
+      return Response.json({type:'file',path:'zerohub/project.json',size:bytes.length,encoding:'base64',content:bytes.toString('base64'),
+        sha:createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex')});
+    }
     return Response.json(({[root]:repo, [root+'/pages']:pages, [root+'/actions/runs/321']:run})[url]);
   };
   const readPublic = async (url, options) => {
@@ -36,10 +44,18 @@ test('the listing verifier binds the public repository, Pages site, run and live
     return new Response(marker);
   };
   const options = {account:'6', token, signal, fetchImpl, readPublic};
-  assert.equal((await verifyListingPublication(receipt, options)).title, 'my-game');
+  assert.equal((await verifyListingPublication(receipt, options)).title, 'My Game');
+  metadata={schema:1,title:'My Published Name'};
+  const adopted=await verifyListingPublication(receipt,options);
+  assert.equal(adopted.title,'My Published Name');
+  assert.equal(adopted.repositoryTitle,true);
+  metadata={schema:1,title:null};
+  assert.equal((await verifyListingPublication(receipt,options)).title,'My Game');
+  const before=detailsReads;
   assert.equal(await verifyListingPublication(receipt, {...options, account:'7'}), null);
   assert.equal(await verifyListingPublication({...receipt, commit:'b'.repeat(40)}, options), null);
   assert.equal(await verifyListingPublication({...receipt, pagesUrl:'https://elsewhere.test/'}, options), null);
+  assert.equal(detailsReads,before,'unverified publications cannot fetch author-controlled details');
   marker = commit + '\n322';
   assert.equal(await verifyListingPublication(receipt, options), null);
   assert.equal(await checkListingToken(token, hubConfig(env), signal, async (url, options) => {
@@ -73,6 +89,10 @@ test('management uses the signed-in owner and rejects cross-origin or bearer man
   }
   assert.equal((await hubListingsResponse(request({Origin:origin}, {action:'rename',repositoryId:'21',title:'  My Game  ',previousTitle:'my-game',account:'7'}), options)).status, 200);
   assert.deepEqual(write, ['6','21','My Game','my-game']);
+  renameResult='repository';
+  const adopted=await hubListingsResponse(request({Origin:origin}, {action:'rename',repositoryId:'21',title:'Other',previousTitle:'my-game'}), options);
+  assert.equal(adopted.status,409);
+  assert.equal((await adopted.json()).code,'repository-title');
   renameResult='stale';
   const stale=await hubListingsResponse(request({Origin:origin}, {action:'rename',repositoryId:'21',title:'Other',previousTitle:'my-game'}), options);
   assert.equal(stale.status,409);
@@ -498,4 +518,39 @@ test('public discovery request claims share a four-request limit', () => {
   assert.ok(replacement);
   assert.equal(claimPublicHubRequest(), null);
   replacement(); claims.slice(1).forEach(release=>release());
+});
+
+
+test('desktop title prefill binds its single repository lookup to the authenticated owner', async()=>{
+  let lookup;
+  const options={env,tokenOwner:async()=> '6',getStore:()=>({legacyTitle:async(...args)=>{lookup=args;return {title:'Saved web name'};}})};
+  const request=(query='repositoryId=21',headers={})=>new Request(origin+'/api/hub/listings?'+query,{headers:{Authorization:'Bearer '+token,...headers}});
+  const response=await hubListingsResponse(request(),options);
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{repositoryId:'21',title:'Saved web name'});
+  assert.deepEqual(lookup,['6','21']);
+  assert.equal((await hubListingsResponse(request('',{}),options)).status,400);
+  assert.equal((await hubListingsResponse(request('repositoryId=21&account=7'),options)).status,400);
+  assert.equal((await hubListingsResponse(request('repositoryId=21',{Origin:origin}),options)).status,400);
+  assert.equal((await hubListingsResponse(request(),{...options,tokenOwner:async()=>null})).status,401);
+  assert.equal((await hubListingsResponse(request(),{...options,getStore:()=>({legacyTitle:async()=>null})})).status,404);
+});
+
+test('adopting a repository title clears the legacy override and fences subsequent web renames',async()=>{
+  const calls=[];
+  const saved={repository_id:'21',title:'Legacy title',queue_position:'1',run_id:'321',run_created_at:new Date('2026-11-10T15:00:00Z'),repository_title:false};
+  const client={release(){},async query(sql,args){
+    calls.push({sql,args});
+    return {rows:sql.startsWith('SELECT ')&&!sql.includes('advisory')?[saved]:[]};
+  }};
+  const store=createHubListingsStore({connect:async()=>client});
+  await store.savePublication('6',1,{...receipt,title:'Repo name',author:'student',repositoryTitle:true,runId:'322',runCreatedAt:new Date('2026-11-11T15:00:00Z')});
+  const write=calls.find(call=>call.sql.startsWith('INSERT'));
+  assert.match(write.sql,/repository_title=true, repository_display_title=EXCLUDED.repository_display_title, display_title=NULL/);
+  saved.repository_title=true;
+  assert.equal(await store.rename('6','21','Other','Legacy title'),'repository');
+  calls.length=0;
+  saved.repository_title=false;
+  await store.savePublication('6',1,{...receipt,title:'Formatted Default',author:'student',repositoryTitle:false,runId:'322',runCreatedAt:new Date('2026-11-11T15:00:00Z')});
+  assert.doesNotMatch(calls.find(call=>call.sql.startsWith('INSERT')).sql,/display_title=NULL/);
 });

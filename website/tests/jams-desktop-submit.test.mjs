@@ -60,6 +60,7 @@ function transport(account,github) {
     const user={id:Number(account.id),login:account.login};
     if(url==='https://api.github.com/applications/'+zeroApp.clientId+'/token')return Response.json({user,app:{client_id:zeroApp.clientId}});
     if(url==='https://api.github.com/user')return Response.json(user);
+    if(/\/contents\/zerohub\/(?:project\.json|thumbnail\.png)\?ref=[a-f0-9]{40}$/.test(url))return new Response(null,{status:404});
     return github(url,init);
   };
 }
@@ -176,12 +177,12 @@ test('desktop publish verifies only the bound build, keeps authored details and 
   assert.equal(accepted.status,200,await accepted.clone().text());
   assert.equal((await accepted.json()).status,'submitted');
   const initial=(await service.readOverview(event.eventId,participant)).entry;
-  assert.equal(initial.title,'project');
+  assert.equal(initial.title,'Project');
   assert.equal(initial.description,'');
   assert.equal(initial.pagesVerification.repositoryId,repositoryId);
   assert.deepEqual(initial.publicationReceipt,{commit,runId});
   const rows=await service.readRepoLightEntries(event.eventId,creator);
-  assert.deepEqual(rows,[{participantId:participant.id,revision:initial.revision,title:'project',login:participant.login,repositoryName:'project',acceptedAt:initial.submittedAt,hasReceipt:true,canAnalyze:true,state:'current'}]);
+  assert.deepEqual(rows,[{participantId:participant.id,revision:initial.revision,title:'Project',login:participant.login,repositoryName:'project',acceptedAt:initial.submittedAt,hasReceipt:true,canAnalyze:true,state:'current'}]);
   const source=await service.readRepoLightSource(event.eventId,creator,{participantId:participant.id,revision:initial.revision,replayOnly:false});
   assert.deepEqual(source.receipt,{eventId:event.eventId,repositoryId,repositoryUrl,commitSha:commit,pagesRunId:runId,acceptedAt:initial.submittedAt});
   await assert.rejects(service.readRepoLightEntries(event.eventId,participant),{status:403});
@@ -291,7 +292,7 @@ test('publishing another linked project preserves each accepted revision receipt
   assert.equal((await service.readRepoLightSource(event.eventId,creator,{participantId:participant.id,revision:b.revision,replayOnly:false})).receipt.repositoryId,'203');
   await service.mutate({id:event.eventId,actor:participant,action:'rename-project',operationId:'rename-second-entry',repositoryId:'203',projectRevision:registration.projectRevision,title:'Renamed game',previousTitle:''},{joinChannel:'editor'});
   const afterRename=await service.readRepoLightEntries(event.eventId,creator);
-  assert.deepEqual(afterRename.map(row=>[row.revision,row.title]),[[b.revision,'Renamed game'],[a.revision,'project']]);
+  assert.deepEqual(afterRename.map(row=>[row.revision,row.title]),[[b.revision,'Renamed game'],[a.revision,'Project']]);
   await service.mutate({id:event.eventId,actor:participant,action:'remove-project',operationId:'remove-second-entry',repositoryId:'203',projectRevision:registration.projectRevision},{joinChannel:'editor'});
   assert.equal((await service.readRepoLightSource(event.eventId,creator,{participantId:participant.id,revision:b.revision,replayOnly:true})).state,'withdrawn');
   await assert.rejects(service.readRepoLightSource(event.eventId,creator,{participantId:participant.id,revision:b.revision,replayOnly:false}),{status:409});
@@ -444,7 +445,7 @@ test('Manage projects edits only the owner’s Game Jam display name and keeps t
   const read=async()=>(await getDesktopJamJoinResponse(desktopRequest(path+'/join'),id,options(participant))).json();
 
   const original=(await read()).projectNames[repositoryId];
-  assert.deepEqual(original,{title:'project',previousTitle:''});
+  assert.deepEqual(original,{title:'Project',previousTitle:''});
   const first={operationId:'name-before-publish',repositoryId,projectRevision:'',title:' Night Bus ',previousTitle:''};
   assert.equal((await rename(first,creator)).status,409);
   assert.equal((await rename(first,participant,{Origin:origin})).status,403);
@@ -499,6 +500,6 @@ test('a name retained by an older unlink writer leaves the Jam readable without 
   await service.mutate({id,actor:participant,action:'add-project',operationId:'relink-after-older-unlink',
     repositoryId,repositoryUrl,projectRevision:registration.projectRevision},{joinChannel:'editor'});
   const managed=await service.readEditorJoin(id,participant);
-  assert.deepEqual(managed.projectNames[repositoryId],{title:'project',previousTitle:''});
+  assert.deepEqual(managed.projectNames[repositoryId],{title:'Project',previousTitle:''});
   assert.equal(managed.registration.projectTitles,undefined);
 });

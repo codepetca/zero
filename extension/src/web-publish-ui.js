@@ -40,7 +40,7 @@ function dirtyBuildDocuments(vscode,root) {
   });
 }
 
-function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{},onReportFailure=()=>{},onReportSuccess=()=>{},project,assertProjectNow=()=>{},connectedRepository=()=>undefined,authentication,repositories,isSimulation=()=>true,isBusy=()=>false,setBusy=()=>{},setState=()=>{},setProgress=()=>{},output,listPublication,gameJam,uploadChanges,workspaceState,engineRoot=path.join(__dirname,'web-export'),cacheRoot,localBuild,validateExport,assertBuildInputsAtCommit,beforeBuildReview=async()=>{},publisherFactory=createGitHubPagesPublisher,pollIntervalMs=5000,maxChecks=180}={}) {
+function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{},onReportFailure=()=>{},onReportSuccess=()=>{},project,assertProjectNow=()=>{},connectedRepository=()=>undefined,authentication,repositories,isSimulation=()=>true,isBusy=()=>false,setBusy=()=>{},setState=()=>{},setProgress=()=>{},output,listPublication,gameJam,uploadChanges,workspaceState,engineRoot=path.join(__dirname,'web-export'),cacheRoot,localBuild,validateExport,assertBuildInputsAtCommit,beforeBuildReview=async()=>{},reviewPublishDetails,publisherFactory=createGitHubPagesPublisher,pollIntervalMs=5000,maxChecks=180}={}) {
   let disposed=false,controller,publishing=false,resume,recheckRequested=false,recheckDispatch=false,lastLive;
   let root,stageProgress,openingRequested=false;
   const clearProgress=()=>{stageProgress=undefined;setProgress(undefined);};
@@ -78,7 +78,7 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
     }
     if(dirtyBuildDocuments(vscode,expected).length)throw Error('Save your project before publishing its browser app.');
   }
-  async function uploadForPublish(expected,review,expectedPlan,target,jam) {
+  async function uploadForPublish(expected,review,expectedPlan,target,jam,{commitMessage,assertCommitTree}={}) {
     await stillPublishable(expected);
     if(!uploadChanges)throw new Error('Commit and sync the publishing files on main, then choose Publish & open app.');
     startProgress(['preparing','building','uploading','deploying','verifying']);
@@ -89,7 +89,7 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
     const expectedPublishTarget=target&&{root:target.root,account:target.account,repository:target.repository,
       repositoryId:target.repositoryId,label:publishLabel(jam)};
     try {return await uploadChanges(authentication,{forPublish:true,expectedRoot:expected,expectedPlan,expectedAccount:review.account,
-      ...(expectedPublishTarget ? {expectedPublishTarget} : {}),
+      ...(expectedPublishTarget ? {expectedPublishTarget} : {}),...(commitMessage ? {commitMessage} : {}),...(assertCommitTree ? {assertCommitTree} : {}),
       assertPublishCurrent:()=>stillPublishable(expected),assertPublishCurrentNow:()=>assertPublishCurrentNow(expected)});}
     finally {setBusy(true);}
   }
@@ -379,11 +379,12 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
         }
       }
       const reuse=open || Boolean(jam);
+      const details={reviewed:false};
       // A resumed older deployment may finish while a newer local version exists.
       // Allow one fresh publication, then stop if editing continues.
       for(let attempt=0;attempt<(reuse?2:1);attempt++) {
         await stillPublishable(expected);
-        const result=await publishOnce(expected,{reuse,recovering,target,jam,webOnly});
+        const result=await publishOnce(expected,{reuse,recovering,target,jam,webOnly,details});
         if(recovering || !reuse || result?.status!=='live'){
           if(result?.status==='live')onReportSuccess(expected);
           if(recovering && result?.status==='live') {
@@ -482,7 +483,7 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
     progress(`Stopped checking this run. Choose ${publishLabel(jam)} to start a new publish.`);
     return {status:'reset'};
   }
-  async function publishOnce(expected,{reuse=false,recovering=false,target,jam,webOnly=false}={}) {
+  async function publishOnce(expected,{reuse=false,recovering=false,target,jam,webOnly=false,details}={}) {
     const listOnHub=listPublication&&!jam&&!webOnly;
     let result,approvedAccount,savedRoute={};
     const staged=workspaceState?.get('zero.webPublish.staging');
@@ -547,7 +548,41 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
       await stillPublishable(expected);
       const previous=lastLive || workspaceState?.get('zero.webPublish.lastLive');
       const reusable=previous && (!target || isPublishTarget(target,{...previous.resume,root:previous.root,account:previous.account}));
-      if(reuse && reusable && publisher.verifyUnchanged) {
+      const authorizeDetailsUpload=async review=>{
+        await stillPublishable(expected);
+        if(review?.status!=='review')throw Error(review?.message || 'Review the publishing destination before saving details.');
+        assertPublishTarget(target,review,jam);
+        if(jam)return approveJam(jam,expected,review.publicUrl);
+        return approvePublic(review);
+      };
+      const approvePublic=async review=>{
+        const consent=workspaceState?.get('zero.webPublish.approval');
+        const consentMatches=consent?.root===expected && consent.account===review.account &&
+          consent.repository===review.repository && consent.url===review.publicUrl &&
+          (!target || consent.repositoryId===target.repositoryId);
+        const sameDestination=consentMatches || (reusable && previous.root===expected && previous.account===review.account &&
+          previous.resume?.repository===review.repository && previous.url===review.publicUrl);
+        if(sameDestination && (!listOnHub || consentMatches && consent.listingNotice===true))return true;
+        clearProgress();
+        const notice=listOnHub ? ' This may replace your currently published app.' : '';
+        const setup=review.setup ? `\nZero will sync its publishing files to ${review.repository}.` : '';
+        const chosen=await vscode.window.showInformationMessage('Publish app?',{modal:true,detail:`Your app and its assets will be public.${notice}\n${review.publicUrl || (review.repository + ' → GitHub Pages')}${setup}`},'Publish app');
+        if(chosen!=='Publish app')return false;
+        await stillPublishable(expected);
+        await workspaceState?.update('zero.webPublish.approval',{root:expected,account:review.account,repository:review.repository,
+          url:review.publicUrl,...(target ? {repositoryId:target.repositoryId} : {}),...(listOnHub ? {listingNotice:true} : {})});
+        return true;
+      };
+      if(reviewPublishDetails && !details?.reviewed) {
+        clearProgress();
+        const accepted=await reviewPublishDetails(expected,{jam,webOnly,target,signal:controller.signal,
+          assertCurrent:()=>stillPublishable(expected),reviewRepository:()=>publisher.review(expected,{signal:controller.signal}),
+          upload:(review,plan,options)=>uploadForPublish(expected,review,plan,target,jam,options),authorizeDetailsUpload});
+        await stillPublishable(expected);
+        if(!accepted)return;
+        if(details){details.reviewed=true;details.sha=accepted.sha;}
+      }
+      if(reuse && reusable && (!details?.sha || previous.sha===details.sha) && publisher.verifyUnchanged) {
         if(jam && !await approveJam(jam,expected,previous.url))return;
         const current=await verifyAndOpen(undefined,previous,expected,{fast:true,retryListing:true,target,jam,webOnly});
         if(current.status==='live')return {...current,alreadyCurrent:true};
@@ -563,6 +598,7 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
       }
       await stillCurrent(expected);
       if(review.status!=='review'){await showAction(review);return review;}
+      if(details?.sha && review.sha!==details.sha)throw Error('The project changed after reviewing publish details. Choose Publish again.');
       assertPublishTarget(target,review,jam);
       if(jam && !await approveJam(jam,expected,review.publicUrl))return;
       if(reuse) {
@@ -578,23 +614,7 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
         }
       }
       if(!result) {
-        const consent=workspaceState?.get('zero.webPublish.approval');
-        const consentMatches=consent?.root===expected && consent.account===review.account &&
-          consent.repository===review.repository && consent.url===review.publicUrl &&
-          (!target || consent.repositoryId===target.repositoryId);
-        const sameDestination=consentMatches || (reusable && previous.root===expected && previous.account===review.account &&
-          previous.resume?.repository===review.repository && previous.url===review.publicUrl);
-        const listingNotice=consentMatches && consent.listingNotice===true;
-        if(!jam && (!sameDestination || listOnHub && !listingNotice)) {
-          clearProgress();
-          const notice = listOnHub ? ' This may replace your currently published app.' : '';
-          const setup=review.setup ? `\nZero will sync its publishing files to ${review.repository}.` : '';
-          const chosen=await vscode.window.showInformationMessage('Publish app?',{modal:true,detail:`Your app and its assets will be public.${notice}\n${review.publicUrl || (review.repository + ' → GitHub Pages')}${setup}`},'Publish app');
-          if(chosen!=='Publish app')return;
-          await stillCurrent(expected);
-          await workspaceState?.update('zero.webPublish.approval',{root:expected,account:review.account,repository:review.repository,
-            url:review.publicUrl,...(target ? {repositoryId:target.repositoryId} : {}),...(listOnHub ? {listingNotice:true} : {})});
-        }
+        if(!jam && !await approvePublic(review))return;
         startProgress(['preparing','building','uploading','deploying','verifying']);
         progress('Preparing publishing…');
         const approvedDestination=review;
@@ -636,6 +656,7 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
           if(review.setup || review.upgrade)throw new Error('The publishing setup was not uploaded completely. Commit & push on main and retry.');
           assertDestination();
           if(review.sha!==uploaded.head)throw new Error('The project version changed after the setup upload. Choose Publish & open app again to publish the intended version.');
+          if(details?.sha)details.sha=uploaded.head;
         }
         await stillCurrent(expected);
         approvedAccount=review.account;

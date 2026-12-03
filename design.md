@@ -255,6 +255,12 @@ when adding features; a new feature does not reset the agreed interaction style.
   flow, add **“This may replace your currently published app.”** Show the destination.
   Do not ask again after setup/upload or for routine updates to the same site.
   Keep native authorization, account, destination, source and conflict checks.
+- Use one **Publish details** screen from **Publish & open app** and **Publish to
+  Jam**. Show the destination, one editable public name and the cover preview.
+  Prefill a readable name from the repository slug and the same generated pixel
+  art as ZeroHub for a new project. **Choose screenshot…** adds a square PNG
+  and **Use default image** restores the pixel art. Commit and sync changed
+  settings to the student's repository on publication.
 - Show routine success in the sidebar, without success popups. Use brief results
   such as **“Pushed to main”**, **“Merged to main”**, **“App published”**,
   **“Export ready”**, **“ZIP saved”** and **“App running”**. Keep relevant branch

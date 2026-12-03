@@ -18,7 +18,7 @@ type Manifest = {type:'game'|'app';title:string;summary:string;theme:string;rule
 type Entry = {participantId:string;login:string;title:string;description:string;demoUrl?:string;instructions?:string;repository:Repository;submittedAt:string;status?:string;winner?:boolean;moderatedBy?:string;reason?:string};
 type GalleryCard = Pick<Entry,'participantId'|'login'|'title'|'submittedAt'|'winner'> & {
   description?:string;instructions?:string;playRef:string;playable:boolean;sourceLabel?:string;hasDemo?:boolean;
-  siteStatus?:'reachable'|'unreachable'|'unknown';
+  thumbnailUrl?:string;coverPattern?:number;siteStatus?:'reachable'|'unreachable'|'unknown';
 };
 type Event = Manifest & {creator?:{id:string;login:string};id:string;revision:string|null;approvalHistory?:{revision:string;approvedAt:string;manifest:Manifest}[];approvalMode?:string;reviewStatus:string;moderation:{status:string;reason?:string};registrationOpen:boolean;submissionsOpen:boolean;galleryRevealed?:boolean;participantCount:number;participantLimit:number;galleryIncomplete?:boolean;participants:{id:string;login:string}[];entries:Entry[];updatedAt:string};
 type PublishProgress = {firstAcceptedAt:string|null;latestAcceptedAt:string|null;checkpointMet:boolean|null};
@@ -772,7 +772,7 @@ function JamGalleryEntries({event,cards,moderation}:{event:Event;cards?:GalleryC
         const unavailable = entry.siteStatus==='unreachable';
         return <li key={entry.participantId}>
           <HubProjectCard compact playInSameTab title={entry.title} description={entry.description??''} author={entry.login}
-            fallbackPlayHref={entry.playable?gameGalleryLink(entry.playRef):undefined}
+            image={entry.thumbnailUrl} coverPattern={entry.coverPattern} fallbackPlayHref={entry.playable?gameGalleryLink(entry.playRef):undefined}
             retryableUnavailable={unavailable} details={identity=><>
               {identity}
               {entry.description&&<p className="jam-prose">{entry.description}</p>}

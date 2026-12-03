@@ -15,6 +15,8 @@ export async function updateListing({fetcher = fetch, csrfToken, project, action
     return {outcome:'uncertain', message:'ZeroHub could not confirm whether the change was applied. Refresh your apps before taking another action; a delayed change may still appear.'};
   }
   if (!response.ok) {
+    if (action==='rename' && response.status===409 && result?.code==='repository-title')
+      return {outcome:'conflict', message:'Change this project name in Zero, then publish again.'};
     if (action==='rename' && response.status===409 && result?.code==='stale-title')
       return {outcome:'conflict', message:'This project name changed. Refresh your apps before saving again.'};
     if (response.status >= 500) return {outcome:'uncertain', message:'ZeroHub could not confirm whether the change was applied. Refresh your apps before taking another action; a delayed change may still appear.'};

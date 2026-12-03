@@ -1,7 +1,9 @@
+import patternRules from '../extension/src/project-pattern.js';
+import publishRules from '../extension/src/project-publish-details.js';
 import {projectVisibility} from './project-visibility.mjs';
 import {submissionDeadline} from './schedule.mjs';
 import {canPickGameJamWinner, eligibleGameJamEntry, gameJamWinningEntry, onTimePages} from './winner.mjs';
-import {JamError, LIMITS, PRO_AUTO_APPROVAL, ID, SHA, ACCOUNT, SAFETY_SLOT_BYTES, safetySlots, operationCounts, stateBudget, actorIdentity, digest, httpsUrl, fail, keys, manifestData, hostedManifestData, repositoryData, participantRepositoryData, registrationRepositories, pagesVerificationData, publicationReceiptData, repositoryUrl, validateState, validateSettlements} from './schema.mjs';
+import {JamError, LIMITS, PRO_AUTO_APPROVAL, ID, SHA, ACCOUNT, SAFETY_SLOT_BYTES, safetySlots, operationCounts, stateBudget, actorIdentity, digest, httpsUrl, fail, keys, manifestData, hostedManifestData, repositoryData, participantRepositoryData, registrationRepositories, pagesVerificationData, publicationReceiptData, publicationDetailsData, repositoryUrl, validateState, validateSettlements} from './schema.mjs';
 export {JamError} from './schema.mjs';
 
 // Trusted in-process provenance, deliberately absent from JSON and object spreads.
@@ -94,6 +96,7 @@ function retainProjectHold(state,repositoryId) {
   if(!retired.includes(repositoryId)) retired.push(repositoryId);
 }
 function entryWithProjectTitle(state,entry) {
+  if(entry?.publishDetails?.titleSource==='repository')return entry;
   const title=entry?.repository&&state.registrations[entry.participantId]?.projectTitles?.[entry.repository.id];
   return title?{...entry,title}:entry;
 }
@@ -458,7 +461,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     // Older imported entries need an exact identity even without a stored revision.
     const revision=typeof entry.revision==='string' && /^[a-f0-9]{64}$/.test(entry.revision)
       ? entry.revision : digest(entry);
-    return {eventId,participantId,revision,repository:{...repository},demoUrl};
+    return {eventId,participantId,revision,repository:{...repository},demoUrl,...(entry.publishDetails?.thumbnail?{thumbnail:structuredClone(entry.publishDetails.thumbnail)}:{})};
   }
   async function readPublicPlayEntry(eventId,participantId,options={}) {
     const {signal}=readOptions(options);
@@ -486,7 +489,10 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     if(!playable && entry.demoUrl) {
       try {hasDemo=!!httpsUrl(entry.demoUrl);} catch { /* Imported invalid links have no demo action. */ }
     }
-    return {participantId,revision,login,title,description,instructions,submittedAt,playable,
+    const [owner,repositoryName]=entry.repository.fullName.split('/');
+    const coverPattern=patternRules.projectPatternKey(patternRules.projectPatternSeed(owner,repositoryName));
+    return {participantId,revision,login,title,description,instructions,submittedAt,playable,coverPattern,
+      ...(entry.publishDetails?.thumbnail?{hasThumbnail:true}:{}),
       sourceLabel:playable?'Project source':'Exact source',...(hasDemo?{hasDemo:true}:{}),
       ...(winner?.revision===entry.revision && winner?.participantId===participantId?{winner:true}:{})};
   }
@@ -631,7 +637,11 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
         const {title,schedule,rules,eligibility}=accepted.manifest;
         const closesAt=submissionDeadline(schedule);
         const entry=latestEntry(state,actor);
+        const savedEntry=(state.entries[actor.id]??[]).findLast(item=>item.repository?.id===repositoryId&&typeof item.title==='string');
+        const projectTitle=savedEntry?.publishDetails?.titleSource==='repository'?savedEntry.title:
+          registration.projectTitles?.[repositoryId]??(savedEntry?.title!==savedEntry?.repository?.fullName.split('/')[1]?savedEntry?.title:undefined);
         const destination={id:state.id,title,revision:accepted.revision,
+          ...(typeof projectTitle==='string'&&projectTitle.trim()===projectTitle&&projectTitle.length<=120&&!/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(projectTitle)&&projectTitle?{projectTitle}:{}),
           entryRevision:entry?.revision??'',
           projectRevision:registration.projectRevision??'',
           ...(entry?.status==='active'&&entry.repository.id!==repositoryId?{replacesProject:entry.repository.fullName}:{}),
@@ -736,8 +746,9 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
       ?Object.values(state.registrations).filter(item=>item.status==='joined').map(item=>({participantId:item.id,login:item.login,...progressFor(item.id)})):null;
     const projectNames=editor&&registration?.status==='joined'?Object.fromEntries(registrationRepositories(registration).map(repo=>{
       const previousTitle=registration.projectTitles?.[repo.id]??'';
-      const savedTitle=entryHistory?.findLast(entry=>entry.repository?.id===repo.id&&entry.title)?.title;
-      return [repo.id,{title:previousTitle||savedTitle||repo.fullName.split('/')[1],previousTitle}];
+      const saved=entryHistory?.findLast(entry=>entry.repository?.id===repo.id&&entry.title);
+      const repositoryTitle=saved?.publishDetails?.titleSource==='repository';
+      return [repo.id,{title:repositoryTitle?saved.title:previousTitle||saved?.title||publishRules.suggestedTitle(repo.fullName),previousTitle,...(repositoryTitle?{titleSource:'repository'}:{})}];
     })):null;
     const checkpointProgress=checkpoint&&registration?.status==='joined'?progressFor(actor.id):null;
     const canOpenOrganizer=!!actor&&actor.id===state.creator.id&&(state.accepted||state.proposals.at(-1))?.manifest.type==='game';
@@ -878,7 +889,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     if((REVIEW.has(action)||MODERATION.has(action))&&!maintainers.has(actor.id)&&!(action==='cancel'&&canCancelOwnJam(before,actor)))fail(403,'A Zero maintainer must perform this action.');
     if(action==='withdraw-entry'&&!maintainers.has(actor.id)&&before.creator.id!==actor.id)fail(403,'Only the host or a Zero maintainer can remove this entry.');
     if(action==='approve'&&before.creator.id===actor.id)fail(403,'A different maintainer must approve your jam.');
-    let joinedRepository=null,replacedRepositoryId,verified=null,pagesVerification=null,publicationReceipt=null;
+    let joinedRepository=null,replacedRepositoryId,verified=null,pagesVerification=null,publicationReceipt=null,publishDetails=null,verifiedTitle;
     if((action==='join'||action==='add-project')&&payload.repositoryUrl) {
       if(typeof verifyRepository!=='function')fail(503,'The public project repository could not be verified.');
       joinedRepository=participantRepositoryData((await safeCall(()=>callScope.run(()=>verifyRepository({repositoryUrl:payload.repositoryUrl,actor}))))?.repository,actor);
@@ -906,6 +917,14 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
         if(checked?.pagesUrl!==payload.publication.pagesUrl||checked.commit!==payload.publication.commit||checked.runId!==payload.publication.runId)
           fail(503,'The live Game Jam build could not be verified. Retry with the same operation ID.');
         publicationReceipt=publicationReceiptData({commit:checked.commit,runId:checked.runId});
+        if(before.accepted.manifest.type==='game') {
+          if(Object.hasOwn(checked,'title')) {
+            verifiedTitle=checked.title;
+            if(!publishRules.validPublishTitle(verifiedTitle)||verifiedTitle.trim()!==verifiedTitle)fail(503,'The project title could not be verified.');
+          }
+          if(verifiedTitle!==undefined||checked.thumbnail!==undefined)
+            publishDetails=publicationDetailsData({...(verifiedTitle!==undefined?{titleSource:'repository'}:{}),...(checked.thumbnail!==undefined?{thumbnail:checked.thumbnail}:{})},current,checked.commit);
+        }
         pagesVerification=pagesVerificationData({pagesUrl:checked.pagesUrl,repositoryId:current.id,ownerId:current.ownerId,
           verifiedAt:new Date(currentTime(now)).toISOString()},current,payload.publication.pagesUrl);
       } else {
@@ -984,6 +1003,8 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
         if(action==='rename-project') {
           if(!projects.some(repo=>repo.id===payload.repositoryId&&repo.ownerId===actor.id))
             fail(409,'Choose a project linked to your Game Jam registration.');
+          if((next.entries[actor.id]??[]).some(entry=>entry.repository?.id===payload.repositoryId&&entry.publishDetails?.titleSource==='repository'))
+            fail(409,'Change this project name in Publish Details, then publish it again.');
           const previous=member.projectTitles?.[payload.repositoryId]??'';
           if(previous!==payload.previousTitle)
             fail(409,'The project name changed. Open Manage projects again.');
@@ -1062,11 +1083,16 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
         // maintainer removal, including after the ordinary entry deadline.
         if(history.length>=bound.entryHistory-1)fail(429,'This entry has reached its submission revision capacity.');
         const project=verified.repository;
+        if(!payload.publication&&history.some(item=>item.repository?.id===project.id&&item.publishDetails?.titleSource==='repository'))
+          fail(409,'Publish this project from Zero to update its repository-backed details.');
         const authored=payload.publication?history.findLast(item=>item.repository?.id===project.id&&typeof item.title==='string'):payload;
+        const legacyAuthoredTitle=authored?.title===project.fullName.split('/')[1]?undefined:authored?.title;
+        const retainedRepositoryTitle=payload.publication&&authored?.publishDetails?.titleSource==='repository';
+        const acceptedDetails=retainedRepositoryTitle?{...publishDetails,titleSource:'repository'}:publishDetails;
         const repository=payload.publication&&!schedule.galleryRevealAt?{...project,commit:payload.publication.commit}:project;
-        const entry={participantId:actor.id,login:actor.login,title:registration.projectTitles?.[project.id]??authored?.title??project.fullName.split('/')[1],
+        const entry={participantId:actor.id,login:actor.login,title:verifiedTitle??(retainedRepositoryTitle?authored.title:registration.projectTitles?.[project.id]??(payload.publication?legacyAuthoredTitle:authored?.title))??(payload.publication?publishRules.suggestedTitle(project.fullName):project.fullName.split('/')[1]),
           description:authored?.description??'',demoUrl:payload.publication?.pagesUrl??payload.demoUrl,
-          instructions:authored?.instructions??'',repository,...(pagesVerification?{pagesVerification}:{}),...(publicationReceipt?{publicationReceipt}:{}),submittedAt:stamp,status:'active',
+          instructions:authored?.instructions??'',repository,...(pagesVerification?{pagesVerification}:{}),...(publicationReceipt?{publicationReceipt}:{}),...(acceptedDetails?{publishDetails:acceptedDetails}:{}),submittedAt:stamp,status:'active',
           eventRevision:accepted.revision,revision:digest({actor:actor.id,operationId:op,payload}),previousRevision:history.at(-1)?.revision||null};
         history.push(entry);next.entries[actor.id]=history;registration.revision=accepted.revision;registration.login=actor.login;
         return {status:'submitted',revision:entry.revision};

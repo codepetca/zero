@@ -19,6 +19,8 @@ function validDestination(result) {
   return result && JAM.test(result.id) && REVISION.test(result.revision) && validEntryRevision(result.entryRevision) &&
     (result.projectRevision===undefined||validEntryRevision(result.projectRevision)) &&
     (result.replacesProject===undefined||typeof result.replacesProject==='string'&&/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9_.-]{1,100}$/.test(result.replacesProject)) &&
+    (result.projectTitle===undefined || typeof result.projectTitle==='string' && Boolean(result.projectTitle.trim()) &&
+      result.projectTitle.length<=120 && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(result.projectTitle)) &&
     typeof result.title==='string' && Boolean(result.title.trim()) && typeof result.submissionsOpen==='boolean';
 }
 

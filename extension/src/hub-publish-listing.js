@@ -1,5 +1,27 @@
 'use strict';
 
+const {validPublishTitle} = require('./project-publish-details');
+const {boundedText} = require('./web-pages-verification');
+
+async function readLegacyHubTitle({authentication, ticket, repositoryId, signal, request=globalThis.fetch}) {
+  if (!/^[1-9][0-9]{0,19}$/.test(repositoryId ?? '')) return;
+  const {accessToken} = authentication.assertCurrentNow(ticket);
+  const url = new URL('https://zero.codepet.ca/api/hub/listings');
+  url.searchParams.set('repositoryId',repositoryId);
+  try {
+    const response = await request(url.href, {redirect:'error',cache:'no-store',
+      signal:AbortSignal.any([signal,AbortSignal.timeout(3500)]),headers:{Authorization:'Bearer '+accessToken}});
+    if (!response.ok) {
+      await response.body?.cancel();
+      return;
+    }
+    const value = JSON.parse(await boundedText(response, 2048));
+    if (value?.repositoryId === repositoryId && validPublishTitle(value.title)) return value.title;
+  } catch {
+    // Existing Hub titles stay in effect until a student explicitly changes the name.
+  }
+}
+
 function createHubPublishListing(authentication, request = globalThis.fetch) {
   return async function listPublication(saved, {signal, beforeSend}) {
     const {resume, sha, account, url} = saved;
@@ -49,4 +71,4 @@ function createHubPublishListing(authentication, request = globalThis.fetch) {
   };
 }
 
-module.exports = {createHubPublishListing};
+module.exports = {createHubPublishListing,readLegacyHubTitle};

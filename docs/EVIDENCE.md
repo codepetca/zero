@@ -1,3 +1,20 @@
+# Repository-backed publish details — 2026-12-03
+
+Zero Desktop shows the same name and cover controls before a fresh project
+publish or Game Jam submission. A clean project can keep its formatted
+repository name and generated pixel cover, or commit and sync a custom name or
+PNG. The form can restore the generated cover. Pending attempts keep their
+original deployment and submission receipts.
+
+Local evidence includes exact Git commit trees and a simulated push, the
+webview tested in Chrome for both destinations with a simulated editor host,
+and the Zero 0.5.91 Coin Game built and played with its original browser tools.
+The browser tools comparison reported no
+differences from the reviewed baseline or feature base. A disposable
+PostgreSQL 14 instance verified the pre-migration reader, additive migration,
+title adoption, and rollback writer guards. Production migrations, live
+GitHub publishing and installed-editor acceptance remain separate.
+
 # Game Jam organizer controls in the card — 2026-12-03
 
 The Game Jam card places the pencil **Edit** link and available organizer

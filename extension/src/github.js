@@ -168,7 +168,7 @@ function remoteBranchHead(response, branch) {
   if (!rows || rows.length > 1 || rows.some(row => !/^(?:[a-f0-9]{40}|[a-f0-9]{64})\t/.test(row) || row.split('\t').length !== 2 || row.split('\t')[1] !== `refs/heads/${branch}`)) throw Object.assign(new Error('GitHub did not confirm this commit.'), {kind: 'unconfirmed'});
   return rows.length ? rows[0].split('\t')[0] : null;
 }
-async function uploadPrepared(plan, message, {run = core.git, networkRun, beforeUpload = async () => {}, onProgress = () => {}, localOnly = false, withLocalMutation} = {}) {
+async function uploadPrepared(plan, message, {run = core.git, networkRun, beforeUpload = async () => {}, onProgress = () => {}, localOnly = false, withLocalMutation, assertCommitTree} = {}) {
   if (plan?.root) await assertShareable(plan.root);
   // Production uploads require the guarded authentication transport. The
   // injectable run fallback is retained for isolated Git test doubles only.
@@ -241,6 +241,7 @@ async function uploadPrepared(plan, message, {run = core.git, networkRun, before
       if (staged.contentFingerprint !== plan.contentFingerprint || staged.head !== plan.head || staged.remote !== plan.remote || staged.branch !== plan.branch || staged.repositoryIdentity!==plan.repositoryIdentity) throw new Error('The project changed while staging. Review the upload again before committing.');
       await rootGuard();
       const tree = await run(plan.root, ['write-tree']);
+      if (assertCommitTree) await assertCommitTree(tree);
       await beforeUpload();
       await rootGuard();
       // Guards can await editor/account state while another Git writer acts.

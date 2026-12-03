@@ -30,9 +30,10 @@ export default async function Hub({searchParams}:{searchParams:Promise<Record<st
       <ol className="steps">
         <li>In Zero, open your project and sign in to GitHub.</li>
         <li>In the Run menu, choose <strong>Publish &amp; open app</strong>.</li>
-        <li>When the published app opens, copy its link to share it.</li>
+        <li>Review the name and cover, then publish. When the app opens, copy its link to share it.</li>
       </ol>
-      <p>To choose the ZeroHub picture, commit a square PNG as <code>zerohub/thumbnail.png</code> (128 to 2048 pixels, up to 1 MB) before publishing. Without one, ZeroHub shows a pattern made from your GitHub name and repository name.</p>
+      <p>In Publish details, you can use the generated pixel art or choose a square PNG (128 to 2048 pixels, up to 1 MB). Zero saves changes to the name or cover in your GitHub repository.</p>
+      <p>In earlier versions of Zero, commit your picture as <code>zerohub/thumbnail.png</code> before publishing.</p>
       <p>Zero publishes the app to GitHub Pages. Eligible apps can also appear in ZeroHub.</p>
       {listingsEnabled()&&<>
         <h2 id="app-listings">How app listings work</h2>
