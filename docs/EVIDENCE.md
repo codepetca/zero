@@ -1,3 +1,13 @@
+# Vertical Game Jam calendar — 2026-12-03
+
+The desktop Game Jam card places visible months in a single column beside the
+title and details. Narrow cards reflow below the details. Countdown text can
+wrap in a compact two-month card. Chrome and WebKit verified the stacked
+layout from 801px through 1440px and reflow at 480px, 390px and 320px. A
+single month, deadline hover, and Escape dismissal also passed. DevQ job 1642
+passed the production website build. GPT-6.1 Terra at medium reasoning
+cleared the layout and countdown adjustment in CSS diff `07a6f216`.
+
 # Opaque Game Jam calendar cells — 2026-12-03
 
 All date cells use solid fills tinted by the Jam theme. Weekends retain a
