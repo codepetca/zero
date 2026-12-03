@@ -122,6 +122,28 @@ test('retained names and covers must match the reviewed commit even when Git ign
   await check(selection,await run('rev-parse','HEAD'));
 });
 
+test('retained names accept the CRLF checkout of an LF commit with Git autocrlf',async t=>{
+  const {root,run} = await repository(t);
+  await run('config','core.autocrlf','true');
+  await fs.writeFile(path.join(root,'.gitattributes'),'* text=auto\n');
+  const manifest = path.join(root,DETAILS_PATH);
+  await fs.mkdir(path.dirname(manifest));
+  await fs.writeFile(manifest,'{\n  "schema": 1,\n  "title": "Sky Rider"\n}\n');
+  await run('add','.gitattributes',DETAILS_PATH);
+  await run('commit','-qm','Track title with Git line ending conversion');
+  await fs.unlink(manifest);
+  await run('checkout','HEAD','--',DETAILS_PATH);
+
+  assert.match(await run('ls-files','--eol','--',DETAILS_PATH),/i\/lf\s+w\/crlf/);
+  const plan = await prepareUpload(root);
+  assert.equal(plan.status,'');
+  const details = await readPublishDetails(root);
+  assert.equal(details.title,'Sky Rider');
+  await assertRetainedPublishDetails(root,plan.head,details,[],git);
+  await fs.writeFile(manifest,details.metadata.toString('utf8').replace('Sky Rider','Different name'));
+  await assert.rejects(assertRetainedPublishDetails(root,plan.head,await readPublishDetails(root),[],git),/zerohub\/project\.json/);
+});
+
 test('a legacy non-file cover uses the default and can only be replaced after the obstruction is moved',async t=>{
   const {root} = await repository(t);
   await fs.mkdir(path.join(root,THUMBNAIL_PATH),{recursive:true});

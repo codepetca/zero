@@ -116,21 +116,25 @@ async function writePublishDetails(root, changes, assertCurrent, assertCurrentNo
   }
 }
 
-async function matchesPublishBlob(root, tree, filename, bytes, git, allowExecutable = false) {
+async function matchesPublishBlob(root, tree, filename, bytes, git, {retainedManifest = false} = {}) {
   if (!tree) return false;
   const row = String(await git(root, ['ls-tree', '-z', tree, '--', filename])).replace(/\0$/, '');
   if (!bytes) return row === '';
-  const oid = crypto.createHash(tree.length === 64 ? 'sha256' : 'sha1')
-    .update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
-  const entry = `blob ${oid}\t${filename}`;
-  return row === `100644 ${entry}` || (allowExecutable && row === `100755 ${entry}`);
+  const matches = contents => {
+    const oid = crypto.createHash(tree.length === 64 ? 'sha256' : 'sha1')
+      .update(`blob ${contents.length}\0`).update(contents).digest('hex');
+    const entry = `blob ${oid}\t${filename}`;
+    return row === `100644 ${entry}` || (retainedManifest && row === `100755 ${entry}`);
+  };
+  // Git can check out the JSON with CRLF while keeping LF in the committed blob.
+  return matches(bytes) || (retainedManifest && matches(Buffer.from(bytes.toString('utf8').replace(/\r\n/g,'\n'))));
 }
 
 async function assertRetainedPublishDetails(root, head, details, changes, git) {
   const reviewed = [[DETAILS_PATH, details.metadata], [THUMBNAIL_PATH, details.thumbnail]];
   for (const [filename, bytes] of reviewed) {
     if (!bytes || changes.some(change => change.path === filename)) continue;
-    if (!await matchesPublishBlob(root,head,filename,bytes,git,filename === DETAILS_PATH))
+    if (!await matchesPublishBlob(root,head,filename,bytes,git,{retainedManifest:filename === DETAILS_PATH}))
       throw new Error(`Commit and sync ${filename} on main before publishing. Check that Git is allowed to track it.`);
   }
 }
