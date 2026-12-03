@@ -116,19 +116,34 @@ async function writePublishDetails(root, changes, assertCurrent, assertCurrentNo
   }
 }
 
+async function matchesPublishBlob(root, tree, filename, bytes, git, allowExecutable = false) {
+  if (!tree) return false;
+  const row = String(await git(root, ['ls-tree', '-z', tree, '--', filename])).replace(/\0$/, '');
+  if (!bytes) return row === '';
+  const oid = crypto.createHash(tree.length === 64 ? 'sha256' : 'sha1')
+    .update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+  const entry = `blob ${oid}\t${filename}`;
+  return row === `100644 ${entry}` || (allowExecutable && row === `100755 ${entry}`);
+}
+
+async function assertRetainedPublishDetails(root, head, details, changes, git) {
+  const reviewed = [[DETAILS_PATH, details.metadata], [THUMBNAIL_PATH, details.thumbnail]];
+  for (const [filename, bytes] of reviewed) {
+    if (!bytes || changes.some(change => change.path === filename)) continue;
+    if (!await matchesPublishBlob(root,head,filename,bytes,git,filename === DETAILS_PATH))
+      throw new Error(`Commit and sync ${filename} on main before publishing. Check that Git is allowed to track it.`);
+  }
+}
+
 async function assertPublishDetailsTree(root, tree, parent, changes, git) {
   const paths = String(await git(root,['diff-tree','-r','-z','--name-only','--no-renames',parent,tree,'--']))
     .split('\0').filter(Boolean);
   if (paths.length !== changes.length || paths.some(filename => !changes.some(change => change.path === filename)))
     throw new Error('Git staged files outside the publish details. Review the staged changes in Source Control.');
   for (const change of changes) {
-    const row = String(await git(root, ['ls-tree', '-z', tree, '--', change.path])).replace(/\0$/, '');
-    const bytes = change.bytes;
-    const oid = bytes && crypto.createHash(tree.length === 64 ? 'sha256' : 'sha1')
-      .update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
-    if (row !== (oid ? `100644 blob ${oid}\t${change.path}` : ''))
+    if (!await matchesPublishBlob(root,tree,change.path,change.bytes,git))
       throw new Error(`Git did not stage the reviewed ${change.path}. Check your Git attributes before publishing.`);
   }
 }
 
-module.exports = {readPublishDetails, publishDetailsChanges, writePublishDetails, assertPublishDetailsTree};
+module.exports = {readPublishDetails, publishDetailsChanges, writePublishDetails, assertRetainedPublishDetails, assertPublishDetailsTree};

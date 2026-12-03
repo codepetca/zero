@@ -4,7 +4,8 @@ const table = 'zero_hub_listings.projects';
 const sequence = "nextval('zero_hub_listings.position')";
 // JSON projection permits legacy reads before the optional adoption migration.
 const adoption = "COALESCE((to_jsonb(projects)->>'repository_title')::boolean, false)";
-const displayTitle = "COALESCE(to_jsonb(projects)->>'repository_display_title', display_title, title)";
+const authoredTitle = "COALESCE(to_jsonb(projects)->>'repository_display_title', display_title)";
+const displayTitle = `COALESCE(${authoredTitle}, title)`;
 const fields = `repository_id, repository_url, ${displayTitle} AS title, author, pages_url, source_commit, run_id, run_created_at, queue_position, listed_order, protected, display_title AS legacy_title, ${adoption} AS repository_title`;
 const configuredPools = new Map();
 export const listingPageSize = 8;
@@ -125,10 +126,10 @@ export function createHubListingsStore(pool) {
     });
   }
 
-  async function legacyTitle(account, repositoryId) {
-    const {rows:[row]} = await pool.query(`SELECT display_title, ${adoption} AS repository_title FROM ${table}
+  async function savedTitle(account, repositoryId) {
+    const {rows:[row]} = await pool.query(`SELECT ${authoredTitle} AS title FROM ${table}
       WHERE account_id=$1 AND repository_id=$2`, [account,repositoryId]);
-    return row ? {title:row.repository_title ? null : row.display_title ?? null} : null;
+    return row ? {title:row.title ?? null} : null;
   }
 
   async function owned(account, repositoryId) {
@@ -206,7 +207,7 @@ export function createHubListingsStore(pool) {
     return rows.map(row => ({...project(row), accountId:row.account_id, order:row.listed_order}));
   }
 
-  return {savePublication, manage, rename, legacyTitle, owned, mine, discover, stillListed, listedPublication, listedForPlay, listHealthCandidates};
+  return {savePublication, manage, rename, savedTitle, owned, mine, discover, stillListed, listedPublication, listedForPlay, listHealthCandidates};
 }
 
 export function configuredListingsStore(env = process.env) {

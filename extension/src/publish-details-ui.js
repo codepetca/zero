@@ -211,7 +211,7 @@ function showPublishDetails(vscode,{repository,title,generatedTitle,currentTitle
   const existing = Buffer.isBuffer(thumbnail) && checkThumbnail(thumbnail).valid ? thumbnail.toString('base64') : '';
   const nonce = randomBytes(18).toString('base64');
   const panel = vscode.window.createWebviewPanel('zero.publishDetails','Publish details',vscode.ViewColumn.Active,
-    {enableScripts:true,localResourceRoots:[]});
+    {enableScripts:true,localResourceRoots:[],retainContextWhenHidden:true});
   panel.webview.html = render({nonce,repository,original,currentTitle,existing,jam,webOnly});
   return new Promise(resolve => {
     let done = false;

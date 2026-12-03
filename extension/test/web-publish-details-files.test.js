@@ -7,9 +7,9 @@ const path = require('node:path');
 const test = require('node:test');
 const {git} = require('../src/core');
 const {prepareUpload,uploadPrepared} = require('../src/github');
-const {readLegacyHubTitle} = require('../src/hub-publish-listing');
+const {readSavedHubTitle} = require('../src/hub-publish-listing');
 const {DETAILS_PATH,THUMBNAIL_PATH,suggestedTitle,parsePublishDetails} = require('../src/project-publish-details');
-const {readPublishDetails,publishDetailsChanges,writePublishDetails,assertPublishDetailsTree} = require('../src/publish-details-files');
+const {readPublishDetails,publishDetailsChanges,writePublishDetails,assertRetainedPublishDetails,assertPublishDetailsTree} = require('../src/publish-details-files');
 
 const generatedTitle = suggestedTitle('maya/sky-hop');
 const cover = path.join(__dirname,'../../website/public/project-previews/sky-hop.png');
@@ -95,6 +95,33 @@ test('publishing details refuse changed targets and incorrect Git tree bytes',as
   await assert.rejects(assertPublishDetailsTree(root,await run('write-tree'),parent,changes,git),/outside the publish details/);
 });
 
+test('retained names and covers must match the reviewed commit even when Git ignores them',async t=>{
+  const {root,run} = await repository(t);
+  await fs.writeFile(path.join(root,'.gitignore'),'zerohub/\n');
+  await run('add','.gitignore');
+  await run('commit','-qm','Ignore publishing files');
+  await fs.mkdir(path.join(root,'zerohub'));
+  await fs.writeFile(path.join(root,DETAILS_PATH),'{"schema":1,"title":"Disk-only name"}');
+  await fs.copyFile(cover,path.join(root,THUMBNAIL_PATH));
+
+  const plan = await prepareUpload(root);
+  assert.equal(plan.status,'');
+  const details = await readPublishDetails(root);
+  assert.equal(details.title,'Disk-only name');
+  assert.ok(details.thumbnail);
+  const selection = {title:details.title,thumbnail:details.thumbnail};
+  const check = (selected,head=plan.head) => assertRetainedPublishDetails(root,head,details,
+    publishDetailsChanges(details,selected,{title:details.title,generatedTitle}),git);
+  await assert.rejects(check(selection), /Git is allowed to track it/);
+  await assert.rejects(check({...selection,title:'New name'}), /zerohub\/thumbnail\.png/);
+  await assert.rejects(check({...selection,thumbnail:undefined}), /zerohub\/project\.json/);
+
+  await fs.writeFile(path.join(root,'.gitignore'),'');
+  await run('add','.gitignore',DETAILS_PATH,THUMBNAIL_PATH);
+  await run('commit','-qm','Track reviewed details');
+  await check(selection,await run('rev-parse','HEAD'));
+});
+
 test('a legacy non-file cover uses the default and can only be replaced after the obstruction is moved',async t=>{
   const {root} = await repository(t);
   await fs.mkdir(path.join(root,THUMBNAIL_PATH),{recursive:true});
@@ -136,13 +163,19 @@ test('a concurrent edit during the final asynchronous Git check is preserved',as
   assert.deepEqual(await fs.readdir(path.dirname(metadata)),['project.json']);
 });
 
-test('an owned legacy Hub title is bounded to the requested repository',async ()=>{
+test('a saved Hub title is scoped to the repository and can be reset after the manifest is removed',async ()=>{
   const signal = new AbortController().signal;
   const args = {authentication:{assertCurrentNow:()=>({accessToken:'test'})},ticket:{},repositoryId:'24',signal};
-  assert.equal(await readLegacyHubTitle({...args,request:async (url,options)=>{
+  const title = await readSavedHubTitle({...args,request:async (url,options)=>{
     assert.equal(url,'https://zero.codepet.ca/api/hub/listings?repositoryId=24');
     assert.equal(options.redirect,'error');
     return Response.json({repositoryId:'24',title:'A personal name'});
-  }}),'A personal name');
-  assert.equal(await readLegacyHubTitle({...args,request:async()=>Response.json({repositoryId:'25',title:'Another account'})}),undefined);
+  }});
+  assert.equal(title,'A personal name');
+  const options = {title,generatedTitle};
+  assert.deepEqual(publishDetailsChanges({},{title},options),[]);
+  const [reset] = publishDetailsChanges({},{title:generatedTitle},options);
+  assert.equal(reset.path,DETAILS_PATH);
+  assert.equal(parsePublishDetails(reset.bytes).title,null);
+  assert.equal(await readSavedHubTitle({...args,request:async()=>Response.json({repositoryId:'25',title:'Another account'})}),undefined);
 });

@@ -162,7 +162,7 @@ export async function hubListingsResponse(request, {
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8000)]);
       const account = await tokenOwner(token, config, signal);
       if (!account) return authRequired('github-user-token-rejected');
-      const saved = await store.legacyTitle(account, repositoryId);
+      const saved = await store.savedTitle(account, repositoryId);
       signal.throwIfAborted();
       return saved ? json({repositoryId,title:saved.title}) : json({error:'This app is unavailable.'},404);
     }

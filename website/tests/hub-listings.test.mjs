@@ -396,7 +396,29 @@ test('Postgres serializes concurrent replacement, protection transfer, update, m
   const next = await store.discover({publishedAt:first[0].runCreatedAt,order:first[0].order},
     'gallery-date-',[],2,{byPublication:true});
   assert.deepEqual(next.map(project=>project.repositoryId),['84','85']);
+});
 
+test('Postgres prefills the owner’s legacy or adopted title and preserves adoption through a missing manifest', {skip:!database}, async t => {
+  const pool = new Pool({connectionString:database});
+  t.after(()=>pool.end());
+  const store = createHubListingsStore(pool);
+  const account = String(Date.now());
+  const repositoryId = '93';
+  const publication = {...receipt, repositoryId, title:'Sky Hop', author:'student'};
+  const publish = (runId,day,details) => store.savePublication(account,1,{...publication,runId,
+    runCreatedAt:new Date(Date.UTC(2026,10,day)),...details});
+
+  assert.equal(await store.savedTitle(account,repositoryId),null);
+  await publish('321',10);
+  assert.deepEqual(await store.savedTitle(account,repositoryId),{title:null});
+  assert.equal(await store.rename(account,repositoryId,'Legacy name','Sky Hop'),'updated');
+  assert.deepEqual(await store.savedTitle(account,repositoryId),{title:'Legacy name'});
+  await publish('322',11,{title:'Adopted name',repositoryTitle:true});
+  await publish('323',12);
+  assert.deepEqual(await store.savedTitle(account,repositoryId),{title:'Adopted name'});
+  assert.equal(await store.savedTitle('999999',repositoryId),null);
+  await publish('324',13,{repositoryTitle:true});
+  assert.deepEqual(await store.savedTitle(account,repositoryId),{title:'Sky Hop'});
 });
 
 test('central listing grants augment legacy access and outages do not silently downgrade it', async () => {
@@ -523,17 +545,17 @@ test('public discovery request claims share a four-request limit', () => {
 
 test('desktop title prefill binds its single repository lookup to the authenticated owner', async()=>{
   let lookup;
-  const options={env,tokenOwner:async()=> '6',getStore:()=>({legacyTitle:async(...args)=>{lookup=args;return {title:'Saved web name'};}})};
+  const options={env,tokenOwner:async()=> '6',getStore:()=>({savedTitle:async(...args)=>{lookup=args;return {title:'Saved name'};}})};
   const request=(query='repositoryId=21',headers={})=>new Request(origin+'/api/hub/listings?'+query,{headers:{Authorization:'Bearer '+token,...headers}});
   const response=await hubListingsResponse(request(),options);
   assert.equal(response.status,200);
-  assert.deepEqual(await response.json(),{repositoryId:'21',title:'Saved web name'});
+  assert.deepEqual(await response.json(),{repositoryId:'21',title:'Saved name'});
   assert.deepEqual(lookup,['6','21']);
   assert.equal((await hubListingsResponse(request('',{}),options)).status,400);
   assert.equal((await hubListingsResponse(request('repositoryId=21&account=7'),options)).status,400);
   assert.equal((await hubListingsResponse(request('repositoryId=21',{Origin:origin}),options)).status,400);
   assert.equal((await hubListingsResponse(request(),{...options,tokenOwner:async()=>null})).status,401);
-  assert.equal((await hubListingsResponse(request(),{...options,getStore:()=>({legacyTitle:async()=>null})})).status,404);
+  assert.equal((await hubListingsResponse(request(),{...options,getStore:()=>({savedTitle:async()=>null})})).status,404);
 });
 
 test('adopting a repository title clears the legacy override and fences subsequent web renames',async()=>{

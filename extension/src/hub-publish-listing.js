@@ -3,7 +3,7 @@
 const {validPublishTitle} = require('./project-publish-details');
 const {boundedText} = require('./web-pages-verification');
 
-async function readLegacyHubTitle({authentication, ticket, repositoryId, signal, request=globalThis.fetch}) {
+async function readSavedHubTitle({authentication, ticket, repositoryId, signal, request=globalThis.fetch}) {
   if (!/^[1-9][0-9]{0,19}$/.test(repositoryId ?? '')) return;
   const {accessToken} = authentication.assertCurrentNow(ticket);
   const url = new URL('https://zero.codepet.ca/api/hub/listings');
@@ -71,4 +71,4 @@ function createHubPublishListing(authentication, request = globalThis.fetch) {
   };
 }
 
-module.exports = {createHubPublishListing,readLegacyHubTitle};
+module.exports = {createHubPublishListing,readSavedHubTitle};

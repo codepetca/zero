@@ -80,8 +80,8 @@ const {createStartPage} = require('./start-page');
 const {createProblemReporter} = require('./problem-reporting');
 const {createWebPublishCommands} = require('./web-publish-ui');
 const {suggestedTitle} = require('./project-publish-details');
-const {readPublishDetails,publishDetailsChanges,writePublishDetails,assertPublishDetailsTree} = require('./publish-details-files');
-const {createHubPublishListing,readLegacyHubTitle} = require('./hub-publish-listing');
+const {readPublishDetails,publishDetailsChanges,writePublishDetails,assertRetainedPublishDetails,assertPublishDetailsTree} = require('./publish-details-files');
+const {createHubPublishListing,readSavedHubTitle} = require('./hub-publish-listing');
 const {createAssetCommands} = require('./assets');
 const {createFileCommands} = require('./file-actions');
 const {createRenameCommands} = require('./file-rename');
@@ -3210,7 +3210,7 @@ function activate(context, services = {}) {
     await check();
     const details = await readPublishDetails(root);
     const savedTitle = !webOnly
-      ? (jam ? jam.projectTitle : await readLegacyHubTitle({authentication:auth,ticket,repositoryId:target?.repositoryId,signal,request:services.hubListingRequest}))
+      ? (jam ? jam.projectTitle : await readSavedHubTitle({authentication:auth,ticket,repositoryId:target?.repositoryId,signal,request:services.hubListingRequest}))
       : undefined;
     await check();
     const title = details.title === undefined ? (savedTitle ?? generatedTitle) : (details.title ?? generatedTitle);
@@ -3237,6 +3237,7 @@ function activate(context, services = {}) {
       await check();
     };
     await assertReview();
+    await assertRetainedPublishDetails(root,plan.head,details,changes,core.git);
     if (!changes.length) return {sha:plan.head};
     if (plan.status || (await dirtyProjectDocuments(vscode,root)).length)
       throw new Error('Commit and sync your project changes on main first, then choose Publish to save the name or cover.');
