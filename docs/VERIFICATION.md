@@ -1,3 +1,19 @@
+# Compact Game Jam calendar in the main card — 2026-12-03
+
+Chrome and WebKit exercised the local Game Jam detail route with fixture data.
+Both confirmed the 1440px desktop layout, 320px reflow, and tap at 390px, in
+the website's light and dark appearances. The checks covered a three-day Jam,
+the December–January split, an intervening month without milestones, the clock
+icon, multiple milestones on one date, Toronto midnight and time formatting,
+today outside the visible months, arrow-key navigation, and Escape dismissal.
+The fixture also verified that a configured late cutoff stays available under
+Theme and rules while the calendar omits it.
+
+DevQ job 1632 passed type checking. The website suite passed 977 tests with
+four skips at concurrency six in job 1635. Job 1636 passed the production
+website build and its TypeScript phase. The build reported file-tracing warnings
+from the unchanged macOS updater.
+
 # Game Jam organizer controls in the card — 2026-12-03
 
 Chrome verified the organizer card at 1200, 390 and 320 CSS pixels. WebKit

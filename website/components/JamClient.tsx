@@ -9,7 +9,7 @@ import {createContext,useCallback,useContext,useEffect,useRef,useState,type Form
 import styles from '@/app/hub/hub.module.css';
 import {HubAccount,useHubGitHub} from './HubGitHub';
 import {HubProjectCard} from './HubProjectCard';
-import {JamCalendar,jamCalendarToday} from './JamCalendar';
+import {JamCalendar} from './JamCalendar';
 import {Icon} from './Icon';
 
 type Source = {repositoryUrl:string;commit:string};
@@ -219,8 +219,6 @@ function useJamClock(schedule?:Manifest['schedule'],onBoundary?:()=>void,liveCou
     const dates=JSON.parse(scheduleKey) as Manifest['schedule'];
     const boundaries=Object.values(dates).map(value=>Date.parse(value)).filter(Number.isFinite);
     const close=Date.parse(submissionDeadline(dates));
-    const calendarEnd=Math.max(Date.parse(dates.galleryRevealAt)||0,close||0)+3*86_400_000;
-    const trackUntil=liveCountdown&&Number.isFinite(calendarEnd)?calendarEnd:0;
     const tick=()=>{
       const time=Date.now();
       setNow(time);
@@ -228,7 +226,6 @@ function useJamClock(schedule?:Manifest['schedule'],onBoundary?:()=>void,liveCou
       previous=Math.max(previous,time);
       const intervals=boundaries.filter(value=>value>previous).map(value=>value-time);
       if(liveCountdown&&time<close)intervals.push(1000-time%1000);
-      if(trackUntil>time)intervals.push(trackUntil-time,30_000);
       if(intervals.length)timer=window.setTimeout(tick,Math.min(30_000,...intervals));
     };
     tick();
@@ -674,26 +671,29 @@ function JamHero({id,event,now,detail,showGallery,hasGames,organizer,winner=fals
   const showTest=state.active&&time>=state.starts&&time<checkpoint&&!detail.checkpointProgress?.checkpointMet;
   const showCountdown=state.active&&!state.submissionsClosed&&Number.isFinite(state.closes);
   const waitingForStart=time<state.starts;
-  return <header className={`jam-hero jam-art ${jamStyleClass(event)}`}>
-    <div className="jam-hero-heading">
-      <h1>{event.title}</h1>
-      {(accountStatus||eventStatus)&&<div className="jam-hero-pills">{accountStatus&&<span className="jam-chip">{accountStatus}</span>}{eventStatus&&<span className="jam-chip">{eventStatus}</span>}</div>}
+  return <header className={`jam-hero jam-game-hero jam-art ${jamStyleClass(event)}`}>
+    <div className="jam-game-hero-copy">
+      <div className="jam-hero-heading">
+        <h1>{event.title}</h1>
+        {(accountStatus||eventStatus)&&<div className="jam-hero-pills">{accountStatus&&<span className="jam-chip">{accountStatus}</span>}{eventStatus&&<span className="jam-chip">{eventStatus}</span>}</div>}
+      </div>
+      <p className="jam-hero-summary">{event.summary}</p>
+      {showCountdown&&<div className="jam-countdowns">
+        <Countdown label={waitingForStart?'Jam starts in':time>=state.originalCloses&&event.schedule.lateSubmissionsCloseAt?'Late submissions close in':'Jam closes in'} target={waitingForStart?state.starts:time<state.originalCloses?state.originalCloses:state.closes} now={time}/>
+        {showTest&&<Countdown label="Test publish due in" target={checkpoint} now={time} warning/>}
+      </div>}
+      {note&&<p className="jam-hero-note">{note}</p>}
+      {(appLink||showGallery&&hasGames||organizer||event.websiteUrl)&&<div className="jam-actions">
+        {appLink&&<a className="jam-button jam-primary" href={appLink}>{action}<Icon name="arrow-right"/></a>}
+        {showGallery&&hasGames&&<a className="jam-button jam-primary" href="#jam-gallery">Play Jams</a>}
+        {organizer&&<OrganizerActions id={id} detail={detail}/>}
+        {event.websiteUrl&&<a className="jam-button" href={event.websiteUrl} target="_blank" rel="noopener noreferrer">Creator’s jam page</a>}
+      </div>}
+      {appLink&&<p className="jam-hero-note">{joined
+        ? state.submissionsOpen&&hasProject?'In your linked project, choose Run → Publish to Jam.':'In Zero, open this jam and choose Manage projects.'
+        : <>On the Zero Start Page, choose <strong>Open Game Jams</strong> and {left?'Continue rejoining':'Continue joining'}.</>}</p>}
     </div>
-    <p className="jam-hero-summary">{event.summary}</p>
-    {showCountdown&&<div className="jam-countdowns">
-      <Countdown label={waitingForStart?'Jam starts in':time>=state.originalCloses&&event.schedule.lateSubmissionsCloseAt?'Late submissions close in':'Jam closes in'} target={waitingForStart?state.starts:time<state.originalCloses?state.originalCloses:state.closes} now={time}/>
-      {showTest&&<Countdown label="Test publish due in" target={checkpoint} now={time} warning/>}
-    </div>}
-    {note&&<p className="jam-hero-note">{note}</p>}
-    {(appLink||showGallery&&hasGames||organizer||event.websiteUrl)&&<div className="jam-actions">
-      {appLink&&<a className="jam-button jam-primary" href={appLink}>{action}<Icon name="arrow-right"/></a>}
-      {showGallery&&hasGames&&<a className="jam-button jam-primary" href="#jam-gallery">Play Jams</a>}
-      {organizer&&<OrganizerActions id={id} detail={detail}/>}
-      {event.websiteUrl&&<a className="jam-button" href={event.websiteUrl} target="_blank" rel="noopener noreferrer">Creator’s jam page</a>}
-    </div>}
-    {appLink&&<p className="jam-hero-note">{joined
-      ? state.submissionsOpen&&hasProject?'In your linked project, choose Run → Publish to Jam.':'In Zero, open this jam and choose Manage projects.'
-      : <>On the Zero Start Page, choose <strong>Open Game Jams</strong> and {left?'Continue rejoining':'Continue joining'}.</>}</p>}
+    <JamCalendar schedule={event.schedule} timezone={event.timezone}/>
   </header>;
 }
 
@@ -932,8 +932,6 @@ export function JamDetail({id}:{id:string}) {
   </>;
   const organizer=Boolean(user&&(data.canOpenOrganizer||data.canMaintain&&isGame));
   const reveal=Date.parse(event.schedule.galleryRevealAt);
-  const calendarEnd=Math.max(Number.isFinite(reveal)?reveal:0,Date.parse(submissionDeadline(event.schedule))||0);
-  const tracksToday=calendarEnd?time<calendarEnd+3*86_400_000:true;
   return <>
     {isGame?<JamHero id={id} event={event} now={now} detail={{...data,registration,entry:ownerEntry,checkpointProgress}} showGallery={Boolean(gameState?.released||importedGallery)} hasGames={Boolean(entries.length)} organizer={organizer} winner={winner}/>
       :<AppJamHero id={id} event={event} now={now}/>}
@@ -947,11 +945,11 @@ export function JamDetail({id}:{id:string}) {
       {gallery}
       {gameState?.submissionsClosed&&!gameState.released&&gameState.active&&Number.isFinite(reveal)&&
         <p className="jam-muted">Play Jams opens <time dateTime={event.schedule.galleryRevealAt}>{jamExperienceTime(event.schedule.galleryRevealAt,event.timezone)}</time> · {event.timezone}.</p>}
-      <JamCalendar schedule={event.schedule} timezone={event.timezone} today={tracksToday?jamCalendarToday(time,event.timezone):null}/>
       <details className="jam-game-rules" open>
         <summary>Theme and rules</summary>
         <h2>Theme</h2><p className="jam-prose">{event.theme}</p>
         <h2>Rules</h2><p>Use your own public project and choose Publish to Jam in Zero. You can update your entry until submissions close.</p>
+        {event.schedule.lateSubmissionsCloseAt&&<p>Late submissions close <time dateTime={event.schedule.lateSubmissionsCloseAt}>{jamExperienceTime(event.schedule.lateSubmissionsCloseAt,event.timezone)}</time> · {event.timezone}.</p>}
         <p className="jam-prose">{event.rules}</p>
         <h2>Who can take part</h2><p className="jam-prose">{event.eligibility}</p>
       </details>
