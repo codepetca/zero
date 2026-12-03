@@ -17,6 +17,10 @@ GitHub publishing and installed-editor acceptance remain separate.
 
 The integrated focused suite passed 362 checks, with two environment skips.
 The listings database test also passed in the disposable PostgreSQL run.
+The full browser suite passed 471 checks with one environment skip. The full
+Jam suite passed 761 checks with six environment skips after updating the
+replacement-repository fixture to expect the formatted name. Configuration
+checks and the website typecheck passed.
 Independent initial reviews by GPT-6.2 Astra and Sol at high reasoning covered
 security and compatibility. Two targeted high-reasoning Astra passes checked
 the fixes. The final source `afb7702886a8` cleared review. The last pass confirmed
