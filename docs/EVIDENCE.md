@@ -1,3 +1,12 @@
+# Opaque Game Jam calendar cells — 2026-12-03
+
+All date cells use solid fills tinted by the Jam theme. Weekends retain a
+quieter fill and border, and the active detail uses a distinct fill. Chrome
+and WebKit confirmed full opacity and at least 9.98:1 contrast between white
+icons and the three cell fills across all six themes. The 320px layout and
+production website build passed. GPT-6.1 Terra at medium reasoning found no
+actionable issue in CSS diff `af95c580`.
+
 # Compact Game Jam calendar in the main card — 2026-12-03
 
 The Game Jam detail card shows Sunday-first month grids with subdued weekends,
