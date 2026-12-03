@@ -219,7 +219,10 @@ or change the deployed service.
 Local source includes a Zero-hosted Game Jam and App Jam creation flow.
 A Pro creator supplies the public event details without creating a website. New
 Pro jams are automatically approved, and each organizer can have one active jam
-at a time. Game Jam hosts can open **Organizer tools** from their jam page.
+at a time. Game Jam hosts and maintainers open **Organizer tools** with the
+pencil **Edit** action next to **Play Jams** in the jam card. The card shows the
+participant count and, for hosts with progress data, the published count and
+the optional Test publish count.
 **Edit schedule** changes upcoming dates in the jam's timezone, on the hour.
 Regular schedule dates lock when they pass. Schedule changes preserve the jam link,
 registrations, and submitted entries. The optional **Test publish** deadline
