@@ -8,8 +8,9 @@
 
 Build Java apps and games, practice GitHub workflows, learn to read documentation, and publish your work to the web.
 
-Owner direction, 2026-11-10. Use this message for the website, editor onboarding,
-repository introductions and distribution copy. Zero is the product name and
+Owner direction, 2026-11-10. Use this message for editor onboarding, repository
+introductions and distribution copy. The website combines the headline and
+tagline as **Learn to build from zero**. Zero is the product name and
 Zero Studio is its Microsoft Store name. The headline describes what students
 learn through making and sharing a project.
 
@@ -45,9 +46,10 @@ sentence while retaining its direct Privacy and Terms links. No explicit
 acceptance registry is implemented. See
 [rollout status and sources](LEGAL-TERMS.md).
 
-The website header shows Tutorials, Docs and ZeroHub with icons and labels on
-desktop. On small screens the same links remain visible as icons with tooltips
-and accessible names.
+The website header shows the zerohub wordmark, Beta, Tutorials, Docs, Downloads
+and the Account menu. On small screens the navigation links use icons with
+tooltips and accessible names. Home opens the Projects gallery. The headline's
+purple **zero** link opens the unified Downloads page.
 
 ## Outcome
 

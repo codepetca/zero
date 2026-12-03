@@ -330,9 +330,10 @@ outputs or rebuild the frozen 0.5.8 artifacts to test styling.
 The shared header profile dropdown contains GitHub sign-in/account actions and
 the light/dark toggle. The OS
 preference is the default until a mode is chosen; the choice persists. ZeroHub and Docs use the same themes.
-Downloads live on Home, reached through the Zero logo. The
-shared menu contains Tutorials, Docs and ZeroHub. Old `/downloads` and
-`/learn#downloads` links redirect there for compatibility.
+Home opens ZeroHub Projects. The shared menu contains Tutorials, Docs and
+Downloads. The purple **zero** link in the Hub headline opens `/downloads`.
+Old `/get-started`, `/#downloads` and `/learn#downloads` bookmarks still
+open the platform choices.
 The sidebar uses native host colors/fonts/focus and high-contrast classes.
 
 Tutorials now opens lesson 0 directly at `/learn`, with all thirteen lessons in

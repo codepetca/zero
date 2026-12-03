@@ -17,7 +17,7 @@ marks a preferred pattern with documented, task-specific exceptions.
   **Windows**. Linux and Intel Macs are unsupported in this MVP. Universal
   artifact architecture or retained cross-platform source is not a support claim.
 - MUST offer Windows alongside Mac in download choices. The Windows button
-  opens Zero Studio’s Microsoft Store listing. Keep both primary buttons centered and distinguish
+  opens Zero Studio’s Microsoft Store listing. Group both on Downloads with Windows Portable and distinguish
   Store publication from physical Windows installation and update testing.
 
 - MUST retain ordinary Java/JavaFX controls and explicit student-owned state.
@@ -29,10 +29,10 @@ marks a preferred pattern with documented, task-specific exceptions.
   do not acquire a GitHub requirement. Students own their
   repositories and submit links separately in Pika. Connecting a repository,
   copying its link, uploading a branch and completing main are distinct states.
-- MUST preserve the owner-approved home page with the shared app header,
-  **Learn to Build**, **Starting from zero**, the short product description and
-  direct Mac Silicon and Windows download actions. Keep the centered stack and
-  shared light/dark themes without promotional sections.
+- MUST open the Projects gallery on Home under **Learn to build from zero**,
+  with the purple **zero** link opening Downloads. Use this headline across
+  ZeroHub and put the product description on Downloads. Keep the shared
+  light/dark themes and make the first-visit animation respect reduced motion.
   **Sign in to Zero** uses GitHub as the identity provider and returns the
   student to the Start Page. Show the verified handle and the next project
   action. GitHub App installation and selected repository access require an

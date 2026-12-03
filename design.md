@@ -373,7 +373,7 @@ current task's content visually prominent.
 | API reference | Category titles scroll away; each method name sticks through its own details. |
 | Learning and documentation | Tutorials are the single learning path; Docs is the API reference. Explain startup, appearance, objects and screen flow in the relevant lessons. Keep setup help and teacher material separate, and maintainer records in the repository. |
 | Scrollbars | Transparent tracks matching the surrounding background, with thin muted thumbs. |
-| Website title | Use the approved icon followed by outlined lowercase zero as one SVG image. Dark mode uses the light-purple accent icon without a background and white lettering. |
+| Website title | Use the approved theme-aware Zero icon followed by lowercase **zerohub** as one word and the existing Beta control. |
 | ZeroHub Projects | Square previews with a contrasting top row and a fade for long titles. Play counts sit at the top right. Select the title to open project details. Leave the bottom of the preview clear. Mute previews that cannot be played. Owner refinement, 2026-11-24. |
 | ZeroHub Play overlay | Published Projects and Game Jam cards expose Play on thumbnail hover and keyboard focus, with Play visible on touch. Game Jam paging shows the entry range and up to 30 eligible games per page. |
 | Website account | The header shows a GitHub avatar when signed in. Match the visible avatar to the height of the Zero mark and keep a 44 px click and tap target (2026-11-10). Its dropdown holds sign-out and appearance settings. |
@@ -384,7 +384,7 @@ focus and ordinary scrolling usable. See the dated corrections below for details
 
 | Surface | Status |
 | --- | --- |
-| Home page with app header, Learn to Build, Starting from zero, a short description and Mac/Windows downloads | Copy updated by the owner 2026-11-10. GitHub welcome belongs in desktop Zero. |
+| ZeroHub home, shared headline and unified Downloads | Owner-approved 2026-12-03. Home opens Projects. The purple **zero** link opens Downloads. |
 | Shared Learn/downloads design in light and dark | Owner-approved 2026-10-13; applies to the tutorial reader and Downloads. |
 | Minimal editor sidebar in light and dark | Owner-approved 2026-10-13: one Run/Stop, GitHub and ZeroHub view; idle status hidden; Sign in/username; New branch; Tutorials/Setup overflow. Native VS Code adaptation remains required. |
 | Docs reader | Owner-approved 2026-10-14 API mock: method/category sidebar, search and concise entries; preserve current shared navigation, themes and code copying. Setup and longer guides stay linked. |
@@ -434,19 +434,15 @@ those roles to each surface. The approved dark companion applies to Home, Learn 
 
 ## Surface adaptations and review scope
 
-Home uses the shared app header above **Learn to Build**, **Starting from zero**,
-the short product description and the two direct platform buttons, **Get Zero for
-Mac Silicon** and **Get Zero for Windows**. GitHub connection is handled
-by the downloaded app's native welcome, using Zero's GitHub App connection and
-GitHub's device-code/consent flow after activation.
-It uses the centered full-viewport layout and shared appearance toggle. Tutorials opens
-lesson 0 directly with the complete lesson sidebar and a reading pane. The owner
-removed the overview landing on 2026-10-13. The separate Download page offers
-**Download for Mac Silicon** above the Windows complete-kit ZIP/manual-setup action.
-Center the heading and stacked buttons within the available page area. Do not
-invent availability, offer an unpublished Windows EXE, add Linux support, or add
-long instructions to the download controls. Release metadata remains
-the authority for actual downloads.
+Home uses the existing Projects gallery and shared Account menu. Show
+**Learn to build from zero** above Projects, Libraries and Jams, with the purple
+**zero** link opening Downloads. Keep the existing Play overlay and compact
+desktop gallery. At narrow widths put the available Hub sections in one row
+with icons and show the selected group's options below it. The unified
+Downloads page groups Mac, Windows and Windows Portable in one list and puts
+the portable setup instructions under a disclosure. Published release metadata
+governs availability. GitHub connection also remains available in the desktop
+welcome. Tutorials opens lesson 0 directly with its lesson sidebar.
 
 The editor adapts shared hierarchy and roles through VS Code theme variables and
 supported extension APIs. Honor user-selected light, dark and high-contrast

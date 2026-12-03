@@ -276,7 +276,7 @@ export function JamDiscovery() {
     return terms.every(term=>searchable.includes(term));
   });
   return <section className={styles.catalog} aria-labelledby="jams-heading">
-      <h1 id="jams-heading">ZeroJams</h1>
+      <h1 id="jams-heading" className="sr-only">ZeroJams</h1>
       <p className="jam-lede">Join for free. Host with <Link href={ZERO_PRO_HREF}>Zero Pro</Link>.</p>
       {hostingUnavailable&&<HostingUnavailable/>}
       <div className="jam-filter">

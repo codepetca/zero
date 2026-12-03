@@ -22,7 +22,7 @@ export function Navigation({ active = "", actions = null }) {
         {[
           ["Tutorials", "/learn", "graduation-cap"],
           ["Docs", "/docs", "book-open"],
-          ["ZeroHub", "/hub", "graph-star"],
+          ["Downloads", "/downloads", "download"],
         ].map(([name, href, icon]) => (
           <Link
             key={name}

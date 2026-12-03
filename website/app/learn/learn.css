@@ -78,6 +78,7 @@ html:has(.learn-theme),
   font-size: 2.3rem;
   letter-spacing: -1.4px;
 }
+.learn-theme .site-header .hub-brand { gap: 9px; }
 .learn-theme .site-header nav {
   gap: 20px;
   flex-wrap: wrap;
@@ -424,9 +425,9 @@ html:has(.learn-theme),
 }
 .learn-theme .markdown .doc-shortcut { font-family: inherit; font-weight: 650; }
 
-/* Keep the full set of 44px header actions inside very narrow viewports. */
-@media (max-width: 360px) {
-  .learn-theme .site-header { padding-inline: 8px; flex-wrap: wrap; }
+/* Keep the Zero Hub identity and the full set of 44px header actions in view. */
+@media (max-width: 460px) {
+  .learn-theme header.site-header { padding-inline: 8px; flex-wrap: wrap; }
   .learn-theme .site-header .site-identity { width: 100%; flex-direction: row; align-items: center; }
-  .learn-theme .site-header .brand { --wordmark-width: 105px; }
+  .learn-theme .site-header .hub-brand { font-size: 1.9rem; }
 }
