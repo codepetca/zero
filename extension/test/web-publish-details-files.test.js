@@ -121,6 +121,21 @@ test('a second write that loses its authorization leaves an explicit local recov
   assert.equal(await run('status','--porcelain','--untracked-files=all'),'?? '+DETAILS_PATH);
 });
 
+test('a concurrent edit during the final asynchronous Git check is preserved',async t=>{
+  const {root} = await repository(t);
+  const metadata = path.join(root,DETAILS_PATH);
+  await fs.mkdir(path.dirname(metadata));
+  await fs.writeFile(metadata,'{"schema":1,"title":"Saved name"}');
+  const before = await readPublishDetails(root);
+  const changes = publishDetailsChanges(before,{title:'Reviewed name'},{title:before.title,generatedTitle});
+  let checks = 0;
+  await assert.rejects(writePublishDetails(root,changes,async()=>{
+    if (++checks === 4) await fs.writeFile(metadata,'{"schema":1,"title":"Concurrent editor change"}');
+  }),/changed after review/);
+  assert.equal((await readPublishDetails(root)).title,'Concurrent editor change');
+  assert.deepEqual(await fs.readdir(path.dirname(metadata)),['project.json']);
+});
+
 test('an owned legacy Hub title is bounded to the requested repository',async ()=>{
   const signal = new AbortController().signal;
   const args = {authentication:{assertCurrentNow:()=>({accessToken:'test'})},ticket:{},repositoryId:'24',signal};

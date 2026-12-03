@@ -3253,8 +3253,10 @@ function activate(context, services = {}) {
     if (ignored) throw new Error('Allow Git to track your zerohub publish files before choosing Publish again.');
     await assertReview();
     if ((await dirtyProjectDocuments(vscode,root)).length) throw changed();
-    await commitProvenance.withLocalMutation(root,binding=>writePublishDetails(root,changes,async()=>{
-      await assertWriteTarget();
+    await commitProvenance.withLocalMutation(root,binding=>writePublishDetails(root,changes,assertWriteTarget,()=>{
+      signal.throwIfAborted();
+      assertGitProjectNow(root);
+      auth.assertCurrentNow(ticket);
       binding.assertCurrentNow();
     }));
     const next = await github.prepareUpload(root);

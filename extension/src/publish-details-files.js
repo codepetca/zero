@@ -71,19 +71,21 @@ function publishDetailsChanges(before, selected, {title, generatedTitle}) {
   return changes;
 }
 
-async function writePublishDetails(root, changes, assertCurrent) {
+async function writePublishDetails(root, changes, assertCurrent, assertCurrentNow = () => {}) {
   await assertCurrent();
   const {directory, stat} = await detailsDirectory(root);
   if (!stat) {
     await assertCurrent();
+    assertCurrentNow();
     await fs.mkdir(directory);
   }
   const reviewedDirectory = (await detailsDirectory(root)).stat;
   const verify = async change => {
+    await assertCurrent();
     const current = (await detailsDirectory(root)).stat;
     if (!current || current.dev !== reviewedDirectory.dev || current.ino !== reviewedDirectory.ino ||
         !sameBytes(await readLeaf(root, change.path), change.before)) throw changed();
-    await assertCurrent();
+    assertCurrentNow();
   };
   for (const change of changes) await verify(change);
   let written = 0;
