@@ -19,6 +19,16 @@ bundle audit and traced runtime checks. The website suite passed 975 tests
 with four skips. The final assertion-only review delta also passed all 40
 focused tests.
 
+After the same-tab follow-up, Chrome opened fixture-backed games from Browse
+Projects by click and from Jams by Enter. Both used one browser tab and Back
+returned to the respective gallery. The new-tab modifier opened a separate
+Play request, leaving the gallery in its original tab. Focused tests also
+covered the existing new-tab behavior of exact release links. Website
+typecheck passed. DevQ job 1621 passed the production build and 976 website
+tests with four skips using four test workers. An earlier suite run hit a
+Jam Pages binding timeout assertion in unchanged code. Its full test file
+passed in isolation and in the retry.
+
 # ZeroHub homepage and downloads — 2026-12-03
 
 [PR #478](https://github.com/codepetca/zero/pull/478) moves the existing

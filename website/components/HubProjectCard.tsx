@@ -8,7 +8,7 @@ import styles from '@/app/hub/hub.module.css';
 
 type Props = {
   projectId?: string; title: string; description: string; author: string; version?: string;
-  repositoryHref?: string; image?: string; playHref?: string; fallbackPlayHref?: string; playRef?: string; compact?: boolean; siteUnavailable?: boolean; retryableUnavailable?: boolean;
+  repositoryHref?: string; image?: string; playHref?: string; fallbackPlayHref?: string; playRef?: string; playInSameTab?: boolean; compact?: boolean; siteUnavailable?: boolean; retryableUnavailable?: boolean;
   details?: (identity: ReactNode) => ReactNode; feedback?: ReactNode; metric?: ReactNode; children?: ReactNode;
 };
 
@@ -21,11 +21,12 @@ export function ProjectPattern({seed}: {seed: string}) {
   </svg>;
 }
 
-export function HubProjectCard({projectId, title, description, author, version, repositoryHref, image, playHref, fallbackPlayHref, playRef, compact, siteUnavailable, retryableUnavailable, details, feedback, metric, children}: Props) {
+export function HubProjectCard({projectId, title, description, author, version, repositoryHref, image, playHref, fallbackPlayHref, playRef, playInSameTab, compact, siteUnavailable, retryableUnavailable, details, feedback, metric, children}: Props) {
   const [failedImage, setFailedImage] = useState<string>();
   const pattern = <ProjectPattern seed={projectPatternSeed(author, repositoryHref?.split('/').filter(Boolean).at(-1) || title)} />;
   const destination = siteUnavailable ? undefined : playHref || fallbackPlayHref;
-  const playLabel = `${retryableUnavailable ? 'Retry opening' : playHref ? 'Play' : 'Check availability and play'} ${title} (opens in a new tab)`;
+  const playTarget = playInSameTab ? undefined : '_blank';
+  const playLabel = `${retryableUnavailable ? 'Retry opening' : playHref ? 'Play' : 'Check availability and play'} ${title}${playTarget ? ' (opens in a new tab)' : ''}`;
   const recordOpen = (event: {button: number}) => {
     if (!playHref || (event.button !== 0 && event.button !== 1)) return;
     if (projectId) recordPlayOpen(projectId);
@@ -39,7 +40,7 @@ export function HubProjectCard({projectId, title, description, author, version, 
     {destination && <span className={styles.playOverlay} aria-hidden="true"><span><Icon name="play" className={styles.playIcon} /></span></span>}
   </>;
   if (compact) return <article className={styles.projectCard} data-hub-project-id={projectId} data-hub-play-ref={playRef}>
-    {destination ? <a className={styles.playImage} data-muted={retryableUnavailable||undefined} href={destination} onClick={recordOpen} onAuxClick={event=>{if(event.button===1)recordOpen(event);}} target="_blank" rel="noopener noreferrer" aria-label={playLabel}>
+    {destination ? <a className={styles.playImage} data-muted={retryableUnavailable||undefined} href={destination} onClick={recordOpen} onAuxClick={event=>{if(event.button===1)recordOpen(event);}} target={playTarget} rel="noopener noreferrer" aria-label={playLabel}>
       {preview}
     </a> : <div className={styles.playImage} data-muted>{preview}</div>}
     <div className={styles.projectHeading}>
@@ -48,7 +49,7 @@ export function HubProjectCard({projectId, title, description, author, version, 
     </div>
   </article>;
   return <article className={styles.card} data-hub-project-id={projectId} data-hub-play-ref={playRef}>
-    {destination ? <a className={styles.playImage} data-muted={retryableUnavailable||undefined} href={destination} onClick={recordOpen} onAuxClick={event=>{if(event.button===1)recordOpen(event);}} target="_blank" rel="noopener noreferrer" aria-label={playLabel}>{preview}</a> : image && <img className={styles.thumbnail} src={image} alt={`${title} screenshot`} loading="lazy" />}
+    {destination ? <a className={styles.playImage} data-muted={retryableUnavailable||undefined} href={destination} onClick={recordOpen} onAuxClick={event=>{if(event.button===1)recordOpen(event);}} target={playTarget} rel="noopener noreferrer" aria-label={playLabel}>{preview}</a> : image && <img className={styles.thumbnail} src={image} alt={`${title} screenshot`} loading="lazy" />}
     <div className={styles.cardContent}>
       <h3>{title}</h3><p className={styles.description}>{description}</p>
       {identity}{feedback}

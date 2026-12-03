@@ -547,7 +547,8 @@ closes with its close button, an outside tap or Escape; keyboard focus stays
 visible. Full titles remain available in the details and to assistive technology.
 Unconfirmed or unreachable
 previews are muted until the existing page-reachability check succeeds; this does
-not verify gameplay. The screenshot opens the hosted game in a new tab. Older
+not verify gameplay. In Browse Projects and the Jam gallery, Play opens the
+hosted game in the same tab. Browser Back returns to the gallery. Older
 playable releases without screenshots use a Play tile. Withdrawn images remain static.
 Projects display public card information while availability checks are pending.
 Each card updates as its own check finishes. For Browse Projects and the Jam

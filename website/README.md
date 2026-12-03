@@ -78,9 +78,10 @@ server environment and activation procedure. Public checks and counts are bounde
 and cached; issue reports open on GitHub for the user to submit.
 The catalog APIs validate the
 canonical snapshot; the legacy endpoint strips optional web receipts, while
-`/api/sharing/catalog/web` exposes checked Play links. Those links open the
-author's mutable hosted app in a new tab. Missing configuration or an outage
-shows an honest shared-catalog error and retry; maintained projects still render.
+`/api/sharing/catalog/web` exposes checked Play links. In Browse Projects and the Jam
+gallery, Play opens the author's mutable hosted app in the current tab. Missing
+configuration or an outage shows a shared-catalog error with a retry. Maintained
+projects still render.
 
 ### ZeroJams discovery
 

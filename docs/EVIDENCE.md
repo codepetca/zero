@@ -10,7 +10,10 @@ deltas. The review caught a counter scheduling error that could prevent a launch
 a Node 22.0 compatibility issue, stale documentation, and two test assertions
 that needed to run outside the counter error handler. The final test delta
 `79d61220` cleared the remaining finding. See [verification](VERIFICATION.md#direct-zerohub-game-launch--2026-12-03).
-Local source only.
+The owner selected same-tab Play after comparing the two behaviors on
+2026-12-03. GPT-6.2 Sol at high reasoning identified the shared card's
+exact-release caller. The targeted re-review cleared the scope fix in diff
+`7c515b3a`. Local source only.
 
 # Game Jam gallery and Play availability — 2026-12-02
 

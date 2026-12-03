@@ -77,7 +77,15 @@ test('Play uses a stable external page independently of the immutable source sna
 });
 test('discovery offers Play and linked versions without separate GitHub actions',async()=>{
   const {readFile}=await import('node:fs/promises'),discovery=await readFile(new URL('../components/HubDiscovery.tsx',import.meta.url),'utf8'),source=await readFile(new URL('../components/HubProjectCard.tsx',import.meta.url),'utf8');
-  assert.match(discovery,/practiceOnly\?'\/api\/hub\/discovery\?practice=1':'\/api\/hub\/discovery'/);assert.match(source,/target="_blank" rel="noopener noreferrer" aria-label=\{playLabel\}/);
+  assert.match(discovery,/practiceOnly\?'\/api\/hub\/discovery\?practice=1':'\/api\/hub\/discovery'/);
+  const playLinks=source.match(/<a [^\n]*href=\{destination\}[^\n]*aria-label=\{playLabel\}/g)??[];
+  assert.equal(playLinks.length,2);
+  for (const link of playLinks) {
+    assert.match(link,/target=\{playTarget\}/);
+    assert.match(link,/rel="noopener noreferrer"/);
+  }
+  assert.match(source,/const playTarget = playInSameTab \? undefined : '_blank'/);
+  assert.match(source,/playTarget \? ' \(opens in a new tab\)' : ''/);
   assert.match(source,/playHref \? 'Play' : 'Check availability and play'/);
   assert.match(source,/<h3>\{title\}<\/h3>/);assert.match(source,/href=\{repositoryHref\} aria-label=/);
   assert.doesNotMatch(source,/>GitHub(?:<|\{)/);

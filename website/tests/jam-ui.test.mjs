@@ -68,6 +68,7 @@ test('the public Game Jam gallery uses Projects cards for visible entries',()=>{
   const cards=galleryNodes(detail);
   const card=cards.find(node=>node.type?.name==='HubProjectCard');
   assert.equal(card.props.compact,true);
+  assert.equal(card.props.playInSameTab,true);
   assert.equal(card.props.showPlay,undefined);
   assert.equal(card.props.playHref,entry.demoUrl);
   assert.equal(card.props.repositoryHref,'https://github.com/creator/moon-game');
@@ -105,6 +106,7 @@ test('Game Jam cards use guarded Play and source links and show the new page ran
   const nodes=elements(h.render('JamDetail',{id:event.id}));
   const button=galleryNodes(nodes).find(node=>node.type?.name==='HubProjectCard');
   assert.equal(button.props.repositoryHref,undefined);
+  assert.equal(button.props.playInSameTab,true);
   assert.equal(button.props.fallbackPlayHref,`/hub/play?ref=${playRef}`);
   assert.equal(button.props.retryableUnavailable,true);
   assert.match(renderToStaticMarkup(button.props.details()), /action=source/);
