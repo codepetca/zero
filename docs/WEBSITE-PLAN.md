@@ -1,13 +1,15 @@
 # Zero website and ZeroHub
 
-Keep the selected ultra-minimal design: Zero wordmark, one short description, Mac Silicon and Windows ZIP download buttons. No editor screenshot or numbered onboarding on the landing page. See [saved theme](design/WEBSITE.md) and [selected mockup](design/selected-landing.png).
+Home uses the existing ZeroHub gallery. The shared headline includes a purple
+**zero** link to Downloads. See the [current website design](design/WEBSITE.md).
 
 `website/` is a pinned Next.js app in the Zero repo, deployed independently to Vercel. Cloudflare manages `zero.codepet.ca` DNS; no GitHub Pages.
 
 | Address | Purpose |
 | --- | --- |
-| `/` | Minimal landing with Mac Silicon and Windows ZIP downloads |
-| `/get-started`, `/downloads` | Legacy setup and download addresses; redirect to `/` |
+| `/` | ZeroHub Projects with the shared headline |
+| `/downloads` | Mac, Windows and Windows Portable downloads |
+| `/get-started` | Legacy setup address that redirects to Downloads |
 | `/learn`, `/tutorials/[lesson]` | Visual quick paths, expandable details and thirteen maintained lessons |
 | `/examples`, `/source` | Runnable examples, explicit copy instructions and readable source |
 | `/docs` | Setup, student API and teacher/developer guidance |

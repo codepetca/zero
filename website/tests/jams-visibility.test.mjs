@@ -62,10 +62,13 @@ test('ZeroHub expands only the selected section and reserves creation for Pro',a
   const source=await readFile(new URL('../components/HubNavigation.tsx',import.meta.url),'utf8');
   const component=load(source,{
       'next/link':{default:({href,children,...props})=>require('react').createElement('a',{href,...props},children)},
+      './Icon':{Icon:({name})=>require('react').createElement('svg',{'data-icon':name,'aria-hidden':true})},
       '@/app/hub/hub.module.css':{default:{}}});
   for(const visible of [false,true]) {
     const html=renderToStaticMarkup(component.HubNavigation({active:'game',showJams:visible}));
     assert.equal(html.includes('href="/hub/jams"'),visible);
+    assert.equal(html.includes('data-icon="trophy"'),visible);
+    assert.match(html,/data-icon="gamepad"/);assert.match(html,/data-icon="boxes"/);
     assert.match(html,/href="\/hub\?kind=game"/);assert.match(html,/href="\/hub\?kind=library"/);
   }
   const render=props=>renderToStaticMarkup(component.HubNavigation({showJams:true,showListings:true,...props}));
@@ -75,7 +78,7 @@ test('ZeroHub expands only the selected section and reserves creation for Pro',a
   assert.match(render({active:'jams',path:'/hub/jams/create',canCreateJam:true}),/aria-current="page">Create a jam/);
   assert.doesNotMatch(render({active:'game',canCreateJam:true}),/Create a jam|How jams work/);
   assert.match(render({active:'library',view:'use'}),/aria-current="page">Add a library/);
-  assert.match(render({active:'library',view:'practice'}),/aria-current="location">Libraries/);
+  assert.match(render({active:'library',view:'practice'}),/aria-current="location"><svg[^>]+><\/svg>Libraries/);
   assert.doesNotMatch(render({active:'library',view:'practice'}),/aria-current="page"/);
   assert.match(render({active:'game',path:'/hub/listings'}),/aria-current="page">My Projects/);
   const publish=render({active:'game',view:'publish'});
@@ -88,7 +91,7 @@ test('ZeroHub expands only the selected section and reserves creation for Pro',a
   assert.match(shareLibrary,/aria-label="Libraries options".*aria-current="page">Share a library/);
   assert.doesNotMatch(shareLibrary,/Share your work|Share a game|aria-current="page">Browse libraries/);
   assert.match(render({active:'library',path:'/hub/share',view:'requests'}),/aria-current="page">Requests and results/);
-  assert.match(render({active:'library',path:'/hub/share'}),/aria-current="location">Libraries/);
+  assert.match(render({active:'library',path:'/hub/share'}),/aria-current="location"><svg[^>]+><\/svg>Libraries/);
 });
 
 test('production discovery promotion requires the pilot, service and discovery flags',()=>{

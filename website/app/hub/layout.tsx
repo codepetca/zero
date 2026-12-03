@@ -1,15 +1,8 @@
-import {Suspense,type ReactNode} from 'react';
-import {HubWorkspace} from '@/components/HubWorkspace';
-import {listingsEnabled} from '@/lib/hub-listings-store.mjs';
-import {jamsNavigationAvailable,jamsPreviewAvailable} from '@/lib/jams-visibility.mjs';
-import '../../.generated/learn-theme.css';
-import '../learn/learn.css';
+import type {ReactNode} from 'react';
+import {HubFrame} from '@/components/HubFrame';
 
 export const dynamic = 'force-dynamic';
 
 export default function HubLayout({children}:{children:ReactNode}) {
-  return <Suspense fallback={null}>
-    <HubWorkspace showListings={listingsEnabled()} showJams={jamsNavigationAvailable()}
-      jamRoutesAvailable={jamsPreviewAvailable()}>{children}</HubWorkspace>
-  </Suspense>;
+  return <HubFrame>{children}</HubFrame>;
 }

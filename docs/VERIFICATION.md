@@ -1,3 +1,19 @@
+# ZeroHub homepage and downloads — 2026-12-03
+
+[PR #478](https://github.com/codepetca/zero/pull/478) moves the existing
+gallery to the homepage and gives Mac, Windows and Windows Portable one
+downloads page. The signed-out desktop and mobile browser checks covered
+the headline link, navigation, legacy download bookmarks and portable setup.
+DevQ job 1613 passed website typecheck, the production build, the function
+bundle audit and the traced runtime check.
+
+Independent Astra High review covered the source through `639955444` and
+cleared the fixes through `534083d5d`. The reviewer verified one welcome
+animation across Back and keyboard navigation, no animation with reduced
+motion, visible focus after Next page, and preservation of the selected
+Hub view in the sign-in link. The browser checks used local catalog and
+signed-out session fixtures.
+
 # Game Jam gallery and Play availability — 2026-12-02
 
 Game Jam tests covered 0, 29, 30, 31, 60, 61, and 200 eligible cards, release

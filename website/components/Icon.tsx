@@ -1,14 +1,18 @@
-import { ArrowRight, BookOpen, ChevronDown, ChevronRight, CircleCheck, CircleHelp, Clock, Info, Download, Flag, GraduationCap, GraphStar, Menu, Moon, Play, Search, Settings, Star, Sun, TriangleAlert, Upload, UserRound, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Boxes, ChevronDown, ChevronRight, CircleCheck, CircleHelp, Clock, Info, Download, Flag, Gamepad2, GraduationCap, GraphStar, Menu, Moon, Package, Play, Search, Settings, Star, Sun, TriangleAlert, Trophy, Upload, UserRound, X } from "lucide-react";
 
 const icons = {
+  "arrow-left": ArrowLeft,
   "arrow-right": ArrowRight,
+  "arrow-up-right": ArrowUpRight,
   "book-open": BookOpen,
+  boxes: Boxes,
   "chevron-down": ChevronDown,
   "chevron-right": ChevronRight,
   "circle-check": CircleCheck,
   "circle-help": CircleHelp,
   download: Download,
   flag: Flag,
+  gamepad: Gamepad2,
   "graduation-cap": GraduationCap,
   "graph-star": GraphStar,
   info: Info,
@@ -16,6 +20,7 @@ const icons = {
   settings: Settings,
   upload: Upload,
   menu: Menu,
+  package: Package,
   play: Play,
   search: Search,
   star: Star,
@@ -23,6 +28,7 @@ const icons = {
   sun: Sun,
   user: UserRound,
   "triangle-alert": TriangleAlert,
+  trophy: Trophy,
   x: X,
 };
 

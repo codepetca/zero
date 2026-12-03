@@ -165,9 +165,9 @@ ZERO_LOCAL_DOWNLOADS=1 npm run dev --prefix website
 Without the local preview flag, an unpublished kit uses the verified fallback
 when present. Published assets keep their verified public links
 even with the flag enabled. No guessed public release URL is shown.
-The homepage and Downloads page offer **Get Zero for Mac Silicon** when a
-verified Mac installer is available, and **Get Zero for Windows** links to the
-Microsoft Store listing. Local Mac preview downloads are labeled as such. The
+The homepage links to Downloads. The Downloads page offers a verified Mac
+installer when available, the Microsoft Store listing, and Windows Portable.
+Local Mac preview downloads are labeled as such. The
 complete ZIP, starter and VSIX remain available on GitHub releases. Older Windows
 preview and manual-kit artifacts remain separate from the Store distribution.
 The current MVP supports Apple Silicon Macs and Windows.
@@ -330,9 +330,10 @@ outputs or rebuild the frozen 0.5.8 artifacts to test styling.
 The shared header profile dropdown contains GitHub sign-in/account actions and
 the light/dark toggle. The OS
 preference is the default until a mode is chosen; the choice persists. ZeroHub and Docs use the same themes.
-Downloads live on Home, reached through the Zero logo. The
-shared menu contains Tutorials, Docs and ZeroHub. Old `/downloads` and
-`/learn#downloads` links redirect there for compatibility.
+Home opens ZeroHub Projects. The shared menu contains Tutorials, Docs and
+Downloads. The purple **zero** link in the Hub headline opens `/downloads`.
+Old `/get-started`, `/#downloads` and `/learn#downloads` bookmarks still
+open the platform choices.
 The sidebar uses native host colors/fonts/focus and high-contrast classes.
 
 Tutorials now opens lesson 0 directly at `/learn`, with all thirteen lessons in

@@ -17,9 +17,9 @@ export function LearnTheme({ children, active, hubReturnTo }) {
   const [platform, setPlatform] = useState("mac");
 
   useEffect(() => {
-    // Send old Tutorials download bookmarks to the homepage download choices.
-    if (window.location.pathname === "/learn" && window.location.hash === "#downloads") {
-      window.location.replace("/");
+    // Keep old Home and Tutorials download bookmarks pointing to the installer choices.
+    if (["/", "/learn"].includes(window.location.pathname) && window.location.hash === "#downloads") {
+      window.location.replace("/downloads");
       return;
     }
     let savedPlatform;

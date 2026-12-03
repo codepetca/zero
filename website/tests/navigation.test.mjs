@@ -13,7 +13,7 @@ const {Navigation} = await import(`data:text/javascript;base64,${Buffer.from(js)
 
 test('header links expose named destinations and the requested icons', () => {
   const html = renderToStaticMarkup(createElement(Navigation, {active:'Docs'}));
-  for (const [name, href, icon] of [['Tutorials','/learn','graduation-cap'],['Docs','/docs','book-open'],['ZeroHub','/hub','graph-star']]) {
+  for (const [name, href, icon] of [['Tutorials','/learn','graduation-cap'],['Docs','/docs','book-open'],['Downloads','/downloads','download']]) {
     assert.match(html, new RegExp(`<a(?=[^>]*href="${href}")(?=[^>]*aria-label="${name}")(?=[^>]*data-tooltip="${name}")[^>]*><svg data-icon="${icon}" aria-hidden="true"`));
   }
   assert.match(html, /aria-label="Docs"[^>]*aria-current="page"/);
