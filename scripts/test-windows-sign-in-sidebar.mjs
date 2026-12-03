@@ -6,6 +6,8 @@ import fs from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import {root} from './release.mjs';
+import {publishedExtensionSource} from './verify-published-kit.mjs';
 
 const require = createRequire(import.meta.url);
 const cliRequire = createRequire(require.resolve('@playwright/cli/package.json'));
@@ -14,7 +16,7 @@ const reportPath = path.resolve('.verification/windows-sign-in-sidebar/report.js
 const report = {schema:1, status:'failed', stage:'preflight', beforeSignIn:false, afterCancel:false,
   whileBrowserPending:false, liveAccountTested:false};
 let temp, child, browser;
-const hash = async p => createHash('sha256').update(await fs.readFile(p)).digest('hex');
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 async function unique(items, description) {
   if (items.length !== 1) throw Error(`Expected exactly one ${description}`);
   return items[0];
@@ -54,9 +56,17 @@ try {
   const ext = await unique((await fs.readdir(installed, {withFileTypes:true})).filter(x => x.isDirectory() && /^zero\.zero-/.test(x.name)).map(x => path.join(installed, x.name)), 'installed Zero extension');
   const manifest = JSON.parse(await fs.readFile(path.join(ext, 'package.json'), 'utf8'));
   const kit = JSON.parse(await fs.readFile('dist/release.json', 'utf8'));
-  if (manifest.version !== kit.kitVersion || await hash(path.join(ext, 'src/extension.js')) !== await hash('extension/src/extension.js')) throw Error('Installed extension does not match candidate source and kit');
+  report.stage = 'verify-installed-source';
+  // The installer embeds the immutable kit when release metadata is published.
+  const source = kit.publication.status === 'published'
+    ? publishedExtensionSource(root, kit)
+    : {sourceRevision:process.env.GITHUB_SHA, bytes:await fs.readFile('extension/src/extension.js')};
+  const sourceHash = sha256(source.bytes);
+  if (manifest.version !== kit.kitVersion || sha256(await fs.readFile(path.join(ext, 'src/extension.js'))) !== sourceHash)
+    throw Error('Installed extension does not match the source for its kit');
   report.kitVersion = kit.kitVersion;
-  report.extensionSourceSha256 = await hash('extension/src/extension.js');
+  report.extensionSourceRevision = source.sourceRevision;
+  report.extensionSourceSha256 = sourceHash;
   temp = await fs.mkdtemp(path.join(os.tmpdir(), 'zero-sidebar-'));
   const profile = path.join(temp, 'profile'), extensions = path.join(temp, 'extensions'), project = path.join(temp, 'starter');
   const zeroProfile = JSON.parse(await fs.readFile('profile/Zero.code-profile', 'utf8'));

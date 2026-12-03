@@ -41,6 +41,12 @@ export function publishedBinding(repositoryRoot) {
   return {manifest, sourceRevision:bundle.kitSourceRevision};
 }
 
+export function publishedExtensionSource(repositoryRoot, receipt) {
+  const {manifest, sourceRevision} = publishedBinding(repositoryRoot);
+  assert.deepEqual(receipt, manifest, 'Published receipt differs from the reviewed manifest');
+  return {sourceRevision, bytes:git(repositoryRoot, ['show', `${sourceRevision}:extension/src/extension.js`])};
+}
+
 // git archive is generated from the locally verified commit, never from a kit.
 // Validate every tracked entry before writing a temporary, isolated source tree.
 function snapshotSource(repositoryRoot, sourceRevision, destination) {
