@@ -28,20 +28,34 @@ async function fixture(t,{current=false,connected=false,jam=false,onPrompt=async
  await fs.writeFile(path.join(root,'zero.json'),'{}');
  const repository='https://github.com/student/game',repositoryId=12;
  const session=connected ? {id:'browser-repair-session',account:{id:'1',label:'student'},accessToken:'TEST_BROWSER_REPAIR',scopes:[]} : null;
+ let head;
  if(connected) {
   await git(root,['init','-b','main']);
   await git(root,['remote','add','origin',repository+'.git']);
+  await git(root,['add','zero.json']);
+  await git(root,['-c','user.name=Zero Test','-c','user.email=test@example.invalid','-c','commit.gpgsign=false','commit','-qm','Initial project']);
+  head=await git(root,['rev-parse','HEAD']);
  }
  const builder=path.join(root,'.zero-build');
  if(!current){await fs.appendFile(path.join(builder,'README.md'),'\nOlder fixture.\n');const manifest=JSON.parse(await fs.readFile(path.join(builder,'builder.json')));const files=await Promise.all(manifest.files.map(async f=>({path:f.path,bytes:await fs.readFile(path.join(builder,...f.path.split('/')))})));await fs.writeFile(path.join(builder,'builder.json'),JSON.stringify(format.createBuilderManifest(files),null,2)+'\n');}
  const old=await readSavedBuilder(root),commands=new Map(),errors=[],prompts=[],logs=[],executed=[],updates=[],publicationPrompts=[],folderListeners=[];
  let attempts=0,completed=0,publicationReviews=0,previews=0,controlsProvider,receive,repairClick;
  const vscode={authentication:{getSession:async()=>session,onDidChangeSessions:disposable,registerAuthenticationProvider:disposable},workspace:{registerTextDocumentContentProvider:disposable,workspaceFolders:[{uri:{fsPath:root}}],isTrusted:true,textDocuments:[],getConfiguration:()=>({get:(_,fallback)=>fallback}),saveAll:async()=>true,createFileSystemWatcher:()=>({onDidCreate:disposable,onDidChange:disposable,onDidDelete:disposable,dispose(){}}),onDidChangeWorkspaceFolders:listener=>{folderListeners.push(listener);return disposable();},onDidChangeConfiguration:disposable},window:{createOutputChannel:()=>({appendLine:v=>logs.push(v),show(){},dispose(){}}),registerWebviewViewProvider:(_id,value)=>{controlsProvider=value;return disposable();},registerTreeDataProvider:disposable,showInformationMessage:async(...args)=>{publicationPrompts.push(args);},showErrorMessage:async v=>errors.push(v),showWarningMessage:async(...args)=>{prompts.push(args);return onPrompt(vscode,args);}},tasks:{onDidStartTask:disposable,onDidEndTask:disposable,onDidEndTaskProcess:disposable,registerTaskProvider:disposable},commands:{registerCommand:(id,fn)=>{commands.set(id,fn);return disposable();},executeCommand:async(id,...args)=>{executed.push([id,...args]);if(id==='zero.repairBrowserTools')return repairClick=commands.get(id)(...args);if(args.length && commands.has(id))return commands.get(id)(...args);}},Uri:{file:fsPath=>({fsPath})}};
+ vscode.ViewColumn={Active:1};
+ vscode.window.createWebviewPanel=id=>{
+  assert.equal(id,'zero.publishDetails');
+  const webview={onDidReceiveMessage(listener){
+   assert.match(webview.html,/value="Game"/);
+   queueMicrotask(()=>listener({type:'publish',title:'Game',thumbnail:''}));
+   return disposable();
+  }};
+  return {webview,onDidDispose:disposable,dispose(){}};
+ };
  const originalLoad=Module._load;delete require.cache[filename];
  Module._load=function(id,...args){if(id==='vscode')return vscode;
  if(id==='./web-run-ui'){const value=originalLoad.call(this,id,...args);return {...value,createBrowserRunCommands:(editor,deps)=>value.createBrowserRunCommands(editor,{...deps,previewFactory:async()=>{previews++;return {dispose(){},openInBrowser:async()=>true};}})};}
  if(id==='./web-publish-ui')return {createWebPublishCommands:(editor,deps)=>createWebPublishCommands(editor,{...deps,publisherFactory:()=>({
-  review:async()=>{publicationReviews++;return {status:'review',root,account:'1',repository,repositoryId,publicUrl:'https://student.github.io/game/',sha:'a'.repeat(40)};},
+  review:async()=>{publicationReviews++;return {status:'review',root,account:'1',repository,repositoryId,publicUrl:'https://student.github.io/game/',sha:head};},
   verifyCurrent:async()=>({status:'stale'}),
   publish:async()=>assert.fail('Browser repair cannot authorize deployment')
  })})};
@@ -53,6 +67,11 @@ async function fixture(t,{current=false,connected=false,jam=false,onPrompt=async
    assert.equal(url,repository);assert.equal(ticket.session.accountId,'1');
    return {id:repositoryId,html_url:repository,owner:{id:1}};
   }},
+  async hubListingRequest(url,options) {
+   assert.equal(url,'https://zero.codepet.ca/api/hub/listings?repositoryId='+repositoryId);
+   assert.equal(options.headers.Authorization,'Bearer '+session.accessToken);
+   return Response.json({}, {status:404});
+  },
   async gameJamRequest(url,options) {
    assert.equal(url,'https://zero.codepet.ca/api/desktop/jams/project?repositoryId='+repositoryId+'&includeDestinations=1');
    assert.equal(options.headers.Authorization,'Bearer '+session.accessToken);
