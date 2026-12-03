@@ -1,3 +1,13 @@
+# Game Jam organizer controls in the card — 2026-12-03
+
+The Game Jam card places the pencil **Edit** link and available organizer
+counts beside **Play Jams**. Edit opens the organizer page for the existing
+authorized roles. The overview also provides Edit if the gallery is unavailable.
+
+GPT-6.2 Sol at high reasoning reviewed diff `f9b3f39a` and found no actionable
+regressions. See [verification](VERIFICATION.md#game-jam-organizer-controls-in-the-card--2026-12-03).
+Local source only.
+
 # Direct ZeroHub game launch — 2026-12-03
 
 Browse Projects and the Game Jam gallery now share an HTTP redirect to the

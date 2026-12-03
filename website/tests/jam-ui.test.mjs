@@ -141,7 +141,7 @@ test('host judging stays reachable when the public gallery fails and is scoped t
   assert.ok(tools);
   h.setDetail(data);
   const account=elements(harness({participateData:data}).render('JamAccountTools',tools.props));
-  assert.ok(account.some(node=>node.type?.name==='OrganizerSummary'));
+  assert.ok(account.some(node=>node.type?.name==='OrganizerActions'));
   assert.ok(!account.some(node=>node.type?.name==='JamRepoLightReports'));
   const organizer=harness({participateData:data});
   assert.ok(elements(organizer.render('JamOrganizer',{id:event.id})).some(node=>node.type?.name==='WinnerPicker'));
@@ -351,7 +351,8 @@ test('held entries appear in a separate maintainer-only review section',()=>{
   const event={id:'jam-42',title:'Jam',type:'game',timezone:'UTC',summary:'',theme:'',rules:'',eligibility:'',schedule:{},revision:'A',moderation:{status:'active'},registrationOpen:false,submissionsOpen:false,participants:[],participantCount:1,entries:[]};
   const data={configured:true,event,entry:null,registration:null,canMaintain:true,moderationEntries:[entry]};
   const h=harness({participateData:data});
-  assert.equal(elements(h.render('JamDetail',{id:'jam-42'})).filter(node=>node.type?.name==='OrganizerSummary').length,1);
+  const hero=elements(h.render('JamDetail',{id:'jam-42'})).find(node=>node.type?.name==='JamHero');
+  assert.equal(elements(hero.type(hero.props)).filter(node=>node.type?.name==='OrganizerActions').length,1);
   assert.equal(elements(harness({participateData:data}).render('JamOrganizer',{id:'jam-42'})).filter(node=>node.type?.name==='ModerationInbox').length,1);
   const inbox=h.render('ModerationInbox',{id:'jam-42',onChanged:async()=>{}});
   const held=elements(inbox).filter(node=>node.type?.name==='HeldEntryModeration');
@@ -855,14 +856,42 @@ test('signed-in creators see their own unlisted jams with visibility in discover
   assert.doesNotMatch(text(elements(h.render('JamDiscovery'))),/Your jams/);
 });
 
-test('the Game Jam page shows organizer tools only to its creator and maintainers',()=>{
+test('Game Jam Edit and counts sit beside Play Jams and follow organizer access',()=>{
   const event={id:'jam-42',type:'game',title:'Jam',summary:'A jam',theme:'Play',rules:'Be kind',eligibility:'Everyone',timezone:'UTC',
-    creator:{id:'12',login:'creator'},schedule:{galleryRevealAt:'2099-01-05T00:00:00Z'},revision:'a',moderation:{status:'active'},registrationOpen:false,
-    submissionsOpen:false,participantCount:0,participants:[],entries:[]};
-  const notice=detail=>elements(harness({participateData:{event,registration:null,entry:null,canMaintain:false,...detail}}).render('JamDetail',{id:'jam-42'})).find(node=>node.type?.name==='OrganizerSummary');
-  assert.ok(notice({canOpenOrganizer:true}));
-  assert.ok(notice({canMaintain:true}));
-  assert.equal(notice({}),undefined);
+    creator:{id:'12',login:'creator'},schedule:{galleryRevealAt:'2020-01-05T00:00:00Z',testPublishDueAt:'2020-01-03T00:00:00Z'},
+    revision:'a',moderation:{status:'active'},registrationOpen:false,submissionsOpen:false,participantCount:3,participants:[],
+    entries:[{participantId:'10',repository:{fullName:'student/game'},title:'Moon Game'}]};
+  const render=(detail,actor={id:'12',login:'creator'})=>{
+    const h=harness({participateData:{event,registration:null,entry:null,canMaintain:false,...detail}});
+    h.setActor(actor);
+    const page=elements(h.render('JamDetail',{id:event.id}));
+    assert.ok(!page.some(node=>node.type?.name==='OrganizerActions'));
+    const hero=page.find(node=>node.type?.name==='JamHero');
+    return elements(hero.type(hero.props));
+  };
+  const progress=[{latestAcceptedAt:'2020-01-03T00:00:00Z',checkpointMet:true},{latestAcceptedAt:null,checkpointMet:false}];
+  const owner=render({canOpenOrganizer:true,organizerProgress:progress});
+  const row=elements(owner.find(node=>node.props?.className==='jam-actions'));
+  const play=row.findIndex(node=>node.props?.href==='#jam-gallery');
+  const edit=row.findIndex(node=>node.type?.name==='OrganizerActions');
+  assert.ok(play>0&&edit>play);
+  const organizer=elements(row[edit].type(row[edit].props));
+  const editLink=organizer.find(node=>node.props?.href==='/hub/jams/jam-42/organizer');
+  assert.equal(editLink.props.children[0].props.name,'edit');
+  assert.equal(editLink.props.children[1],'Edit');
+  assert.deepEqual(organizer.filter(node=>node.type==='li').map(node=>[node.props.title,node.props.children[2]]),
+    [['Registered entrants',3],['Entrants who published',1],['Entrants who met Test publish',1]]);
+
+  const maintainer=render({canMaintain:true},{id:'20',login:'maintainer'}).find(node=>node.type?.name==='OrganizerActions');
+  assert.ok(maintainer);
+  assert.deepEqual(elements(maintainer.type(maintainer.props)).filter(node=>node.type==='li').map(node=>node.props.title),['Registered entrants']);
+  const held=render({canOpenOrganizer:true,event:{...event,schedule:{galleryRevealAt:'2099-01-05T00:00:00Z'}}});
+  assert.ok(held.some(node=>node.type?.name==='OrganizerActions'));
+  assert.ok(!held.some(node=>node.props?.href==='#jam-gallery'));
+  for(const visitor of [render({},{id:'10',login:'student'}),render({canOpenOrganizer:true},null)]){
+    assert.ok(!visitor.some(node=>node.type?.name==='OrganizerActions'));
+    assert.ok(visitor.some(node=>node.props?.href==='#jam-gallery'));
+  }
 });
 
 test('jam pages and cards use the chosen look, and creation previews it',()=>{

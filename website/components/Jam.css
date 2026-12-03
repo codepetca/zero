@@ -113,12 +113,11 @@
 .jam-countdown[data-warning] { background:#402800; color:#ffdd9a; }
 .jam-countdown dt { font-size:clamp(12px,2vw,14px); font-weight:600; }
 .jam-countdown dd { margin:0; white-space:nowrap; font-size:clamp(13px,3.8vw,25px); font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:-.035em; }
-.jam-organizer-link { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:12px; min-height:60px; margin-bottom:14px; padding:12px 16px; border:1px solid var(--zero-border); border-radius:12px; background:var(--zero-surface); color:var(--ink); text-decoration:none; }
-.jam-organizer-link:hover { border-color:var(--purple); }
-.jam-organizer-glyph { display:grid; place-items:center; width:36px; height:36px; background:color-mix(in srgb,var(--purple) 12%,var(--zero-page)); color:var(--purple); border-radius:8px; }
-.jam-organizer-chevron { color:var(--muted); }
-.jam-organizer-stats { display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-top:2px; font-size:14px; color:var(--muted); }
-.jam-organizer-stats > span { display:inline-flex; gap:4px; align-items:center; }
+.jam-organizer-actions, .jam-organizer-stats { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
+.jam-organizer-actions .jam-button { gap:6px; }
+.jam-page .jam-hero .jam-organizer-actions .jam-button:focus-visible { outline-color:currentColor; }
+.jam-organizer-stats { margin:0; padding:0; list-style:none; font-size:14px; }
+.jam-organizer-stats > li { display:inline-flex; gap:4px; align-items:center; }
 .jam-personal, .jam-organizer-panel, .jam-game-rules { margin-block:20px; padding:14px 16px; background:var(--zero-surface); border:1px solid var(--zero-border); border-radius:12px; }
 .jam-personal-heading h2 { margin:0; font-size:18px; }
 .jam-personal p { margin:6px 0 0; }

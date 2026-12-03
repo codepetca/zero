@@ -432,7 +432,7 @@ function JamAccountTools({id,onModeration,galleryError=''}:{
   const {data,error,loading,refresh}=useResource<Detail>(`/api/jams/${encodeURIComponent(id)}?view=overview`,true);
   if(error)return error===galleryError?<button type="button" disabled={loading} onClick={()=>void refresh()}>Retry account view</button>:<Retry error={error} loading={loading} refresh={refresh}/>;
   return <>
-    {(data?.canOpenOrganizer||data?.canMaintain&&data.event.type==='game')&&<OrganizerSummary id={id} detail={data}/>}
+    {(data?.canOpenOrganizer||data?.canMaintain&&data.event.type==='game')&&<OrganizerActions id={id} detail={data}/>}
     {data?.canMaintain&&data.event?.type!=='game'&&<ModerationInbox id={id} onChanged={onModeration}/>}
   </>;
 }
@@ -643,8 +643,8 @@ function Countdown({label,target,now,warning=false}:{label:string;target:number;
   </dl>;
 }
 
-function JamHero({id,event,now,detail,showGallery,hasGames,winner=false}:{
-  id:string;event:Event;now:number|null;detail:Detail;showGallery:boolean;hasGames:boolean;winner?:boolean;
+function JamHero({id,event,now,detail,showGallery,hasGames,organizer,winner=false}:{
+  id:string;event:Event;now:number|null;detail:Detail;showGallery:boolean;hasGames:boolean;organizer:boolean;winner?:boolean;
 }) {
   const time=now??Date.now();
   const state=gameJamState(event,time);
@@ -685,9 +685,10 @@ function JamHero({id,event,now,detail,showGallery,hasGames,winner=false}:{
       {showTest&&<Countdown label="Test publish due in" target={checkpoint} now={time} warning/>}
     </div>}
     {note&&<p className="jam-hero-note">{note}</p>}
-    {(appLink||showGallery&&hasGames||event.websiteUrl)&&<div className="jam-actions">
+    {(appLink||showGallery&&hasGames||organizer||event.websiteUrl)&&<div className="jam-actions">
       {appLink&&<a className="jam-button jam-primary" href={appLink}>{action}<Icon name="arrow-right"/></a>}
       {showGallery&&hasGames&&<a className="jam-button jam-primary" href="#jam-gallery">Play Jams</a>}
+      {organizer&&<OrganizerActions id={id} detail={detail}/>}
       {event.websiteUrl&&<a className="jam-button" href={event.websiteUrl} target="_blank" rel="noopener noreferrer">Creator’s jam page</a>}
     </div>}
     {appLink&&<p className="jam-hero-note">{joined
@@ -696,18 +697,18 @@ function JamHero({id,event,now,detail,showGallery,hasGames,winner=false}:{
   </header>;
 }
 
-function OrganizerSummary({id,detail}:{id:string;detail:Detail}) {
+function OrganizerActions({id,detail}:{id:string;detail:Detail}) {
   const progress=detail.organizerProgress;
   const published=progress?.filter(row=>row.latestAcceptedAt!==null).length;
   const test=progress?.filter(row=>row.checkpointMet===true).length;
-  return <Link className="jam-organizer-link" href={`/hub/jams/${id}/organizer`}>
-    <span className="jam-organizer-glyph"><Icon name="settings"/></span>
-    <span><strong>Organizer tools</strong><span className="jam-organizer-stats">
-      <span title="Registered entrants"><Icon name="user"/><span className="sr-only">Registered entrants </span>{detail.event.participantCount}</span>
-      {published!==undefined&&<span title="Entrants who published"><Icon name="upload"/><span className="sr-only">Entrants who published </span>{published}</span>}
-      {progress&&detail.event.schedule.testPublishDueAt&&<span title="Entrants who met Test publish"><Icon name="clock"/><span className="sr-only">Entrants who met Test publish </span>{test}</span>}
-    </span></span><Icon name="chevron-right" className="jam-organizer-chevron"/>
-  </Link>;
+  return <div className="jam-organizer-actions">
+    <Link className="jam-button" href={`/hub/jams/${id}/organizer`}><Icon name="edit"/>Edit</Link>
+    <ul className="jam-organizer-stats" aria-label="Organizer counts">
+      <li title="Registered entrants"><Icon name="user"/><span className="sr-only">Registered entrants </span>{detail.event.participantCount}</li>
+      {published!==undefined&&<li title="Entrants who published"><Icon name="upload"/><span className="sr-only">Entrants who published </span>{published}</li>}
+      {progress&&detail.event.schedule.testPublishDueAt&&<li title="Entrants who met Test publish"><Icon name="clock"/><span className="sr-only">Entrants who met Test publish </span>{test}</li>}
+    </ul>
+  </div>;
 }
 
 function PublishingProgress({progress,timezone,checkpoint,now,loading,refresh}:{
@@ -934,8 +935,7 @@ export function JamDetail({id}:{id:string}) {
   const calendarEnd=Math.max(Number.isFinite(reveal)?reveal:0,Date.parse(submissionDeadline(event.schedule))||0);
   const tracksToday=calendarEnd?time<calendarEnd+3*86_400_000:true;
   return <>
-    {organizer&&<OrganizerSummary id={id} detail={data}/>}
-    {isGame?<JamHero id={id} event={event} now={now} detail={{...data,registration,entry:ownerEntry,checkpointProgress}} showGallery={Boolean(gameState?.released||importedGallery)} hasGames={Boolean(entries.length)} winner={winner}/>
+    {isGame?<JamHero id={id} event={event} now={now} detail={{...data,registration,entry:ownerEntry,checkpointProgress}} showGallery={Boolean(gameState?.released||importedGallery)} hasGames={Boolean(entries.length)} organizer={organizer} winner={winner}/>
       :<AppJamHero id={id} event={event} now={now}/>}
     {moderationReceipt}{cancellationReceipt}
     {error&&<Retry error={error} loading={loading} refresh={refresh}/>}

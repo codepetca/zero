@@ -1,3 +1,15 @@
+# Game Jam organizer controls in the card — 2026-12-03
+
+Chrome verified the organizer card at 1200, 390 and 320 CSS pixels. WebKit
+verified 390 and 320 pixels. Browser fixtures covered the owner, maintainer
+and signed-out visitor. The Edit and Play Jams links shared the same desktop
+row. Enter on Edit opened the organizer page, and mobile widths fit the
+viewport in light and dark appearance.
+
+DevQ job 1623 passed website typecheck, the production build and 99 focused
+tests. The tests include count visibility and independent organizer access
+before gallery reveal or during a gallery failure.
+
 # Direct ZeroHub game launch — 2026-12-03
 
 Chrome reproduced the ZeroHub loading document from a live Browse Projects
