@@ -41,7 +41,7 @@ const expected=JSON.parse(fs.readFileSync(0,'utf8'));const load=route=>require('
 (async()=>{
  const download=load('download/[asset]');
  const portable=await load('download/windows-portable').GET();assert.equal(portable.status,404);assert.equal(portable.headers.get('cache-control'),'no-store');
- const redirect=await download.GET(new Request('https://zero.codepet.ca/download/kit'),{params:Promise.resolve({asset:'kit'})});assert.equal(redirect.status,303);assert.equal(redirect.headers.get('Location'),'/');
+ const redirect=await download.GET(new Request('https://zero.codepet.ca/download/kit'),{params:Promise.resolve({asset:'kit'})});assert.equal(redirect.status,303);assert.equal(redirect.headers.get('Location'),'/downloads');
  const unknown=await download.GET(new Request('https://zero.codepet.ca/download/nope'),{params:Promise.resolve({asset:'nope'})});assert.equal(unknown.status,404);
  await checkFeed(await load('updates/macos/appcast.xml').GET(),expected.updateFeed,'mac');
  await checkFeed(await load('updates/windows/stable.json').GET(),expected.windowsUpdateFeed,'windows');

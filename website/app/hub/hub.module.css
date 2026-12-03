@@ -13,7 +13,6 @@
 .landing .headlineDownload:hover { color: var(--zero-on-accent); background: var(--zero-accent); }
 @media (prefers-reduced-motion: no-preference) {
   .landing[data-first-visit] .landingTitle { animation: welcome-reveal 220ms ease-out backwards; }
-  .landing[data-first-visit]:focus-within .landingTitle { animation: none; }
 }
 @keyframes welcome-reveal {
   from { opacity: 0; transform: translateY(5px); }

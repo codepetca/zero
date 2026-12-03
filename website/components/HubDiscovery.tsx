@@ -143,7 +143,7 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
   const validateEarlyProjects = browseProjects && enforceJamVisibility;
   const [search, setSearch] = useState('');
   const [pageCursors, setPageCursors] = useState<string[]>([]);
-  const heading = useRef<HTMLHeadingElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const revalidating = useRef(false);
   const pageQuery = new URLSearchParams({q:search.trim()});
   const pageCursor = pageCursors.at(-1);
@@ -429,7 +429,7 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
       site:cached?.state==='observed'?cached.site:undefined};
   }
   function changePage(cursors:string[]) {
-    heading.current?.focus();
+    searchInput.current?.focus();
     setPageCursors(cursors);
   }
   function retryDiscovery() {
@@ -492,8 +492,8 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
     ? discovery.order.map(key=>cardsByKey.get(key))
     : pageCards.map(([,card])=>card);
   return <section className={styles.catalog} aria-labelledby="sharing-heading">
-    <h1 id="sharing-heading" ref={heading} tabIndex={projectPage?-1:undefined} className={!id&&!version&&!libraryOwnerId&&!practiceOnly?'sr-only':undefined}>{libraryOwnerId?'My Libraries':practiceOnly?'Tutorial practice':kind === 'game' ? 'Projects' : 'Libraries'}</h1>
-      {!id && !version && <div className={styles.search}><Icon name="search" /><input id="sharing-search" type="search" aria-label={libraryOwnerId?'Search my libraries':'Search ZeroHub'} value={search} onChange={event=>{setSearch(event.target.value);if(projectPage)setPageCursors([]);}} maxLength={200} placeholder={libraryOwnerId?'Search my libraries':'search zerohub'} /></div>}
+    <h1 id="sharing-heading" className={!id&&!version&&!libraryOwnerId&&!practiceOnly?'sr-only':undefined}>{libraryOwnerId?'My Libraries':practiceOnly?'Tutorial practice':kind === 'game' ? 'Projects' : 'Libraries'}</h1>
+      {!id && !version && <div className={styles.search}><Icon name="search" /><input ref={searchInput} id="sharing-search" type="search" aria-label={libraryOwnerId?'Search my libraries':'Search ZeroHub'} value={search} onChange={event=>{setSearch(event.target.value);if(projectPage)setPageCursors([]);}} maxLength={200} placeholder={libraryOwnerId?'Search my libraries':'search zerohub'} /></div>}
     {practiceOnly && <p className="hub-note">These CreditsBadge libraries are copied tutorial work. Similar copies are expected, and each repository keeps its own library identity. Periodic cleanup may remove libraries from the catalog. Your source and any copies already added to projects stay available.</p>}
     {(id || version) && <p className="hub-note">Exact release: {id || 'Missing ID'} · {version || 'Missing version'}. <Link href={`/hub?kind=${kind}`}>Browse all {label}</Link></p>}
     {projectPage&&!discovery&&!error&&<p className="sr-only" role="status">Loading projects…</p>}

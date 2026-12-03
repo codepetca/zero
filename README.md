@@ -25,7 +25,7 @@ actually performed.
 ## Download Zero
 
 <!-- npm run release:publish rewrites the manual-kit link below; keep exactly one. -->
-- [Download Zero for Mac with Apple Silicon](https://zero.codepet.ca)
+- [Download Zero for Mac with Apple Silicon](https://zero.codepet.ca/downloads)
 - [Get Zero Studio from Microsoft Store](https://apps.microsoft.com/detail/9mxkd6dqlfgx)
 - [Manual setup — complete kit ZIP 0.5.98](https://github.com/codepetca/zero/releases/download/v0.5.98/zero-bootstrap.zip)
 

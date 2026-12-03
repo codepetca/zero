@@ -1,6 +1,6 @@
 'use client';
 
-import {useEffect,type ReactNode} from 'react';
+import {useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import Link from 'next/link';
 import {hubWelcomeCookie} from '@/lib/hub-welcome';
 import {usePathname,useSearchParams} from 'next/navigation';
@@ -23,15 +23,23 @@ function Workspace({active,path,view,showListings,showJams,children}:{
 }
 
 function HubHeadline({firstVisit,home}:{firstVisit:boolean;home:boolean}) {
-  useEffect(() => {
-    if (!firstVisit) return;
+  const [animate,setAnimate]=useState(firstVisit);
+  const checkedVisit=useRef(false);
+  useLayoutEffect(() => {
+    if (!firstVisit || checkedVisit.current) return;
+    checkedVisit.current=true;
+    if (document.cookie.split(';').some(cookie=>cookie.trim()===`${hubWelcomeCookie}=1`)) {
+      setAnimate(false);
+      return;
+    }
     const secure = window.location.protocol === 'https:' ? '; Secure' : '';
     document.cookie = `${hubWelcomeCookie}=1; Path=/; Max-Age=31536000; SameSite=Lax${secure}`;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) setAnimate(false);
   }, [firstVisit]);
 
   const Heading=home?'h1':'p';
-  return <section className={styles.landing} aria-labelledby="hub-headline" data-first-visit={firstVisit||undefined}>
-    <Heading className={styles.landingTitle} id="hub-headline">
+  return <section className={styles.landing} aria-labelledby="hub-headline" data-first-visit={firstVisit&&animate||undefined}>
+    <Heading className={styles.landingTitle} id="hub-headline" onAnimationEnd={()=>setAnimate(false)} onFocus={()=>setAnimate(false)}>
       Learn to build from{" "}
       <Link href="/downloads" className={styles.headlineDownload} aria-describedby="hub-download-hint">zero</Link>
     </Heading>
@@ -55,7 +63,8 @@ export function HubWorkspace({children,showListings,showJams,jamRoutesAvailable,
   else if(path==='/hub/listings')active='game';
   const view=(home||path==='/hub')&&kind==='practice'?'practice':exact||requestedView==='practice'?'':requestedView;
   const searchParams=query.toString();
-  const returnTo=searchParams?`${path}?${searchParams}`:path;
+  const accountPath=home?'/hub':path;
+  const returnTo=searchParams?`${accountPath}?${searchParams}`:accountPath;
   return <LearnTheme active="ZeroHub" hubReturnTo={returnTo}>
     <HubHeadline home={home} firstVisit={home&&firstVisit}/>
     <JamDirectoryProvider enabled={active==='jams'}>

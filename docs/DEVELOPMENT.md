@@ -165,9 +165,9 @@ ZERO_LOCAL_DOWNLOADS=1 npm run dev --prefix website
 Without the local preview flag, an unpublished kit uses the verified fallback
 when present. Published assets keep their verified public links
 even with the flag enabled. No guessed public release URL is shown.
-The homepage and Downloads page offer **Get Zero for Mac Silicon** when a
-verified Mac installer is available, and **Get Zero for Windows** links to the
-Microsoft Store listing. Local Mac preview downloads are labeled as such. The
+The homepage links to Downloads. The Downloads page offers a verified Mac
+installer when available, the Microsoft Store listing, and Windows Portable.
+Local Mac preview downloads are labeled as such. The
 complete ZIP, starter and VSIX remain available on GitHub releases. Older Windows
 preview and manual-kit artifacts remain separate from the Store distribution.
 The current MVP supports Apple Silicon Macs and Windows.
