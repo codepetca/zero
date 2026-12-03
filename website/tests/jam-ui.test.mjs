@@ -5,14 +5,16 @@ import vm from 'node:vm';
 import {createRequire} from 'node:module';
 import {webcrypto} from 'node:crypto';
 import ts from 'typescript';
+import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 const require=createRequire(import.meta.url);
 const clientSource=await readFile(new URL('../components/JamClient.tsx',import.meta.url),'utf8');
+const calendarSource=await readFile(new URL('../components/JamCalendar.tsx',import.meta.url),'utf8');
 const panelSource=await readFile(new URL('../app/hub/jams/[id]/panel/route.ts',import.meta.url),'utf8');
 function compile(source){return ts.transpileModule(source,{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;}
 function clientRequire(name) {
   if(name==='@/app/hub/hub.module.css')return {default:{}};
-  if(name==='./JamCalendar')return {JamCalendar:()=>null,jamCalendarToday:()=>0};
+  if(name==='./JamCalendar')return {JamCalendar:function JamCalendar(){return null;}};
   if(name==='./Icon')return {Icon:()=>null};
   if(name==='./HubProjectCard')return {HubProjectCard:function HubProjectCard(){return null;}};
   return require(name);
@@ -900,13 +902,39 @@ test('jam pages and cards use the chosen look, and creation previews it',()=>{
   const detail=elements(harness({participateData:{event,registration:null,entry:null,canMaintain:false}}).render('JamDetail',{id:'jam-42'}));
   const hero=detail.find(node=>node.type?.name==='JamHero');
   const heroMarkup=renderToStaticMarkup(hero);
-  assert.match(heroMarkup,/class="jam-hero jam-art jam-theme-sunset jam-backdrop-confetti"/);assert.match(heroMarkup,/<h1>Toast<\/h1>/);assert.doesNotMatch(heroMarkup,/1 participant</);
+  const calendar=elements(hero.type(hero.props)).find(node=>node.type?.name==='JamCalendar');
+  assert.equal(calendar?.props.schedule,event.schedule);
+  assert.equal(calendar?.props.timezone,event.timezone);
+  assert.ok(!detail.some(node=>node.type?.name==='JamCalendar'));
+  assert.match(heroMarkup,/class="jam-hero jam-game-hero jam-art jam-theme-sunset jam-backdrop-confetti"/);assert.match(heroMarkup,/<h1>Toast<\/h1>/);assert.doesNotMatch(heroMarkup,/1 participant</);
   const directory=harness({participateData:{events:[event]}});
   directory.setDirectory(directory.render('JamDirectoryProvider',{}).props.value);
   assert.equal(elements(directory.render('JamDiscovery')).find(node=>node.type==='article').props.className,'jam-card jam-theme-sunset jam-backdrop-confetti');
   const picker=renderToStaticMarkup(harness().render('JamLookPicker',{draft:{type:'app',title:'',styleTheme:'ocean',styleBackdrop:'waves'},disabled:false,onChange(){}}));
   assert.match(picker,/jam-look-preview jam-art jam-theme-ocean jam-backdrop-waves/);assert.match(picker,/Your jam title/);
   assert.match(picker,/checked="" value="ocean"/);assert.match(picker,/checked="" value="waves"/);assert.equal(picker.match(/checked=""/g).length,2);
+});
+
+test('the compact calendar groups coincident event-local milestones and keeps late dates outside the grid',()=>{
+  const exports={};
+  vm.runInNewContext(compile(calendarSource),{exports,require:clientRequire});
+  const schedule={
+    startsAt:'2026-12-30T02:00:00Z',submissionsOpenAt:'2026-12-30T02:00:00Z',
+    submissionsCloseAt:'2027-01-03T20:00:00Z',galleryRevealAt:'2027-01-06T20:00:00Z',
+    lateSubmissionsCloseAt:'2027-02-02T20:00:00Z',
+  };
+  const markup=renderToStaticMarkup(createElement(exports.JamCalendar,{schedule,timezone:'America/Toronto'}));
+  assert.match(markup,/>December 2026<.*>January 2027</);
+  assert.doesNotMatch(markup,/February 2027|Late submissions/);
+  assert.match(markup,/aria-label="Tuesday, Dec 29\. Jam starts, 9:00 PM EST\. Submissions open, 9:00 PM EST"[^>]+data-milestone="flag"/);
+  assert.match(markup,/aria-label="Sunday, Jan 3\. Submissions close, 3:00 PM EST"[^>]+data-milestone="clock"/);
+  assert.equal(markup.match(/data-calendar-day=/g).length,62);
+  const withGap=renderToStaticMarkup(createElement(exports.JamCalendar,{
+    schedule:{...schedule,registrationOpensAt:'2026-10-01T12:00:00Z'},timezone:'America/Toronto',
+  }));
+  assert.match(withGap,/>October 2026<.*>November 2026</);
+  assert.match(withGap,/aria-label="Sunday, Nov 1" tabindex="0"/);
+  assert.match(withGap,/aria-label="Next schedule month" aria-disabled="false"/);
 });
 
 test('jam discovery states joining and hosting in one line and links Zero Pro to how to get it',()=>{

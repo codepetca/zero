@@ -201,9 +201,12 @@ The ZeroHub sidebar opens **Jams** when discovery is enabled. The directory
 shows Game Jams and App Jams, with search and a type filter. **How jams work**
 opens in the content pane for everyone. Signed-in accounts with hosting access
 also see **Create a jam**. The Game Jam page pairs the current entry action
-with a countdown to kickoff or submissions close. Its calendar marks dates in
-the jam's timezone, and Theme and rules starts expanded. When the gallery
-opens, **Play Jams** uses the same playable cards as Projects.
+with a countdown to kickoff or submissions close. The main card also shows
+compact Sunday-first month grids in the jam's timezone. Each milestone date
+uses one icon. Hovering, focusing or tapping the square reveals its date and
+milestones. Today is outlined when its month is visible. Theme and rules starts
+expanded and shows any configured late cutoff. When the gallery opens,
+**Play Jams** uses the same playable cards as Projects.
 
 Free personal use includes joining jams and submitting work. A Pro license is
 required to create a jam for up to 100 participants. Licenses are enabled

@@ -1,3 +1,17 @@
+# Compact Game Jam calendar in the main card — 2026-12-03
+
+The Game Jam detail card shows Sunday-first month grids with subdued weekends,
+one Lucide icon per milestone date, and a clock for submissions close. Dates
+and details appear on hover, keyboard focus or tap. Today is outlined within
+a visible month. A configured late cutoff appears under Theme and rules.
+
+GPT-6.1 Sol at medium reasoning reviewed the local diff and reproduced a skipped
+month in a long schedule. The targeted review confirmed that adjacent months
+remain browsable and a month without milestones has a keyboard entry point.
+A second targeted review cleared the heading contrast adjustment. Reviewed
+final source and test diff `682a863d`. Browser and build evidence is
+recorded in [verification](VERIFICATION.md#compact-game-jam-calendar-in-the-main-card--2026-12-03).
+
 # Game Jam organizer controls in the card — 2026-12-03
 
 The Game Jam card places the pencil **Edit** link and available organizer
