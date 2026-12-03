@@ -23,11 +23,36 @@ replacement-repository fixture to expect the formatted name. Configuration
 checks and the website typecheck passed.
 Independent initial reviews by GPT-6.2 Astra and Sol at high reasoning covered
 security and compatibility. Two targeted high-reasoning Astra passes checked
-the fixes. The final source `afb7702886a8` cleared review. The last pass confirmed
+the fixes. Source `afb7702886a8` cleared that review. The last pass confirmed
 that a concurrent editor save survives the Git checks. All seven file tests
 passed on that source. The rollout order is recorded in the
 [website guide](../website/README.md). Classroom-scale cover load has not been
 measured.
+
+A fresh GPT-6.2 Astra review at high reasoning found three issues, fixed in
+`a651ada53`: retained local-only details could differ from the published commit,
+an adopted ZeroHub title could disappear from the form, and switching tabs
+could discard an in-progress draft. The first re-review caught that Git can
+check out a committed LF manifest with CRLF line endings. The targeted re-review
+of `b8ff5ca00` cleared all findings. On that revision, 232 focused tests and
+22 PostgreSQL listing tests passed, with one environment skip in the focused
+suite. Website typecheck and the browser-tools baseline check passed. Real Git
+exercised Windows-style line endings on macOS, and the editor API test checked
+retention while the webview is hidden.
+
+# Compact Game Jam calendar in the main card — 2026-12-03
+
+The Game Jam detail card shows Sunday-first month grids with subdued weekends,
+one Lucide icon per milestone date, and a clock for submissions close. Dates
+and details appear on hover, keyboard focus or tap. Today is outlined within
+a visible month. A configured late cutoff appears under Theme and rules.
+
+GPT-6.1 Sol at medium reasoning reviewed the local diff and reproduced a skipped
+month in a long schedule. The targeted review confirmed that adjacent months
+remain browsable and a month without milestones has a keyboard entry point.
+A second targeted review cleared the heading contrast adjustment. Reviewed
+final source and test diff `682a863d`. Browser and build evidence is
+recorded in [verification](VERIFICATION.md#compact-game-jam-calendar-in-the-main-card--2026-12-03).
 
 # Game Jam organizer controls in the card — 2026-12-03
 

@@ -1,105 +1,192 @@
 'use client';
 
-import {memo, useMemo} from 'react';
+import {memo, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent} from 'react';
+import {Icon} from './Icon';
 
 const DAY = 86_400_000;
-const WEEK = 7 * DAY;
-const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+// The first milestone wins the icon. Details always list every milestone in time order.
 const milestones = [
-  ['registrationOpensAt', 'Reg. opens', 'Registration opens'],
-  ['registrationClosesAt', 'Reg. closes', 'Registration closes'],
-  ['startsAt', 'Starts', 'Jam starts'],
-  ['submissionsOpenAt', 'Publish opens', 'Submissions open'],
-  ['testPublishDueAt', 'Test publish', 'Test publish due'],
-  ['submissionsCloseAt', 'Due', 'Submissions due'],
-  ['galleryRevealAt', 'Play Jams', 'Play Jams opens'],
-  ['lateSubmissionsCloseAt', 'Late submissions due', 'Late submissions due'],
+  ['submissionsCloseAt', 'Submissions close', 'clock'],
+  ['testPublishDueAt', 'Test publish due', 'upload'],
+  ['startsAt', 'Jam starts', 'flag'],
+  ['galleryRevealAt', 'Gallery opens', 'play'],
+  ['registrationClosesAt', 'Registration closes', 'square-off'],
+  ['registrationOpensAt', 'Registration opens', 'square-arrow-right-enter'],
+  ['submissionsOpenAt', 'Submissions open', 'upload'],
 ] as const;
+
+const dayLabel = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC', weekday: 'long', month: 'short', day: 'numeric',
+});
+const monthLabel = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC', month: 'long', year: 'numeric',
+});
+
+function dateFormatter(timezone: string) {
+  return new Intl.DateTimeFormat('en-US', {timeZone: timezone, year: 'numeric', month: 'numeric', day: 'numeric'});
+}
 
 function dateNumber(value: number, formatter: Intl.DateTimeFormat) {
   const parts = Object.fromEntries(formatter.formatToParts(value).map(part => [part.type, part.value]));
   return Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day));
 }
 
-function weekStart(day: number) {
-  return day - ((new Date(day).getUTCDay() + 6) % 7) * DAY;
+function makeCalendar(schedule: Record<string, string>, timezone: string) {
+  const dateFormat = dateFormatter(timezone);
+  const timeFormat = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone, hour: 'numeric', minute: '2-digit', hour12: true, timeZoneName: 'short',
+  });
+  const byDay = new Map<number, {icon: typeof milestones[number][2]; events: CalendarEvent[]}>();
+  for (const [key, label, icon] of milestones) {
+    const iso = schedule[key];
+    const timestamp = Date.parse(iso);
+    if (!Number.isFinite(timestamp)) continue;
+    const day = dateNumber(timestamp, dateFormat);
+    const group = byDay.get(day) ?? {icon, events: []};
+    group.events.push({label, iso, timestamp, time: timeFormat.format(timestamp)});
+    byDay.set(day, group);
+  }
+  for (const group of byDay.values()) group.events.sort((a, b) => a.timestamp - b.timestamp);
+  if (!byDay.size) return {firstMonth: 0, monthCount: 0, byDay};
+  const first = new Date(Math.min(...byDay.keys()));
+  const last = new Date(Math.max(...byDay.keys()));
+  const monthCount = (last.getUTCFullYear() - first.getUTCFullYear()) * 12
+    + last.getUTCMonth() - first.getUTCMonth() + 1;
+  return {firstMonth: first.setUTCDate(1), monthCount, byDay};
 }
 
-const dayLabel = new Intl.DateTimeFormat('en-US', {timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric'});
-const rangeLabel = new Intl.DateTimeFormat('en-US', {timeZone: 'UTC', month: 'short', day: 'numeric'});
+type CalendarEvent = {label: string; iso: string; timestamp: number; time: string};
+type CalendarDays = ReturnType<typeof makeCalendar>['byDay'];
+type Detail = {day: number; source: 'hover' | 'focus' | 'tap'};
 
-export function jamCalendarToday(now: number, timezone: string) {
-  return dateNumber(now, new Intl.DateTimeFormat('en-US', {timeZone: timezone, year: 'numeric', month: 'numeric', day: 'numeric'}));
-}
-
-export const JamCalendar = memo(function JamCalendar({schedule, timezone, today}: {
+export const JamCalendar = memo(function JamCalendar({schedule, timezone}: {
   schedule: Record<string, string>;
   timezone: string;
-  today: number | null;
 }) {
-  const calendar = useMemo(() => {
-    const dateFormat = new Intl.DateTimeFormat('en-US', {timeZone: timezone, year: 'numeric', month: 'numeric', day: 'numeric'});
-    const timeFormat = new Intl.DateTimeFormat('en-US', {timeZone: timezone, hour: 'numeric', minute: '2-digit', hour12: true});
-    const dates = milestones.flatMap(([key, label, spokenLabel]) => {
-      const timestamp = Date.parse(schedule[key]);
-      // The kickoff label conveys both milestones when publishing opens at kickoff.
-      if (!Number.isFinite(timestamp) || key === 'submissionsOpenAt' && timestamp === Date.parse(schedule.startsAt)) return [];
-      const time = timeFormat.format(timestamp).replace(':00', '').replace(/\s+/g, ' ').toLowerCase();
-      return [{key, label, spokenLabel, time, day: dateNumber(timestamp, dateFormat), iso: schedule[key]}];
-    });
-    if (!dates.length) return null;
-    const first = Math.min(...dates.map(date => date.day));
-    const lastMilestone = Math.max(...dates.map(date => date.day));
-    const hasReveal = dates.some(date => date.key === 'galleryRevealAt');
-    return {dates, first: weekStart(first), last: lastMilestone + (hasReveal ? 3 * DAY : 0),
-      start: Number.isFinite(Date.parse(schedule.startsAt)) ? dateNumber(Date.parse(schedule.startsAt), dateFormat) : first,
-      due: !Number.isFinite(Date.parse(schedule.submissionsCloseAt))
-        ? lastMilestone : dateNumber(Date.parse(schedule.submissionsCloseAt), dateFormat)};
-  }, [schedule, timezone]);
-  if (!calendar) return null;
-  const {first, last, start, due, dates} = calendar;
-  const lastWeek = weekStart(last);
-  // A multi-year span remains readable and bounded around its milestones and the current week.
-  const weeks = lastWeek - first < 52 * WEEK
-    ? Array.from({length: (lastWeek - first) / WEEK + 1}, (_, index) => first + index * WEEK)
-    : [...new Set([first, lastWeek, ...dates.map(date => weekStart(date.day)),
-      ...(today !== null && today >= first && today <= last ? [weekStart(today)] : [])])].sort((a, b) => a - b);
+  const {firstMonth, monthCount, byDay} = useMemo(() => makeCalendar(schedule, timezone), [schedule, timezone]);
+  const [page, setPage] = useState(0);
+  const [today, setToday] = useState<number | null>(null);
+  useEffect(() => {
+    if (!monthCount) return;
+    const formatter = dateFormatter(timezone);
+    const update = () => setToday(dateNumber(Date.now(), formatter));
+    update();
+    const timer = window.setInterval(update, 60_000);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [monthCount, timezone]);
+  if (!monthCount) return null;
+  const currentPage = Math.min(page, Math.max(0, monthCount - 2));
+  const visibleMonths = Array.from({length: Math.min(2, monthCount)}, (_, index) => {
+    const date = new Date(firstMonth);
+    return date.setUTCMonth(date.getUTCMonth() + currentPage + index);
+  });
+  const hasPrevious = currentPage > 0;
+  const hasNext = currentPage + 2 < monthCount;
 
-  return <section className="jam-calendar" aria-labelledby="jam-calendar-heading">
-    <div className="jam-calendar-heading">
-      <h2 id="jam-calendar-heading">Jam calendar</h2>
-      <span>{rangeLabel.format(first)} – {rangeLabel.format(last)} · {timezone}</span>
+  return <div className="jam-calendar" role="region" aria-label="Jam calendar" data-two-months={visibleMonths.length === 2 || undefined}>
+    {monthCount > 2 && <nav className="jam-calendar-nav" aria-label="Schedule months">
+      <button type="button" aria-label="Previous schedule month" aria-disabled={!hasPrevious}
+        onClick={() => {if (hasPrevious) setPage(currentPage - 1);}}><Icon name="chevron-left"/></button>
+      <span className="sr-only" aria-live="polite">
+        {visibleMonths.map(month => monthLabel.format(month)).join(' and ')}
+      </span>
+      <button type="button" aria-label="Next schedule month" aria-disabled={!hasNext}
+        onClick={() => {if (hasNext) setPage(currentPage + 1);}}><Icon name="chevron-right"/></button>
+    </nav>}
+    <div className="jam-calendar-months">
+      {visibleMonths.map(month => <CalendarMonth key={month} month={month} byDay={byDay} today={today}/>)}
     </div>
-    <table aria-label="Jam dates by week">
-      <thead><tr>{weekdays.map(day => <th scope="col" key={day}>{day}</th>)}</tr></thead>
-      <tbody>{weeks.map((week, index) => {
-        const cells = Array.from({length: 7}, (_, column) => week + column * DAY);
-        const preceding = weeks[index - 1];
-        return <CalendarWeek key={week} gap={preceding !== undefined && week - preceding > WEEK}>
-          {cells.map(day => {
-            if (day > last) return <td key={day} data-blank aria-hidden="true"/>;
-            const events = dates.filter(date => date.day === day);
-            const past = today === null || day < today;
-            if (past && day < start && !events.length) return <td key={day} data-blank aria-hidden="true"/>;
-            const open = day >= start && day <= due;
-            return <td key={day} data-open={open || undefined} data-past={past || undefined}
-              aria-current={today === day ? 'date' : undefined}>
-              <time className="jam-calendar-day" dateTime={new Date(day).toISOString().slice(0, 10)}>
-                <span aria-hidden="true">{new Date(day).getUTCDate()}</span>
-                <span className="sr-only">{dayLabel.format(day)}{past ? ', past date' : ''}{open ? ', jam open day' : ''}</span>
-              </time>
-              {events.map(event => <span className="jam-calendar-event" data-milestone={event.key} key={event.key}>
-                <span aria-hidden="true">{event.label}</span><span className="sr-only">{event.spokenLabel}</span>
-                {' '}<time dateTime={event.iso}>{event.time}</time>
-              </span>)}
-            </td>;
-          })}
-        </CalendarWeek>;
-      })}</tbody>
-    </table>
-  </section>;
+  </div>;
 });
 
-function CalendarWeek({gap, children}: {gap: boolean; children: React.ReactNode}) {
-  return <>{gap && <tr><td colSpan={7} className="jam-calendar-gap" aria-label="Weeks without milestones">…</td></tr>}<tr>{children}</tr></>;
+function CalendarMonth({month, byDay, today}: {month: number; byDay: CalendarDays; today: number | null}) {
+  const id = useId();
+  const region = useRef<HTMLDivElement>(null);
+  const monthDate = new Date(month);
+  const end = monthDate.setUTCMonth(monthDate.getUTCMonth() + 1);
+  const firstWeekday = new Date(month).getUTCDay();
+  const weeks = Math.ceil((firstWeekday + (end - month) / DAY) / 7);
+  const milestoneDates = [...byDay.keys()].filter(day => day >= month && day < end);
+  const firstMilestone = milestoneDates.length ? Math.min(...milestoneDates) : month;
+  const firstFocus = today !== null && today >= month && today < end ? today : firstMilestone;
+  const [focusedDay, setFocusedDay] = useState<number | null>(null);
+  const [detail, setDetail] = useState<Detail | null>(null);
+
+  useEffect(() => {
+    if (!detail) return;
+    const escape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') setDetail(null);
+    };
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !region.current?.contains(event.target)) setDetail(null);
+    };
+    document.addEventListener('keydown', escape);
+    document.addEventListener('pointerdown', outside);
+    return () => {
+      document.removeEventListener('keydown', escape);
+      document.removeEventListener('pointerdown', outside);
+    };
+  }, [detail]);
+
+  function moveFocus(event: KeyboardEvent<HTMLButtonElement>, day: number, column: number) {
+    const offsets: Record<string, number> = {
+      ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7, Home: -column, End: 6 - column,
+    };
+    const offset = offsets[event.key];
+    if (offset === undefined) return;
+    event.preventDefault();
+    const target = Math.max(month, Math.min(end - DAY, day + offset * DAY));
+    region.current?.querySelector<HTMLButtonElement>(`[data-calendar-day="${target}"]`)?.focus();
+  }
+
+  return <div className="jam-calendar-month" ref={region}
+    onPointerLeave={() => setDetail(current => current?.source === 'hover' ? null : current)}
+    onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setDetail(current => current?.source === 'hover' ? current : null);
+    }}>
+    <h2 id={id}>{monthLabel.format(month)}</h2>
+    <table role="grid" aria-labelledby={id}>
+      <thead><tr>{weekdays.map((weekday, column) =>
+        <th scope="col" key={weekday} aria-label={weekday} data-weekend={column === 0 || column === 6 || undefined}>
+          {weekday[0]}
+        </th>)}</tr></thead>
+      <tbody>{Array.from({length: weeks}, (_, week) => <tr key={week}>
+        {weekdays.map((weekday, column) => {
+          const day = month + (week * 7 + column - firstWeekday) * DAY;
+          if (day < month || day >= end) return <td key={weekday} aria-hidden="true"/>;
+          const group = byDay.get(day);
+          const label = [dayLabel.format(day), ...(group?.events.map(event => `${event.label}, ${event.time}`) ?? [])].join('. ');
+          return <td key={weekday}>
+            <button type="button" className="jam-calendar-day" aria-label={label}
+              aria-current={day === today ? 'date' : undefined} tabIndex={day === (focusedDay ?? firstFocus) ? 0 : -1}
+              data-calendar-day={day} data-weekend={column === 0 || column === 6 || undefined}
+              data-milestone={group?.icon} data-detail={detail?.day === day || undefined}
+              onKeyDown={event => moveFocus(event, day, column)}
+              onPointerEnter={event => {
+                if (event.pointerType === 'mouse') setDetail({day, source: 'hover'});
+              }}
+              onFocus={event => {
+                setFocusedDay(day);
+                if (event.currentTarget.matches(':focus-visible')) setDetail({day, source: 'focus'});
+              }}
+              onClick={() => setDetail(current => current?.day === day && current.source === 'tap' ? null : {day, source: 'tap'})}>
+              {group && <Icon name={group.icon}/>}
+            </button>
+          </td>;
+        })}
+      </tr>)}</tbody>
+    </table>
+    {detail && <div className="jam-calendar-tooltip" aria-hidden="true">
+      <time dateTime={new Date(detail.day).toISOString().slice(0, 10)}>{dayLabel.format(detail.day)}</time>
+      {byDay.get(detail.day)?.events.map(event => <span key={event.label}>
+        <strong>{event.label}</strong> <time dateTime={event.iso}>{event.time}</time>
+      </span>)}
+    </div>}
+  </div>;
 }
