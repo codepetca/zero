@@ -550,9 +550,9 @@ previews are muted until the existing page-reachability check succeeds; this doe
 not verify gameplay. The screenshot opens the hosted game in a new tab. Older
 playable releases without screenshots use a Play tile. Withdrawn images remain static.
 Projects display public card information while availability checks are pending.
-Each card updates as its own check finishes. Selecting Play while a check is
-pending opens a ZeroHub page in a new tab that checks that project and opens the
-verified game or offers a retry.
+Each card updates as its own check finishes. For Browse Projects and the Jam
+gallery, guarded Play checks run before the browser receives a redirect to the
+game. If the check fails, ZeroHub shows a retry and a link back to the gallery.
 Library cards retain their text layout and usage disclosure.
 The version opens the GitHub repository;
 unversioned maintained projects link through the author instead. There is no

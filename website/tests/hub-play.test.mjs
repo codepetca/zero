@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createPlayObservationReader,hubPlayResponse} from '../lib/hub-play.mjs';
+import {hubPlayNavigationResponse} from '../lib/hub-play-navigation.mjs';
 import {projectPlayRef} from '../lib/hub-play-reference.mjs';
 import {parseProjectPlayRef} from '../lib/hub-play-selector.mjs';
 import app from '../../extension/src/github-app/config.json' with {type:'json'};
@@ -295,4 +296,90 @@ test('coalesced checks retain the actual probe start for every waiter and stored
   await check(listingRef,{observationReader:async()=>({siteStatus:'unreachable',startedAt:new Date(1000)}),
     healthStore:{recordObservation:async(_ref,value)=>writes.push(value)}});
   assert.equal(writes[0].startedAt.getTime(),1000);
+});
+
+const browserNavigation = {
+  'Sec-Fetch-Site':'same-origin','Sec-Fetch-Mode':'navigate','Sec-Fetch-Dest':'document'
+};
+
+function launchRequest(ref,{action,headers=browserNavigation,method='GET'}={}) {
+  const params = new URLSearchParams({ref});
+  if (action) params.set('action',action);
+  return new Request('https://zero.example/hub/play?' + params,{headers,method});
+}
+
+test('published projects and Jam entries redirect without rendering a launcher document',async()=>{
+  const row = {eventId:'jam-1',participantId:'7',revision:'b'.repeat(64),
+    repository:{id:'11',ownerId:'7',fullName:'student/sample'},demoUrl:canonical};
+  const jamRef = projectPlayRef('jam',row);
+  const counts = [];
+  const resolve = request => hubPlayResponse(request,{...options(),
+    jamServiceReader:async()=>({readPublicPlayEntry:async()=>row}),
+    jamPagesReader:async()=>({status:'verified',pagesUrl:canonical,repositoryId:'11',ownerId:'7'})
+  });
+  for (const [ref,action,destination] of [[listingRef,null,canonical],[projectRef,null,canonical],
+    [jamRef,null,canonical],[jamRef,'source',repositoryUrl]]) {
+    const response = await hubPlayNavigationResponse(launchRequest(ref,{action}),{
+      resolve,onOpen:request=>counts.push(request)
+    });
+    assert.equal(response.status,302);
+    assert.equal(response.headers.get('location'),destination);
+    assert.equal(response.headers.get('cache-control'),'no-store');
+    assert.equal(response.headers.get('referrer-policy'),'no-referrer');
+    assert.equal(await response.text(),'');
+  }
+  assert.deepEqual(await Promise.all(counts.map(request=>request.json())),[{ref:listingRef},{id:project.id}]);
+});
+
+test('launch errors retain retry and never redirect externally from invalid or withdrawn references',async()=>{
+  let opens = 0;
+  const onOpen = () => { opens++; };
+  const invalid = new Request('https://zero.example/hub/play?ref='+listingRef+'&url=https://elsewhere.example/');
+  const result = await hubPlayNavigationResponse(invalid,{
+    onOpen,resolve:()=>assert.fail('Invalid query must not reach the resolver')
+  });
+  assert.equal(result.headers.get('location'),'/hub/play/unavailable');
+  for (const [overrides,offline] of [
+    [{getStore:()=>({listedForPlay:async()=>[],stillListed:async()=>[]})},false],
+    [{observationReader:async()=>({siteStatus:'unreachable'})},true],
+    [{visibilityReader:async()=>visible(true)},false]
+  ]) {
+    const response = await hubPlayNavigationResponse(launchRequest(listingRef),{
+      onOpen,resolve:request=>hubPlayResponse(request,{...options(),...overrides})
+    });
+    const location = new URL(response.headers.get('location'),'https://zero.example');
+    assert.equal(location.pathname,'/hub/play/unavailable');
+    assert.equal(location.searchParams.get('ref'),listingRef);
+    assert.equal(location.searchParams.has('offline'),offline);
+  }
+  assert.equal(opens,0);
+});
+
+test('cross-site, prefetch, HEAD and programmatic requests do not record an open',async()=>{
+  const resolve = () => Response.json({url:canonical,siteStatus:'reachable'});
+  let opens = 0;
+  for (const [headers,method] of [
+    [{...browserNavigation,'Sec-Fetch-Site':'cross-site'},'GET'],
+    [{...browserNavigation,'Sec-Purpose':'prefetch'},'GET'],
+    [browserNavigation,'HEAD'],
+    [{...browserNavigation,'Sec-Fetch-Mode':'cors'},'GET'],
+    [{},'GET']
+  ]) {
+    const response = await hubPlayNavigationResponse(launchRequest(listingRef,{headers,method}),{
+      resolve,onOpen:()=>{ opens++; }
+    });
+    assert.equal(response.headers.get('location'),canonical);
+  }
+  assert.equal(opens,0);
+});
+
+test('open count scheduling failure leaves the verified redirect intact',async()=>{
+  let attempted = false;
+  const response = await hubPlayNavigationResponse(launchRequest(listingRef),{
+    resolve:request=>hubPlayResponse(request,options()),
+    onOpen:()=>{attempted = true;throw new Error('Metrics scheduler unavailable');}
+  });
+  assert.equal(attempted,true);
+  assert.equal(response.status,302);
+  assert.equal(response.headers.get('location'),canonical);
 });

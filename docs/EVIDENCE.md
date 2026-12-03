@@ -1,3 +1,17 @@
+# Direct ZeroHub game launch — 2026-12-03
+
+Browse Projects and the Game Jam gallery now share an HTTP redirect to the
+verified destination. If Play cannot open the game, the recovery page offers a
+retry and a return link. The availability and visibility checks run before the
+redirect, and eligible aggregate count writes run after it.
+
+GPT-6.2 Sol at high reasoning reviewed the source and then two remediation
+deltas. The review caught a counter scheduling error that could prevent a launch,
+a Node 22.0 compatibility issue, stale documentation, and two test assertions
+that needed to run outside the counter error handler. The final test delta
+`79d61220` cleared the remaining finding. See [verification](VERIFICATION.md#direct-zerohub-game-launch--2026-12-03).
+Local source only.
+
 # Game Jam gallery and Play availability — 2026-12-02
 
 The local `codex/fast-jam-gallery` change starts at `edf21b666`. The Game Jam

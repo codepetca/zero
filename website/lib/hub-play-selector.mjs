@@ -15,3 +15,11 @@ export function parseProjectPlayRef(value) {
         !/^[1-9][0-9]{0,18}(?![\s\S])/.test(runId) || BigInt(runId) > 9223372036854775807n)) return null;
   return {lane,id,runId};
 }
+
+export function parseHubPlayQuery(query) {
+  const ref = query.get('ref'), parsed = parseProjectPlayRef(ref);
+  const action = query.get('action');
+  if (!parsed || query.size !== (action ? 2 : 1) ||
+      action && (parsed.lane !== 'jam' || !['source','demo'].includes(action))) return null;
+  return {...parsed,ref,action};
+}

@@ -1,3 +1,24 @@
+# Direct ZeroHub game launch — 2026-12-03
+
+Chrome reproduced the ZeroHub loading document from a live Browse Projects
+card and a live Game Jam card. The same cards opened their GitHub Pages games
+through the local redirect handler with fixture authority and a 1.8-second
+availability delay. Both responses were empty HTTP 302 redirects and both
+games rendered their canvases. A separate same-origin anchor check reached the
+counter callback in Chrome and WebKit. The browser checks used fixture counts.
+
+At 320 CSS pixels in WebKit, the local Next.js recovery page fit the viewport,
+showed the Jam return link and retried the same reference with Enter. The retry
+target met the website's 44 px default. Focused tests covered published and
+maintained Play, Game Jam Play and source, invalid and hidden requests, and
+counter scheduling failure. The browser tools matched the reviewed baseline
+and `origin/main`.
+
+DevQ job 1618 passed website typecheck, the production build, the function
+bundle audit and traced runtime checks. The website suite passed 975 tests
+with four skips. The final assertion-only review delta also passed all 40
+focused tests.
+
 # ZeroHub homepage and downloads — 2026-12-03
 
 [PR #478](https://github.com/codepetca/zero/pull/478) moves the existing
