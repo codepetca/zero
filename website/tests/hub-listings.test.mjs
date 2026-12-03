@@ -554,3 +554,16 @@ test('adopting a repository title clears the legacy override and fences subseque
   await store.savePublication('6',1,{...receipt,title:'Formatted Default',author:'student',repositoryTitle:false,runId:'322',runCreatedAt:new Date('2026-11-11T15:00:00Z')});
   assert.doesNotMatch(calls.find(call=>call.sql.startsWith('INSERT')).sql,/display_title=NULL/);
 });
+
+test('ordinary discovery returns protected artwork independent of canonical Play eligibility',async()=>{
+  const entry={...receipt,accountId:'6',order:'1',title:'Custom Game',author:'student',pagesUrl:'https://games.example.com/'};
+  const response=await hubPublicListingsResponse(new Request(origin+'/api/hub/listings/discover'),{
+    env,getStore:()=>({discover:async()=>[entry],stillListed:async entries=>entries}),
+    visibilityReader:async()=>null,destinationReader:async()=>true,playReader:async()=>undefined
+  });
+  assert.equal(response.status,200);
+  const {projects}=await response.json();
+  assert.equal(projects.length,1);
+  assert.equal(projects[0].pagesUrl,undefined);
+  assert.equal(projects[0].thumbnail,`/api/hub/listings/thumbnail/21/${commit}`);
+});

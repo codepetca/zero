@@ -3210,7 +3210,7 @@ function activate(context, services = {}) {
     await check();
     const details = await readPublishDetails(root);
     const savedTitle = !webOnly
-      ? (jam ? jam.projectTitle : await readLegacyHubTitle({authentication:auth,ticket,repositoryId:target?.repositoryId,signal}))
+      ? (jam ? jam.projectTitle : await readLegacyHubTitle({authentication:auth,ticket,repositoryId:target?.repositoryId,signal,request:services.hubListingRequest}))
       : undefined;
     await check();
     const title = details.title === undefined ? (savedTitle ?? generatedTitle) : (details.title ?? generatedTitle);
@@ -3224,6 +3224,17 @@ function activate(context, services = {}) {
     const assertReview = async () => {
       await check();
       if (!matches(await github.prepareUpload(root),[...identity,'status','fingerprint'])) throw changed();
+    };
+    const assertWriteTarget = async () => {
+      await core.assertRepositoryRoot(root);
+      await github.assertNoUrlRewrites(root,core.git);
+      const [branch, head, fetchUrl, pushUrl] = await Promise.all([
+        core.currentBranch(root,core.git),core.git(root,['rev-parse','--verify','HEAD']),
+        core.git(root,['remote','get-url','--all','origin']),core.git(root,['remote','get-url','--push','--all','origin'])
+      ]);
+      if (branch !== plan.branch || head !== plan.head || core.parseRepositoryUrl(fetchUrl).remote !== plan.remote ||
+          core.parseRepositoryUrl(pushUrl).remote !== plan.remote) throw changed();
+      await check();
     };
     await assertReview();
     if (!changes.length) return {sha:plan.head};
@@ -3242,7 +3253,10 @@ function activate(context, services = {}) {
     if (ignored) throw new Error('Allow Git to track your zerohub publish files before choosing Publish again.');
     await assertReview();
     if ((await dirtyProjectDocuments(vscode,root)).length) throw changed();
-    await writePublishDetails(root,changes,check);
+    await commitProvenance.withLocalMutation(root,binding=>writePublishDetails(root,changes,async()=>{
+      await assertWriteTarget();
+      binding.assertCurrentNow();
+    }));
     const next = await github.prepareUpload(root);
     if (!matches(next,identity) || next.changes.length !== paths.length ||
         paths.some(filename => !next.changes.some(change => change.path === filename))) throw changed();
@@ -3253,7 +3267,7 @@ function activate(context, services = {}) {
     return {sha:result.head};
   }
   let reportPublishStage='unknown';
-  const webPublish=createWebPublishCommands(vscode,{gameJam,reviewPublishDetails,onToolingDecision:handleBrowserToolingDecision,onReportStage:stage=>{reportPublishStage=stage;problemReporter.breadcrumb('publish',stage,'started');},onReportFailure:(error,root)=>problemReporter.failure(error,'publish',reportPublishStage,root),onReportSuccess:(root,stage)=>{void problemReporter.success('publish',root,stage).catch(()=>{});},project,assertProjectNow:assertGitProjectNow,connectedRepository:()=>repository,authentication:auth,repositories,isSimulation:root=>uploadMode(root)!=='live',isBusy,setBusy:value=>{publishingWeb=value;refresh();},setState:text=>{state=text;refresh();},setProgress:value=>{publishProgress=value;refresh();},output,listPublication:createHubPublishListing(auth),workspaceState:context.workspaceState,cacheRoot:webCacheRoot,localBuild:options=>savedBuilder.ensureValidatedExport({...options,explicitAction:true}),validateExport:validateWithSavedProject,beforeBuildReview:(root,{signal})=>updateProject(root,{signal,required:true,automaticRepair:true}),assertBuildInputsAtCommit:savedBuilder.assertBuildInputsAtCommit,uploadChanges:(uploadAuth,options)=>uploadProject(uploadAuth,options)});
+  const webPublish=createWebPublishCommands(vscode,{gameJam,reviewPublishDetails,onToolingDecision:handleBrowserToolingDecision,onReportStage:stage=>{reportPublishStage=stage;problemReporter.breadcrumb('publish',stage,'started');},onReportFailure:(error,root)=>problemReporter.failure(error,'publish',reportPublishStage,root),onReportSuccess:(root,stage)=>{void problemReporter.success('publish',root,stage).catch(()=>{});},project,assertProjectNow:assertGitProjectNow,connectedRepository:()=>repository,authentication:auth,repositories,isSimulation:root=>uploadMode(root)!=='live',isBusy,setBusy:value=>{publishingWeb=value;refresh();},setState:text=>{state=text;refresh();},setProgress:value=>{publishProgress=value;refresh();},output,listPublication:createHubPublishListing(auth,services.hubListingRequest),workspaceState:context.workspaceState,cacheRoot:webCacheRoot,localBuild:options=>savedBuilder.ensureValidatedExport({...options,explicitAction:true}),validateExport:validateWithSavedProject,beforeBuildReview:(root,{signal})=>updateProject(root,{signal,required:true,automaticRepair:true}),assertBuildInputsAtCommit:savedBuilder.assertBuildInputsAtCommit,uploadChanges:(uploadAuth,options)=>uploadProject(uploadAuth,options)});
   Object.assign(actions,webPublish.commands);
   context.subscriptions.push(...webPublish.disposables);
   const sharingHandoff=async(root,action)=>{

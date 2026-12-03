@@ -49,3 +49,15 @@ test('thumbnail identity readers refuse other paths and changed blobs',async()=>
   assert.equal(await readVerifiedProjectThumbnail({repositoryFullName,commitSha,path:'zerohub/thumbnail.png',sha:'b'.repeat(40)},
     {fetchImpl:async()=>Response.json(file('bad image','zerohub/thumbnail.png'))}),null);
 });
+
+
+test('GitHub wrapped padded Base64 with trailing LF decodes before canonical/blob validation',async()=>{
+  const details={schema:1,title:'Wrapped title!'};
+  const fetcher=reader(details,{change:entry=>{
+    assert.match(entry.content,/=$/);
+    return {...entry,content:entry.content.match(/.{1,12}/g).join('\r\n')+'\n'};
+  }});
+  assert.deepEqual(await readVerifiedProjectPublishDetails({repositoryFullName,commitSha,...fetcher}),{title:'Wrapped title!'});
+  for(const content of ['YQ=','YQ===','YQ==x','YR==','YQ== '])
+    await assert.rejects(readVerifiedProjectPublishDetails({repositoryFullName,commitSha,...reader(details,{change:entry=>({...entry,content})})}));
+});

@@ -18,12 +18,13 @@ function png(width, height = width) {
 
 const env = {ZERO_HUB_LISTINGS_ENABLED:'1'};
 const commit = 'a'.repeat(40), repositoryId = '123';
-const listed = {repositoryUrl:'https://github.com/Student/space-game', pagesUrl:'https://student.github.io/space-game/'};
-function serve({entry = listed, body = png(256), status = 200, headers = {}} = {}) {
+const listed = {repositoryId,accountId:'6',commit,runId:'321',order:'1234',repositoryUrl:'https://github.com/Student/space-game', pagesUrl:'https://student.github.io/space-game/'};
+function serve({entry = listed, body = png(256), status = 200, headers = {}, destinationReader=async()=>true, visibilityReader=async()=>null, afterFetch, currentEntry} = {}) {
   const requests = [];
-  const getStore = () => ({listedPublication:async (...args) => { requests.push(['store', ...args]); return entry; }});
-  const fetchImpl = async (url, options) => { requests.push(['fetch', url, options.redirect]); assert.equal(options.headers,undefined); return new Response(body, {status, headers}); };
-  return {requests, response:hubListingThumbnailResponse(new Request('https://zero.codepet.ca/x'), {repositoryId, commit}, {env, getStore, fetchImpl})};
+  let reads=0;
+  const getStore = () => ({listedPublication:async (...args) => { requests.push(['store', ...args]); return reads++===0||currentEntry===undefined?entry:currentEntry; }});
+  const fetchImpl = async (url, options) => { requests.push(['fetch', url, options.redirect]); assert.equal(options.headers,undefined); afterFetch?.(); return new Response(body, {status, headers}); };
+  return {requests, response:hubListingThumbnailResponse(new Request('https://zero.codepet.ca/x'), {repositoryId, commit}, {env, getStore, fetchImpl,destinationReader,visibilityReader})};
 }
 
 test('a listed app serves its checked artwork from the exact published GitHub commit', async () => {
@@ -31,10 +32,10 @@ test('a listed app serves its checked artwork from the exact published GitHub co
   const result = await response;
   assert.equal(result.status, 200);
   assert.equal(result.headers.get('content-type'), 'image/png');
-  assert.match(result.headers.get('cache-control'), /s-maxage=86400/);
+  assert.equal(result.headers.get('cache-control'),'no-store');
   assert.equal(result.headers.get('x-content-type-options'), 'nosniff');
   assert.deepEqual(Buffer.from(await result.arrayBuffer()), png(256));
-  assert.deepEqual(requests, [['store', repositoryId, commit], ['fetch', 'https://raw.githubusercontent.com/Student/space-game/'+commit+'/zerohub/thumbnail.png', 'error']]);
+  assert.deepEqual(requests, [['store', repositoryId, commit], ['fetch', 'https://raw.githubusercontent.com/Student/space-game/'+commit+'/zerohub/thumbnail.png', 'error'],['store', repositoryId, commit]]);
 });
 
 test('missing, invalid, oversized or unlisted thumbnails are 404s for the pattern fallback', async () => {
@@ -50,7 +51,7 @@ test('missing, invalid, oversized or unlisted thumbnails are 404s for the patter
   for (const {response, requests} of cases) {
     const result = await response;
     assert.equal(result.status, 404);
-    assert.match(result.headers.get('cache-control'), /s-maxage=3600/);
+    assert.equal(result.headers.get('cache-control'),'no-store');
     assert.ok(requests.filter(item => item[0] === 'fetch').every(item => item[1].startsWith('https://raw.githubusercontent.com/Student/space-game/'+commit+'/')));
   }
   const invalid = await hubListingThumbnailResponse(new Request('https://zero.codepet.ca/x'), {repositoryId:'0', commit}, {env, getStore:() => assert.fail('no lookup')});
@@ -81,4 +82,32 @@ test('the default pattern is a deterministic mirrored block grid seeded by usern
 test('verified custom Pages publications use the same fixed commit image endpoint',async()=>{
   const {response}=serve({entry:{...listed,pagesUrl:'https://games.example.com/'}});
   assert.equal((await response).status,200);
+});
+
+
+test('direct stale thumbnail URLs honor initial/fresh holds, owner binding and concurrent unlisting',async()=>{
+  const decision=held=>({revision:commit,observedAt:Date.now(),isHeld:()=>held});
+  const held=serve({visibilityReader:async()=>decision(true)});
+  assert.equal((await held.response).status,404);
+  assert.equal(held.requests.some(item=>item[0]==='fetch'),false);
+  let read=0;
+  const newlyHeld=serve({visibilityReader:async()=>decision(read++>0)});
+  const transferred=serve({destinationReader:async entry=>{
+    assert.equal(entry.repositoryId,repositoryId);assert.equal(entry.accountId,'6');return false;
+  }});
+  const unlisted=serve({currentEntry:null});
+  const reassigned=serve({currentEntry:{...listed,accountId:'7'}});
+  const replaced=serve({currentEntry:{...listed,order:'1235'}});
+  for(const result of [newlyHeld,transferred,unlisted,reassigned,replaced]){
+    const response=await result.response;
+    assert.equal(response.status,404);
+    assert.equal(response.headers.get('cache-control'),'no-store');
+  }
+});
+
+test('missing art skips GitHub ownership checks and every response disables caching',async()=>{
+  const {response}=serve({status:404,destinationReader:async()=>assert.fail('no image to authorize')});
+  const missing=await response;
+  assert.equal(missing.status,404);
+  assert.equal(missing.headers.get('cache-control'),'no-store');
 });

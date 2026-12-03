@@ -1,5 +1,6 @@
 import {JamError, fail, object, keys, text, httpsUrl, manifestData, hostedManifestData} from './manifest.mjs';
 export {JamError, fail, object, keys, text, httpsUrl, manifestData, hostedManifestData} from './manifest.mjs';
+import publishRules from '../extension/src/project-publish-details.js';
 import {createHash} from 'node:crypto';
 import {acceptsGameJamEntryRevision, onTimePages} from './winner.mjs';
 
@@ -161,10 +162,18 @@ export function validateState(state, id, limit = LIMITS, {enforceReserve=true} =
         if(Object.hasOwn(entry,'publishDetails')) {
           const original=entry.status==='withdrawn'?history.slice(0,index).find(item=>item.status==='active'&&item.revision===entry.previousRevision):entry;
           if(state.accepted?.manifest.type!=='game'||!original?.publicationReceipt||
-              entry.status==='withdrawn'&&canonical(entry.publishDetails)!==canonical(original.publishDetails)||
-              entry.publishDetails.titleSource==='repository'&&entry.title!==original.title)throw Error();
+              entry.status==='withdrawn'&&canonical(entry.publishDetails)!==canonical(original.publishDetails))throw Error();
           publicationDetailsData(entry.publishDetails,repo,original.publicationReceipt.commit);
-          if(entry.publishDetails.titleSource==='repository'&&projectTitleData(entry.title)!==entry.title)throw Error();
+          if(entry.publishDetails.titleSource==='repository'&&(!publishRules.validPublishTitle(original.title)||original.title.trim()!==original.title))throw Error();
+          if(entry.status==='withdrawn') {
+            // The prior writer copied the current registration override into
+            // its withdrawal and omitted the receipt. Only the title may vary;
+            // every accepted publication fact must still match the original.
+            const {publicationReceipt:originalReceipt,...originalFields}=submissionFields(original);
+            const {publicationReceipt:withdrawnReceipt,...withdrawnFields}=submissionFields(entry);
+            if(entry.title!==original.title&&projectTitleData(entry.title)!==entry.title||
+                canonical(originalFields)!==canonical(withdrawnFields))throw Error();
+          }
         }
         if(Object.hasOwn(entry,'publicationReceipt')) {
           const receipt=publicationReceiptData(entry.publicationReceipt);

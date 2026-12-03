@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {approved,fixture,legacyProposal,manifest,maintainer,NEXT_COMMIT,hostedManifest,participant,creator,verifiedPages} from '../../jams/test/fixtures.mjs';
@@ -502,4 +503,31 @@ test('a name retained by an older unlink writer leaves the Jam readable without 
   const managed=await service.readEditorJoin(id,participant);
   assert.deepEqual(managed.projectNames[repositoryId],{title:'Project',previousTitle:''});
   assert.equal(managed.registration.projectTitles,undefined);
+});
+
+
+test('desktop publication accepts a verified 61-emoji repository title through HTTP and durable Game Jam projections',async()=>{
+ const f=fixture(),{service,store,setTime}=f,event=await register(service,creator,'unicode-title-event');
+ const title='😀'.repeat(61),bytes=Buffer.from(JSON.stringify({schema:1,title}));
+ const sha=createHash('sha1').update(Buffer.from(`blob ${bytes.length}\0`)).update(bytes).digest('hex');
+ const github=transport(participant,url=>{
+  if(url.endsWith('/pages'))return Response.json({html_url:pagesUrl,public:true,build_type:'workflow'});
+  if(url.endsWith('/actions/runs/'+runId))return Response.json(workflowRun);
+  assert.fail('Unexpected GitHub URL '+url);
+ });
+ const options={env,service,fetchImpl:async(url,init)=>{
+  if(url===`https://api.github.com/repos/student/project/contents/zerohub/project.json?ref=${commit}`)
+   return Response.json({type:'file',path:'zerohub/project.json',sha,size:bytes.length,encoding:'base64',content:bytes.toString('base64')});
+  return github(url,init);
+ },readPublishedMarker:async()=>new Response(commit+'\n'+runId)};
+ const body={operationId:'unicode-title-submit',revision:event.revision,repositoryId,pagesUrl,commit,runId,entryRevision:''};
+ const submit=()=>postDesktopJamSubmitResponse(desktopRequest('/api/desktop/jams/'+event.eventId+'/submit',{body}),event.eventId,options);
+ const response=await submit();assert.equal(response.status,200,await response.clone().text());
+ const accepted=await response.json();assert.equal(accepted.status,'submitted');
+ assert.equal(store.records.get(event.eventId).state.entries[participant.id][0].title,title);
+ assert.equal((await service.readEditorJoin(event.eventId,participant)).projectNames[repositoryId].title,title);
+ assert.equal((await service.projectDestination(repositoryId,participant)).destination.projectTitle,title);
+ setTime('2030-01-05T00:00:00Z');
+ assert.equal((await service.readGalleryCards(event.eventId,undefined,{offset:0})).galleryCards[0].title,title);
+ assert.deepEqual(await (await submit()).json(),accepted);
 });

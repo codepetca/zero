@@ -21,13 +21,16 @@ async function detailsDirectory(root) {
   return {directory, stat};
 }
 
-async function readLeaf(root, relative) {
+async function readLeaf(root, relative, optionalCover = false) {
   if (!(await detailsDirectory(root)).stat) return;
   const filename = path.join(root, relative);
   let expected;
   try { expected = await fs.lstat(filename); }
   catch (error) { if (error.code === 'ENOENT') return; throw error; }
-  if (!expected.isFile()) throw new Error(`Use a regular file for ${relative} before publishing.`);
+  if (!expected.isFile()) {
+    if (optionalCover) return null;
+    throw new Error(`Use a regular file for ${relative} before publishing.`);
+  }
   const handle = await fs.open(filename, constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0));
   try {
     const actual = await handle.stat();
@@ -46,7 +49,7 @@ async function readLeaf(root, relative) {
 }
 
 async function readPublishDetails(root) {
-  const [metadata, image] = await Promise.all([readLeaf(root, DETAILS_PATH), readLeaf(root, THUMBNAIL_PATH)]);
+  const [metadata, image] = await Promise.all([readLeaf(root, DETAILS_PATH),readLeaf(root, THUMBNAIL_PATH,true)]);
   return {
     metadata, image,
     title:metadata ? parsePublishDetails(metadata).title : undefined,
@@ -61,8 +64,10 @@ function publishDetailsChanges(before, selected, {title, generatedTitle}) {
     bytes:encodePublishDetails(choice === generatedTitle ? null : choice)});
   if (selected.thumbnail && (!Buffer.isBuffer(selected.thumbnail) || !checkThumbnail(selected.thumbnail).valid))
     throw new Error('Choose a valid square PNG to publish as your cover.');
-  if (!sameBytes(before.thumbnail, selected.thumbnail))
+  if (!sameBytes(before.thumbnail, selected.thumbnail)) {
+    if (before.image === null) throw new Error(`Move the existing ${THUMBNAIL_PATH} out of the way before choosing a new cover.`);
     changes.push({path:THUMBNAIL_PATH, before:before.image, bytes:selected.thumbnail});
+  }
   return changes;
 }
 
@@ -74,28 +79,38 @@ async function writePublishDetails(root, changes, assertCurrent) {
     await fs.mkdir(directory);
   }
   const reviewedDirectory = (await detailsDirectory(root)).stat;
-  for (const change of changes) {
-    const target = path.join(root, change.path);
-    const verify = async () => {
-      await assertCurrent();
-      const current = (await detailsDirectory(root)).stat;
-      if (!current || current.dev !== reviewedDirectory.dev || current.ino !== reviewedDirectory.ino ||
-          !sameBytes(await readLeaf(root, change.path), change.before)) throw changed();
-    };
-    await verify();
-    if (!change.bytes) {
-      await fs.unlink(target);
-      continue;
+  const verify = async change => {
+    const current = (await detailsDirectory(root)).stat;
+    if (!current || current.dev !== reviewedDirectory.dev || current.ino !== reviewedDirectory.ino ||
+        !sameBytes(await readLeaf(root, change.path), change.before)) throw changed();
+    await assertCurrent();
+  };
+  for (const change of changes) await verify(change);
+  let written = 0;
+  try {
+    for (const change of changes) {
+      const target = path.join(root,change.path);
+      if (!change.bytes) {
+        await verify(change);
+        await fs.unlink(target);
+        written++;
+        continue;
+      }
+      const scratch = path.join(directory,`.zero-details-${crypto.randomUUID()}.tmp`);
+      try {
+        await verify(change);
+        await fs.writeFile(scratch,change.bytes,{flag:'wx'});
+        await verify(change);
+        if (change.before) await fs.rename(scratch,target);
+        else await fs.link(scratch,target);
+        written++;
+      } finally {
+        await fs.unlink(scratch).catch(error => { if (error.code !== 'ENOENT') throw error; });
+      }
     }
-    const scratch = path.join(directory, `.zero-details-${crypto.randomUUID()}.tmp`);
-    try {
-      await fs.writeFile(scratch, change.bytes, {flag:'wx'});
-      await verify();
-      if (change.before) await fs.rename(scratch, target);
-      else await fs.link(scratch, target);
-    } finally {
-      await fs.unlink(scratch).catch(error => { if (error.code !== 'ENOENT') throw error; });
-    }
+  } catch (cause) {
+    if (written) throw new Error('Some publish details were saved locally. Review them in Source Control before publishing again.',{cause});
+    throw cause;
   }
 }
 

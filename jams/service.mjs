@@ -96,7 +96,10 @@ function retainProjectHold(state,repositoryId) {
   if(!retired.includes(repositoryId)) retired.push(repositoryId);
 }
 function entryWithProjectTitle(state,entry) {
-  if(entry?.publishDetails?.titleSource==='repository')return entry;
+  if(entry?.publishDetails?.titleSource==='repository') {
+    const original=entry.status==='withdrawn'&&state.entries[entry.participantId]?.find(item=>item.status==='active'&&item.revision===entry.previousRevision);
+    return original?{...entry,title:original.title}:entry;
+  }
   const title=entry?.repository&&state.registrations[entry.participantId]?.projectTitles?.[entry.repository.id];
   return title?{...entry,title}:entry;
 }
@@ -637,11 +640,11 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
         const {title,schedule,rules,eligibility}=accepted.manifest;
         const closesAt=submissionDeadline(schedule);
         const entry=latestEntry(state,actor);
-        const savedEntry=(state.entries[actor.id]??[]).findLast(item=>item.repository?.id===repositoryId&&typeof item.title==='string');
+        const savedEntry=entryWithProjectTitle(state,(state.entries[actor.id]??[]).findLast(item=>item.repository?.id===repositoryId&&typeof item.title==='string'));
         const projectTitle=savedEntry?.publishDetails?.titleSource==='repository'?savedEntry.title:
           registration.projectTitles?.[repositoryId]??(savedEntry?.title!==savedEntry?.repository?.fullName.split('/')[1]?savedEntry?.title:undefined);
         const destination={id:state.id,title,revision:accepted.revision,
-          ...(typeof projectTitle==='string'&&projectTitle.trim()===projectTitle&&projectTitle.length<=120&&!/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(projectTitle)&&projectTitle?{projectTitle}:{}),
+          ...(typeof projectTitle==='string'&&projectTitle.trim()===projectTitle&&(savedEntry?.publishDetails?.titleSource==='repository'?publishRules.validPublishTitle(projectTitle):projectTitle.length<=120)&&!/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(projectTitle)&&projectTitle?{projectTitle}:{}),
           entryRevision:entry?.revision??'',
           projectRevision:registration.projectRevision??'',
           ...(entry?.status==='active'&&entry.repository.id!==repositoryId?{replacesProject:entry.repository.fullName}:{}),
@@ -746,7 +749,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
       ?Object.values(state.registrations).filter(item=>item.status==='joined').map(item=>({participantId:item.id,login:item.login,...progressFor(item.id)})):null;
     const projectNames=editor&&registration?.status==='joined'?Object.fromEntries(registrationRepositories(registration).map(repo=>{
       const previousTitle=registration.projectTitles?.[repo.id]??'';
-      const saved=entryHistory?.findLast(entry=>entry.repository?.id===repo.id&&entry.title);
+      const saved=entryWithProjectTitle(state,entryHistory?.findLast(entry=>entry.repository?.id===repo.id&&entry.title));
       const repositoryTitle=saved?.publishDetails?.titleSource==='repository';
       return [repo.id,{title:repositoryTitle?saved.title:previousTitle||saved?.title||publishRules.suggestedTitle(repo.fullName),previousTitle,...(repositoryTitle?{titleSource:'repository'}:{})}];
     })):null;
@@ -1085,7 +1088,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
         const project=verified.repository;
         if(!payload.publication&&history.some(item=>item.repository?.id===project.id&&item.publishDetails?.titleSource==='repository'))
           fail(409,'Publish this project from Zero to update its repository-backed details.');
-        const authored=payload.publication?history.findLast(item=>item.repository?.id===project.id&&typeof item.title==='string'):payload;
+        const authored=payload.publication?entryWithProjectTitle(next,history.findLast(item=>item.repository?.id===project.id&&typeof item.title==='string')):payload;
         const legacyAuthoredTitle=authored?.title===project.fullName.split('/')[1]?undefined:authored?.title;
         const retainedRepositoryTitle=payload.publication&&authored?.publishDetails?.titleSource==='repository';
         const acceptedDetails=retainedRepositoryTitle?{...publishDetails,titleSource:'repository'}:publishDetails;
@@ -1094,6 +1097,10 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
           description:authored?.description??'',demoUrl:payload.publication?.pagesUrl??payload.demoUrl,
           instructions:authored?.instructions??'',repository,...(pagesVerification?{pagesVerification}:{}),...(publicationReceipt?{publicationReceipt}:{}),...(acceptedDetails?{publishDetails:acceptedDetails}:{}),submittedAt:stamp,status:'active',
           eventRevision:accepted.revision,revision:digest({actor:actor.id,operationId:op,payload}),previousRevision:history.at(-1)?.revision||null};
+        if(acceptedDetails?.titleSource==='repository'&&registration.projectTitles) {
+          delete registration.projectTitles[project.id];
+          if(!Object.keys(registration.projectTitles).length)delete registration.projectTitles;
+        }
         history.push(entry);next.entries[actor.id]=history;registration.revision=accepted.revision;registration.login=actor.login;
         return {status:'submitted',revision:entry.revision};
       }

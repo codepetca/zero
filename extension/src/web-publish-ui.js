@@ -205,7 +205,13 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
     assertPublishTarget(target,{...current.resume,root:expected,account:reviewed?.account ?? saved?.account},jam);
     const opened=await opening;
     let listing;
-    if(!jam&&!webOnly)listing=retryListing ? (saved?.listingPending ? await updateHubListing(saved, expected) : undefined) : saved;
+    if(!jam&&!webOnly) {
+      if(retryListing && listPublication && saved && saved.listingPending!==false) {
+        // A previous Jam or Pages-only publication has never been handed off
+        // to Projects. Its already-verified run can now be listed as requested.
+        listing=await updateHubListing({...saved,listingPending:true},expected);
+      } else if(!retryListing)listing=saved;
+    }
     await stillCurrent(expected);
     clearProgress();
     if (opened === false) onReportFailure(Object.assign(new Error(),{code:'WEB_PUBLISH_OPEN_FAILED'}),expected);
@@ -544,10 +550,10 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
     }
     if(!result) {
       if(recovering)return;
-      await saveBuildDocuments(expected);
       await stillPublishable(expected);
       const previous=lastLive || workspaceState?.get('zero.webPublish.lastLive');
       const reusable=previous && (!target || isPublishTarget(target,{...previous.resume,root:previous.root,account:previous.account}));
+      const needsHubHandoff=listOnHub && reusable && previous.listingPending===undefined;
       const authorizeDetailsUpload=async review=>{
         await stillPublishable(expected);
         if(review?.status!=='review')throw Error(review?.message || 'Review the publishing destination before saving details.');
@@ -582,8 +588,11 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
         if(!accepted)return;
         if(details){details.reviewed=true;details.sha=accepted.sha;}
       }
+      await saveBuildDocuments(expected);
+      await stillPublishable(expected);
       if(reuse && reusable && (!details?.sha || previous.sha===details.sha) && publisher.verifyUnchanged) {
         if(jam && !await approveJam(jam,expected,previous.url))return;
+        if(needsHubHandoff && !await approvePublic({account:previous.account,repository:previous.resume?.repository,publicUrl:previous.url}))return;
         const current=await verifyAndOpen(undefined,previous,expected,{fast:true,retryListing:true,target,jam,webOnly});
         if(current.status==='live')return {...current,alreadyCurrent:true};
         if(current.status!=='stale'){await showAction(current);return current;}
@@ -602,6 +611,7 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
       assertPublishTarget(target,review,jam);
       if(jam && !await approveJam(jam,expected,review.publicUrl))return;
       if(reuse) {
+        if(needsHubHandoff && previous.sha===review.sha && !await approvePublic(review))return;
         startProgress(['verifying']);
         progress('Checking published app…');
         result=await verifyAndOpen(review,reusable ? previous : undefined,expected,{retryListing:true,target,jam,webOnly});

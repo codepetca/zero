@@ -23,9 +23,13 @@ async function contents(repositoryFullName, commitSha, path, limit, {token,signa
   catch(error) { if (error instanceof SyntaxError || error.message === 'Oversized GitHub response') throw invalidFile(); throw error; }
   if (file?.type !== 'file' || file.path !== path || !SHA.test(file.sha) ||
       file.encoding !== 'base64' || !Number.isInteger(file.size) || file.size < 1 || file.size > limit ||
-      typeof file.content !== 'string' || !/^[A-Za-z0-9+/\r\n]*={0,2}$/.test(file.content))
+      typeof file.content !== 'string')
     throw invalidFile();
-  const bytes = Buffer.from(file.content.replace(/[\r\n]/g,''), 'base64');
+  // GitHub wraps Base64 and includes a final LF after padding.
+  const encoded = file.content.replace(/[\r\n]/g,'');
+  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) throw invalidFile();
+  const bytes = Buffer.from(encoded, 'base64');
+  if (bytes.toString('base64') !== encoded) throw invalidFile();
   if (bytes.length !== file.size || bytes.length > limit || gitBlob(bytes) !== file.sha)
     throw invalidFile();
   return {bytes,sha:file.sha};

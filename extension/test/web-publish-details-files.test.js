@@ -95,6 +95,32 @@ test('publishing details refuse changed targets and incorrect Git tree bytes',as
   await assert.rejects(assertPublishDetailsTree(root,await run('write-tree'),parent,changes,git),/outside the publish details/);
 });
 
+test('a legacy non-file cover uses the default and can only be replaced after the obstruction is moved',async t=>{
+  const {root} = await repository(t);
+  await fs.mkdir(path.join(root,THUMBNAIL_PATH),{recursive:true});
+  const before = await readPublishDetails(root);
+  assert.equal(before.thumbnail,undefined);
+  assert.deepEqual(publishDetailsChanges(before,{title:generatedTitle},{title:generatedTitle,generatedTitle}),[]);
+  const thumbnail = await fs.readFile(cover);
+  assert.throws(()=>publishDetailsChanges(before,{title:generatedTitle,thumbnail},{title:generatedTitle,generatedTitle}),
+    /out of the way before choosing a new cover/);
+});
+
+test('a second write that loses its authorization leaves an explicit local recovery',async t=>{
+  const {root,run} = await repository(t);
+  const before = await readPublishDetails(root);
+  const changes = publishDetailsChanges(before,{title:'Sky Rider',thumbnail:await fs.readFile(cover)},
+    {title:generatedTitle,generatedTitle});
+  const metadata = path.join(root,DETAILS_PATH);
+  await assert.rejects(writePublishDetails(root,changes,async()=>{
+    const saved = await fs.stat(metadata).catch(error=>{if(error.code!=='ENOENT')throw error;});
+    if (saved) throw new Error('The reviewed branch changed');
+  }),/Some publish details were saved locally/);
+  assert.equal((await readPublishDetails(root)).title,'Sky Rider');
+  assert.equal((await readPublishDetails(root)).thumbnail,undefined);
+  assert.equal(await run('status','--porcelain','--untracked-files=all'),'?? '+DETAILS_PATH);
+});
+
 test('an owned legacy Hub title is bounded to the requested repository',async ()=>{
   const signal = new AbortController().signal;
   const args = {authentication:{assertCurrentNow:()=>({accessToken:'test'})},ticket:{},repositoryId:'24',signal};

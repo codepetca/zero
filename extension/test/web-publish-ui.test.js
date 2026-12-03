@@ -1324,9 +1324,37 @@ test('fresh details are reviewed before reuse, and bind the reviewed commit',asy
 test('cancelled details stop publication and recovered Jam receipts skip the form',async t=>{
   let count=0;
   const cancelled=fixture(t,{reviewPublishDetails:async()=>{count++;return false;}});
+  const dirty=dirtyDocument({save:()=>assert.fail('cancelling must not save source files')});
+  cancelled.vscode.workspace.textDocuments=[dirty];
   await cancelled.api.publishAndOpen();
   assert.equal(count,1);assert.equal(cancelled.reviewed,0);assert.equal(cancelled.published,0);
+  assert.equal(dirty.isDirty,true);
   const recovered=fixture(t,{reviewPublishDetails:async()=>{count++;return true;},gameJam:{resolve:async()=>linkedJam,recover:async()=>({status:'submitted'})}});
   assert.equal((await recovered.api.publishAndOpen()).status,'submitted');
   assert.equal(count,1);
+});
+
+test('an ordinary publish hands off an already-verified Jam build only with listing consent',async t=>{
+  for (const useFastPath of [false,true]) await t.test(useFastPath?'fast reuse':'reviewed reuse',async t=>{
+    let linked=true;
+    const listed=[];
+    const h=fixture(t,{gameJam:{resolve:async()=>linked?linkedJam:ordinaryTarget,submit:async()=>({status:'submitted'})},
+      listPublication:async saved=>{listed.push(saved);return {status:'listed'};}});
+    if(useFastPath)h.publisher.verifyUnchanged=async(_root,saved,options)=>
+      h.publisher.verifyCurrent(await h.publisher.review(),saved,options);
+    h.choices.push('Publish to Jam');
+    assert.equal((await h.api.publishAndOpen()).status,'live');
+    assert.equal(h.published,1);
+    assert.deepEqual(listed,[]);
+    linked=false;
+    assert.equal(await h.api.publishAndOpen(),undefined);
+    assert.deepEqual(listed,[]);
+    h.choices.push('Publish app');
+    assert.equal((await h.api.publishAndOpen()).alreadyCurrent,true);
+    assert.equal(listed[0].sha,'a'.repeat(40));
+    assert.equal(listed[0].resume.runId,42);
+    assert.equal(h.published,1);
+    await h.api.publishAndOpen();
+    assert.equal(listed.length,1);
+  });
 });

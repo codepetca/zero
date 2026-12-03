@@ -135,6 +135,12 @@ function render({nonce,repository,original,currentTitle,existing,jam,webOnly}) {
     }
 
     function cancel() { vscode.postMessage({type:'cancel'}); }
+    window.addEventListener('message', event => {
+      if (event.data?.type !== 'invalid-screenshot') return;
+      error.textContent = 'Choose another PNG or use the default image.';
+      error.hidden = false;
+      choose.focus();
+    });
     update();
     choose.addEventListener('click', () => file.click());
     restore.addEventListener('click', () => {
@@ -231,7 +237,10 @@ function showPublishDetails(vscode,{repository,title,generatedTitle,currentTitle
         if (typeof message.thumbnail !== 'string' || message.thumbnail.length > Math.ceil(MAX_BYTES/3)*4 ||
             !/^[A-Za-z0-9+/]+={0,2}$/.test(message.thumbnail)) return;
         bytes = Buffer.from(message.thumbnail,'base64');
-        if (!checkThumbnail(bytes).valid) return;
+        if (!checkThumbnail(bytes).valid) {
+          void Promise.resolve(panel.webview.postMessage?.({type:'invalid-screenshot'})).catch(()=>{});
+          return;
+        }
       }
       finish({title:value,thumbnail:bytes});
     });

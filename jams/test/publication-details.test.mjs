@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {creator,participant,fixture,hostedManifest,approved,verifiedPages} from './fixtures.mjs';
-import {validateState} from '../schema.mjs';
+import {digest,validateState} from '../schema.mjs';
 import {validateState as priorValidateState} from './fixtures/prior-manual-schema.mjs';
 
 const commit='a'.repeat(40),repository={id:'202',ownerId:participant.id,fullName:'student/my-first_game'};
@@ -19,10 +19,9 @@ async function setup() {
 test('verified titles replace legacy names immutably and exact-commit cover identities survive accepted retries',async()=>{
  const f=await setup();f.state.registrations[participant.id].projectTitles={202:'Old jam name'};
  const request=f.request(),result=await f.service.mutate(request,{verifyPublication:f.verify({title:'A repository title',thumbnail})});
- let entry=f.state.entries[participant.id]; // CAS replaces the stored state.
  const saved=f.store.records.get(f.id).state.entries[participant.id][0];
  assert.equal(saved.title,'A repository title');assert.deepEqual(saved.publishDetails,{titleSource:'repository',thumbnail});
- const state=f.store.records.get(f.id).state;state.registrations[participant.id].projectTitles['202']='Stale old writer';
+ const state=f.store.records.get(f.id).state;state.registrations[participant.id].projectTitles={'202':'Stale old writer'};
  assert.equal((await f.service.readEditorJoin(f.id,participant)).entry.title,'A repository title');
  assert.equal((await f.service.projectDestination('202',participant)).destination.projectTitle,'A repository title');
  await assert.rejects(f.service.mutate({id:f.id,actor:participant,action:'rename-project',operationId:'details-old-rename',projectRevision:'',repositoryId:'202',title:'Wrong',previousTitle:'Stale old writer'},{joinChannel:'editor'}),{status:409});
@@ -80,4 +79,41 @@ test('old automatic raw-slug names become the formatted default while explicit a
   await f.service.mutate(f.request(),{verifyPublication:f.verify()});
   assert.equal(f.store.records.get(f.id).state.entries[participant.id].at(-1).title,title==='my-first_game'?'My First Game':title);
  }
+});
+
+
+test('adoption removes only its repository override and copied old-writer withdrawals keep the event readable',async()=>{
+ const f=fixture(),revision=await approved(f),id='jam-101';
+ await f.service.mutate({id,revision,actor:participant,operationId:'legacy-copy-join',action:'join',repositoryId:'202',repositoryUrl:'https://github.com/student/project'},{joinChannel:'editor'});
+ f.store.records.get(id).state.registrations[participant.id].projectTitles={'202':'Legacy title','203':'Other project title'};
+ await f.service.mutate({id,revision,actor:participant,operationId:'legacy-copy-submit',action:'submit',publication:{repositoryId:'202',commit,runId:'30',pagesUrl:'https://student.github.io/project/',entryRevision:''}},
+  {verifyPublication:async()=>({commit,runId:'30',pagesUrl:'https://student.github.io/project/',title:'Repository title',thumbnail:{...thumbnail,repositoryFullName:'student/project'}})});
+ const state=f.store.records.get(id).state,history=state.entries[participant.id],active=history[0];
+ assert.deepEqual(state.registrations[participant.id].projectTitles,{'203':'Other project title'});
+ // Exact base writer remove-project shape: it copies the registration name,
+ // drops publicationReceipt, and retains all other accepted entry metadata.
+ const {publicationReceipt:omitted,...copied}=structuredClone(active);
+ const withdrawn={...copied,title:'Legacy title',status:'withdrawn',withdrawnAt:'2030-01-02T12:01:00.000Z',previousRevision:active.revision,revision:digest({oldWriter:'remove-project'})};
+ history.push(withdrawn);
+ assert.deepEqual(priorValidateState(state,id),validateState(state,id));
+ assert.equal((await f.service.readEditorJoin(id,participant)).entry.title,'Repository title');
+ assert.equal((await f.service.readEditorJoin(id,participant)).projectNames['202'].title,'Repository title');
+ assert.equal((await f.service.projectDestination('202',participant)).destination.projectTitle,'Repository title');
+ for(const corrupt of [entry=>{entry.demoUrl='https://other.example/';},entry=>{entry.publishDetails.thumbnail.sha='c'.repeat(40);},entry=>{entry.title='Bad\nlegacy';}]) {
+  const bad=structuredClone(state);corrupt(bad.entries[participant.id][1]);
+  assert.throws(()=>validateState(bad,id),{status:503});
+ }
+});
+
+test('61-emoji repository titles publish, validate, recover and project without the legacy UTF-16 limit',async()=>{
+ const f=await setup(),title='😀'.repeat(61),request=f.request();
+ const result=await f.service.mutate(request,{verifyPublication:f.verify({title})});
+ const state=f.store.records.get(f.id).state;
+ assert.equal(title.length,122);assert.equal(state.entries[participant.id][0].title,title);
+ validateState(state,f.id);
+ assert.equal((await f.service.readEditorJoin(f.id,participant)).entry.title,title);
+ assert.equal((await f.service.projectDestination('202',participant)).destination.projectTitle,title);
+ assert.deepEqual(await f.service.mutate(request,{verifyPublication:()=>assert.fail('accepted retry reverified')}),result);
+ f.setTime('2030-01-05T00:00:00Z');
+ assert.equal((await f.service.readGalleryCards(f.id,undefined,{offset:0})).galleryCards[0].title,title);
 });

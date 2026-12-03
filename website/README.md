@@ -346,3 +346,16 @@ the legacy GitHub flow; an untouched, unexpired legacy cookie can become valid
 again when managed mode is disabled.
 
 Existing ZeroHub listings databases must apply `website/sql/zerohub-listings-display-title.sql` with the database owner before deploying code that uses project display names. New databases receive the column in `zerohub-listings.sql`; do not apply the migration again to those databases.
+
+
+Before releasing Desktop's repository-owned publish details, apply
+`website/sql/zerohub-listings-repository-title.sql` as the database owner to an
+existing display-title database, then deploy the website readers and rename
+fences, and only then release Desktop. The additive migration retains legacy
+web names until explicit title adoption. New databases already receive these
+columns and triggers from `zerohub-listings.sql`; do not reapply either additive
+migration there. Legacy reads and publications work before adoption, but adoption
+requires the migration. Keep both repository-title columns and the trigger during
+website/Desktop binary rollback: they preserve adopted titles against an older
+publisher and reject older browser rename requests. Applying migrations and
+publishing either surface require separate owner authorization.
