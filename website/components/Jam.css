@@ -192,16 +192,16 @@
   padding:0;
   border:1px solid rgb(255 255 255 / .32);
   border-radius:1px;
-  background:rgb(14 8 36 / .38);
+  background-color:color-mix(in srgb,var(--jam-a) 36%,#1b1630);
   color:#fff;
   font-size:.875rem;
 }
 .jam-calendar .jam-calendar-day[data-weekend] {
   border-color:rgb(255 255 255 / .19);
-  background:rgb(14 8 36 / .22);
+  background-color:color-mix(in srgb,var(--jam-a) 24%,#1b1630);
 }
 .jam-calendar .jam-calendar-day[aria-current="date"] { box-shadow:inset 0 0 0 1px #fff; border-color:#fff; }
-.jam-calendar .jam-calendar-day[data-detail] { background:rgb(14 8 36 / .76); }
+.jam-calendar .jam-calendar-day[data-detail] { background-color:color-mix(in srgb,var(--jam-a) 52%,#1b1630); }
 .jam-calendar .jam-calendar-day[data-milestone="play"] svg { fill:currentColor; }
 .jam-calendar .jam-calendar-nav button {
   min-height:32px;

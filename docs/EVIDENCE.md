@@ -1,3 +1,26 @@
+# Opaque Game Jam calendar cells — 2026-12-03
+
+All date cells use solid fills tinted by the Jam theme. Weekends retain a
+quieter fill and border, and the active detail uses a distinct fill. Chrome
+and WebKit confirmed full opacity and at least 9.98:1 contrast between white
+icons and the three cell fills across all six themes. The 320px layout and
+production website build passed. GPT-6.1 Terra at medium reasoning found no
+actionable issue in CSS diff `af95c580`.
+
+# Compact Game Jam calendar in the main card — 2026-12-03
+
+The Game Jam detail card shows Sunday-first month grids with subdued weekends,
+one Lucide icon per milestone date, and a clock for submissions close. Dates
+and details appear on hover, keyboard focus or tap. Today is outlined within
+a visible month. A configured late cutoff appears under Theme and rules.
+
+GPT-6.1 Sol at medium reasoning reviewed the local diff and reproduced a skipped
+month in a long schedule. The targeted review confirmed that adjacent months
+remain browsable and a month without milestones has a keyboard entry point.
+A second targeted review cleared the heading contrast adjustment. Reviewed
+final source and test diff `682a863d`. Browser and build evidence is
+recorded in [verification](VERIFICATION.md#compact-game-jam-calendar-in-the-main-card--2026-12-03).
+
 # Repository-backed publish details — 2026-12-03
 
 Zero Desktop shows the same name and cover controls before a fresh project
@@ -40,19 +63,16 @@ suite. Website typecheck and the browser-tools baseline check passed. Real Git
 exercised Windows-style line endings on macOS, and the editor API test checked
 retention while the webview is hidden.
 
-# Compact Game Jam calendar in the main card — 2026-12-03
-
-The Game Jam detail card shows Sunday-first month grids with subdued weekends,
-one Lucide icon per milestone date, and a clock for submissions close. Dates
-and details appear on hover, keyboard focus or tap. Today is outlined within
-a visible month. A configured late cutoff appears under Theme and rules.
-
-GPT-6.1 Sol at medium reasoning reviewed the local diff and reproduced a skipped
-month in a long schedule. The targeted review confirmed that adjacent months
-remain browsable and a month without milestones has a keyboard entry point.
-A second targeted review cleared the heading contrast adjustment. Reviewed
-final source and test diff `682a863d`. Browser and build evidence is
-recorded in [verification](VERIFICATION.md#compact-game-jam-calendar-in-the-main-card--2026-12-03).
+The [Windows CI run](https://github.com/codepetca/zero/actions/runs/47189918700)
+passed the browser-repair suite after the fixture began accepting the Publish
+details panel. The installed-editor test then exposed a source mismatch in the
+probe. The workflow installs the immutable published kit while PRs exercise
+newer checkout source. The probe now checks the installed extension against the
+published kit's verified revision and continues to check a newly built kit
+against the checkout. GPT-6.1 Sol at medium reasoning reviewed the CI fix
+through `5f357625e` and found no actionable issues. All 11 published-kit tests
+passed. A local comparison verified the exact 0.5.98 release assets and
+confirmed that the extension in the VSIX matches the pinned Git source.
 
 # Game Jam organizer controls in the card — 2026-12-03
 
