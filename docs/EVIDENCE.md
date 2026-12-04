@@ -1,3 +1,14 @@
+# Game Jam organizer counts below actions — 2026-12-04
+
+Organizer counts sit beneath **Edit** on the jam background. The right
+column shows the active countdown above the calendar. Counts remain visible
+under **Edit** after the timer ends.
+
+Chrome and WebKit verified transparent counts, placement at 1440px, 801px,
+480px and 320px, expiry and visitor visibility. All 67 Jam UI tests passed.
+GPT-6.1 Terra at medium reasoning found no actionable issue in diff
+`b03f23c6`.
+
 # Game Jam calendar integration — 2026-12-04
 
 GPT-6.1 Sol at medium reasoning reviewed the cumulative calendar, countdown

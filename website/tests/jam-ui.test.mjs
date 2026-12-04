@@ -858,7 +858,7 @@ test('signed-in creators see their own unlisted jams with visibility in discover
   assert.doesNotMatch(text(elements(h.render('JamDiscovery'))),/Your jams/);
 });
 
-test('Game Jam organizers get Edit below Play Jams and counts in the countdown',()=>{
+test('Game Jam organizers get Edit below Play Jams and counts beneath Edit',()=>{
   const event={id:'jam-42',type:'game',title:'Jam',summary:'A jam',theme:'Play',rules:'Be kind',eligibility:'Everyone',timezone:'UTC',
     creator:{id:'12',login:'creator'},schedule:{startsAt:'2020-01-02T00:00:00Z',testPublishDueAt:'2020-01-03T00:00:00Z',
       submissionsCloseAt:'2020-01-04T00:00:00Z',galleryRevealAt:'2020-01-05T00:00:00Z',lateSubmissionsCloseAt:'2020-01-07T00:00:00Z'},
@@ -886,8 +886,8 @@ test('Game Jam organizers get Edit below Play Jams and counts in the countdown',
   const countdown=side.findIndex(node=>node.type?.name==='Countdown');
   const calendar=side.findIndex(node=>node.type?.name==='JamCalendar');
   assert.ok(countdown>0&&calendar>countdown);
-  assert.ok(!side.some(node=>node.props?.className==='jam-centered-action'));
-  const [play,edit]=main[actionPosition].props.children;
+  assert.ok(!side.some(node=>node.props?.className==='jam-centered-action'||node.type?.name==='OrganizerStats'));
+  const [play,edit,stats]=main[actionPosition].props.children;
   assert.equal(play.props.href,'#jam-gallery');
   assert.equal(edit.type.name,'OrganizerEdit');
   const editLink=edit.type(edit.props);
@@ -895,15 +895,15 @@ test('Game Jam organizers get Edit below Play Jams and counts in the countdown',
   assert.equal(editLink.props.children[0].props.name,'edit');
   assert.equal(editLink.props.children[1],'Edit');
   assert.ok(ownerView.page.some(node=>node.props?.id==='jam-gallery'));
-  const timer=owner.find(node=>node.type?.name==='Countdown');
-  const stats=timer.props.children;
+  assert.equal(side[countdown].props.children,undefined);
   assert.equal(stats.type.name,'OrganizerStats');
   assert.deepEqual(countsIn(stats),
     [['Registered entrants','user',3],['Entrants who published','circle-check',1],['Entrants who met Test publish','clock',1]]);
 
   const ended=render({canOpenOrganizer:true,organizerProgress:progress},host,'2020-01-08T00:00:00Z').card;
   assert.ok(!ended.some(node=>node.type?.name==='Countdown'));
-  assert.deepEqual(countsIn(ended.find(node=>node.props?.className==='jam-countdown').props.children),countsIn(stats));
+  assert.ok(!ended.some(node=>node.props?.className==='jam-countdowns'));
+  assert.deepEqual(countsIn(ended.find(node=>node.type?.name==='OrganizerStats')),countsIn(stats));
   const maintainer=render({canMaintain:true},{id:'20',login:'maintainer'}).card;
   assert.ok(maintainer.some(node=>node.props?.href==='#jam-gallery'));
   assert.ok(maintainer.some(node=>node.type?.name==='OrganizerEdit'));

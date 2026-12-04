@@ -236,10 +236,9 @@ A Pro creator supplies the public event details without creating a website. New
 Pro jams are automatically approved, and each organizer can have one active jam
 at a time. Game Jam hosts and maintainers open **Organizer tools** with the
 centered pencil **Edit** action below the description and **Play Jams**, when
-available. The countdown card shows the participant count and, for hosts with
-progress data, the published count
-and the optional Test publish count below the timer. These totals stay above
-the calendar after the timer ends.
+available. Below the buttons, organizers see the participant count and, when
+progress data is available, the published count and optional Test publish count.
+The counts sit directly on the jam background and remain visible after the timer ends.
 **Edit schedule** changes upcoming dates in the jam's timezone, on the hour.
 Regular schedule dates lock when they pass. Schedule changes preserve the jam link,
 registrations, and submitted entries. The optional **Test publish** deadline
