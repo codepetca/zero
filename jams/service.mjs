@@ -338,11 +338,14 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
   }
   async function assertOrganizerSlot(snapshot,next,time) {
     if(!occupiesOrganizerSlot(next,time))return;
+    let activeJams=0;
     for(const existingId of await ids(snapshot)) {
       if(existingId===next.id)continue;
       const existing=(await load(existingId,snapshot)).state;
       if(!existing)fail(503,'Official jam records are unavailable.');
-      if(existing.creator.id===next.creator.id&&occupiesOrganizerSlot(existing,time))fail(429,'You can have only one active jam at a time.');
+      if(existing.creator.id!==next.creator.id||!occupiesOrganizerSlot(existing,time))continue;
+      activeJams++;
+      if(activeJams>=bound.activeJams)fail(429,`You can have up to ${bound.activeJams} active ${bound.activeJams===1?'jam':'jams'} at a time.`);
     }
   }
   async function commitOnStore(writeStore,transactional,id,actor,op,payloadDigest,change,{create=false,safetyAction,scope=id,legacyDigest,callScope,recoverOnly=false,publicationPayload,enforceOrganizerSlot=false,updateEventTimestamp=true}={}) {

@@ -3,7 +3,7 @@
 **Current direction, 2026-11-05:** The owner explicitly requested a 100-participant
 per-jam limit after being informed that the hosted 100-person flow is untested.
 Source enforces 100 distinct registrations, including departed accounts.
-New Pro jams are automatically approved, with one active jam per organizer;
+New Pro jams are automatically approved, with up to five active jams per organizer;
 maintainers retain moderation and historical review remains readable. No 100-person Neon/Pages load test has been
 run; the request is not a passing acceptance result. The earlier 30-person
 acceptance waiver applies to the historical 30-account expansion. The live limit

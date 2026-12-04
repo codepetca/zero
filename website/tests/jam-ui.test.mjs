@@ -478,14 +478,16 @@ test('jam timing switches from the submission deadline to reveal and ends after 
 
 test('Jam rules page explains plans, access and timing',async()=>{
   const source=await readFile(new URL('../app/hub/jams/rules/page.tsx',import.meta.url),'utf8');
+  const jamSchema=await import('../../jams/schema.mjs');
   const module={exports:{}},React=require('react');
   vm.runInNewContext(compile(source),{module,exports:module.exports,require(name){
     if(name==='next/link')return {default:({href,children})=>React.createElement('a',{href},children)};
     if(name==='@/components/JamShell')return {JamShell:({children})=>React.createElement(React.Fragment,null,children)};
+    if(name==='../../../../../jams/schema.mjs')return jamSchema;
     return require(name);
   }});
   const markup=renderToStaticMarkup(React.createElement(module.exports.default));
-  for(const phrase of ['Joining is free','Register now','Test publish','Play Jams','Project → Join a Game Jam','Run → Publish to Jam','Pro license','100 distinct GitHub accounts','enabled manually','automatically approved','one active jam','gallery opens','no online checkout','Accounts still count after leaving'])assert.ok(markup.includes(phrase),phrase);
+  for(const phrase of ['Joining is free','Register now','Test publish','Play Jams','Project → Join a Game Jam','Run → Publish to Jam','Pro license','100 distinct GitHub accounts','enabled manually','automatically approved','5 active jams','gallery opens','no online checkout','Accounts still count after leaving'])assert.ok(markup.includes(phrase),phrase);
   assert.match(markup,/Join an App Jam from its jam page/);
   assert.doesNotMatch(markup,/Join and submit from the jam page/);
   assert.match(markup,/href="mailto:info@codepet.ca"/);assert.match(markup,/href="\/hub\/jams"/);
@@ -519,8 +521,8 @@ test('creation stays concise and historical manual review remains supported',()=
   assert.match(clientSource,/data\.canMaintain&&proposal\.status==='submitted'/);
 });
 
-test('a one-active-jam conflict preserves the server message and operation for retry',async()=>{
-  const storage=new Map(),text='You can have only one active jam at a time.';
+test('an active jam cap conflict preserves the server message and operation for retry',async()=>{
+  const storage=new Map(),text='You can have up to 5 active jams at a time.';
   const h=harness({storage,fetcher:async()=>Response.json({configured:true,error:text},{status:429})});
   assert.equal(await h.render('useMutation','/api/jams/proposals').send({manifest:{title:'Draft'}}),null);
   assert.equal(h.render('useMutation','/api/jams/proposals').error,text);assert.equal(storage.size,1);

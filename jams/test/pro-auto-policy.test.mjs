@@ -13,19 +13,37 @@ function transactional(){
   return f;
 }
 
-test('two simultaneous Pro creations share one organizer slot atomically; winning operation recovers and settles',async()=>{
-  const f=transactional(),requests=[input(),input('automatic-pro-002')];
+test('the default Pro limit admits five active jams atomically and rejects a sixth',async()=>{
+  const f=transactional();
+  const start=Date.parse('2030-01-02T12:00:00Z');
+  // Spread earlier creations out so the independent per-minute throttle cannot
+  // cause the rejection being tested.
+  for(let i=0;i<4;i++){
+    f.setTime(start+i*60_000);
+    const proposal=await f.service.propose(input(`automatic-pro-existing-${i}`));
+    assert.equal(proposal.status,'approved');
+  }
+  f.setTime(start+240_000);
+  const requests=[input(),input('automatic-pro-002')];
   const outcomes=await Promise.allSettled(requests.map(request=>f.service.propose(request)));
+  assert.equal(outcomes.filter(value=>value.status==='fulfilled').length,1);
   const winner=outcomes.findIndex(value=>value.status==='fulfilled'),loser=1-winner;
-  assert.equal(outcomes.filter(value=>value.status==='fulfilled').length,1);assert.equal(outcomes[loser].reason.status,429);
+  assert.equal(outcomes[loser].reason.status,429);
+  assert.equal(outcomes[loser].reason.message,'You can have up to 5 active jams at a time.');
   assert.deepEqual(await f.service.propose(requests[winner]),outcomes[winner].value);
   assert.equal((await f.service.settle(closing(requests[winner]))).settlement,'applied');
   assert.equal((await f.service.settle(closing(requests[loser]))).settlement,'not-applied');
-  assert.equal(f.store.records.size,1);
+  assert.equal(f.store.records.size,5);
+  const other=await f.service.propose(input('other-creator-proposal',{actor:participant}));
+  assert.equal(other.status,'approved');
 });
 
 test('future, open and suspended jams occupy a slot; effective end permits another without rewriting the old event',async()=>{
-  const f=fixture(),first=await f.service.propose(input());
+  const f=fixture({limits:{activeJams:1}});
+  f.setTime('2029-12-31T12:00:00Z');
+  const first=await f.service.propose(input());
+  await assert.rejects(f.service.propose(input('automatic-pro-scheduled')),status(429));
+  f.setTime('2030-01-02T12:00:00Z');
   await assert.rejects(f.service.propose(input('automatic-pro-blocked')),status(429));
   await f.service.mutate({id:first.eventId,actor:maintainer,operationId:'automatic-suspend-001',action:'suspend',reason:'Review.'});
   await assert.rejects(f.service.propose(input('automatic-pro-suspended')),status(429));
@@ -62,8 +80,8 @@ test('repeated create/cancel cycles retain rolling creation-rate limits and acce
   f.setTime('2030-01-02T12:01:00Z');assert.equal((await f.service.propose(input('cycle-create-after-window'))).status,'approved');
 });
 
-test('old pending approval, accepted schedule extension and resume cannot bypass another active jam',async()=>{
-  const f=fixture();
+test('old pending approval, accepted schedule extension and resume cannot bypass the active jam cap',async()=>{
+  const f=fixture({limits:{activeJams:1}});
   const oldSchedule=Object.fromEntries(Object.entries(manifest().schedule).map(([key,value])=>[key,new Date(Date.parse(value)-7*86400000).toISOString()]));
   const expired=await legacyProposal(f,{data:manifest({schedule:oldSchedule})});
   await f.service.mutate({id:'jam-101',actor:maintainer,operationId:'approve-expired-version',action:'approve',revision:expired.revision});
@@ -87,7 +105,7 @@ test('old pending approval, accepted schedule extension and resume cannot bypass
 
 
 test('expired legacy pending records free the slot but later manual approval cannot create an overlapping event',async()=>{
-  const f=fixture(),oldSchedule=Object.fromEntries(Object.entries(manifest().schedule).map(([key,value])=>[key,new Date(Date.parse(value)-7*86400000).toISOString()]));
+  const f=fixture({limits:{activeJams:1}}),oldSchedule=Object.fromEntries(Object.entries(manifest().schedule).map(([key,value])=>[key,new Date(Date.parse(value)-7*86400000).toISOString()]));
   await legacyProposal(f,{data:manifest({schedule:oldSchedule})});
   const p=await f.service.propose(input());assert.equal(p.status,'approved');
   const update=await legacyProposal(f,{operationId:'future-pending-update',commit:'c'.repeat(40),data:manifest()});

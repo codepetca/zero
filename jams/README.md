@@ -13,7 +13,7 @@ future gallery reveal strictly after its submission deadline. Proposal state has
 the separate deterministic `jam-zero-<32 hex>` namespace. Same actor/operation
 and normalized manifest recover the stored result; changed information conflicts.
 A new operation creates a separate event, not an edit to an existing proposal.
-A Pro creator can have one active jam at a time; new hosted events are
+A Pro creator can have up to five active jams at a time. New hosted events are
 automatically approved. The slot remains occupied through gallery reveal (or
 legacy submission close), including while suspended; cancellation releases it.
 Historical pending events also occupy it until their applicable end, unless
