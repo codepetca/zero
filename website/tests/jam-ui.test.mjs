@@ -951,6 +951,7 @@ test('the compact calendar shows only milestone weeks with numbers on ordinary d
   const markup=renderToStaticMarkup(createElement(exports.JamCalendar,{schedule,timezone:'America/Toronto'}));
   assert.match(markup,/role="grid" aria-label="December 2026 and January 2027"/);
   assert.equal(markup.match(/<thead>/g).length,1);
+  assert.match(markup,/<thead><tr><th class="jam-calendar-month-label jam-calendar-year" aria-hidden="true"><span>2026<\/span><span>2027<\/span><\/th>/);
   assert.match(markup,/<div title="December 2026">Dec<\/div><div title="January 2027">Jan<\/div>/);
   const boundary=[...markup.matchAll(/<tr>(.*?)<\/tr>/g)].find(([,row])=>row.includes('Friday, Jan 1'))?.[1];
   assert.match(boundary,/Thursday, Dec 31[^>]+><span class="jam-calendar-day-number" aria-hidden="true">31<\/span><\/button>.*Friday, Jan 1[^>]+data-later-month="true"/);
@@ -963,6 +964,9 @@ test('the compact calendar shows only milestone weeks with numbers on ordinary d
     schedule:{...schedule,registrationOpensAt:'2026-10-01T12:00:00Z'},timezone:'America/Toronto',
   }));
   assert.match(withGap,/role="grid" aria-label="October 2026 and December 2026"/);
+  assert.match(withGap,/<thead><tr><th class="jam-calendar-month-label jam-calendar-year" aria-hidden="true"><span>2026<\/span><\/th>/);
+  assert.match(withGap,/<div title="October 2026">Oct<\/div>/);
+  assert.match(withGap,/<div title="December 2026">Dec<\/div>/);
   assert.doesNotMatch(withGap,/November|Friday, Jan 1/);
   assert.equal(withGap.match(/tabindex="0"/g).length,1);
   assert.match(withGap,/aria-label="Next schedule month" aria-disabled="false"/);

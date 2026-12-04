@@ -111,6 +111,7 @@ function CalendarGrid({months, byDay, today}: {months: number[]; byDay: Calendar
   const region = useRef<HTMLDivElement>(null);
   const [start, laterMonth] = months;
   const combined = laterMonth !== undefined;
+  const years = new Set(months.map(month => new Date(month).getUTCFullYear()));
   const milestoneDates = [...byDay.keys()].filter(day => months.includes(firstDayOfMonth(day)));
   const weeks = [...new Set(milestoneDates.map(firstDayOfWeek))].sort((a, b) => a - b);
   const rows = weeks.map(week => weekdays.map((_, column) => {
@@ -189,7 +190,9 @@ function CalendarGrid({months, byDay, today}: {months: number[]; byDay: Calendar
     <table role="grid" aria-labelledby={combined ? undefined : id}
       aria-label={combined ? months.map(month => monthLabel.format(month)).join(' and ') : undefined}>
       <thead><tr>
-        {combined && <th className="jam-calendar-month-label" aria-hidden="true"/>}
+        {combined && <th className="jam-calendar-month-label jam-calendar-year" aria-hidden="true">
+          {[...years].map(year => <span key={year}>{year}</span>)}
+        </th>}
         {weekdays.map((weekday, column) =>
           <th scope="col" key={weekday} aria-label={weekday} data-weekend={column === 0 || column === 6 || undefined}>
             {weekday[0]}
@@ -201,7 +204,6 @@ function CalendarGrid({months, byDay, today}: {months: number[]; byDay: Calendar
           {combined && <td className="jam-calendar-month-label" aria-hidden="true">
             {labels.map(month => <div key={month} title={monthLabel.format(month)}>
               {shortMonthLabel.format(month)}
-              {labels.length === 1 && <span>{new Date(month).getUTCFullYear()}</span>}
             </div>)}
           </td>}
           {row.map((day, column) => {

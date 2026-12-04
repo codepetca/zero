@@ -1,3 +1,14 @@
+# Game Jam calendar year — 2026-12-04
+
+The combined calendar shows the year once in the upper-left corner and month
+names beside their weeks. Across New Year, both years appear in that corner.
+Single-month calendars retain their heading.
+
+Chrome and WebKit verified 1440px and 320px layouts, paging across New Year,
+and the single-month heading. All 67 Jam UI tests and production build 1674
+passed. GPT-6.1 Terra at medium reasoning found no actionable issue in diff
+`506f64f5`.
+
 # Centered Game Jam actions — 2026-12-04
 
 **Play Jams** is centered below the description when the gallery is available.

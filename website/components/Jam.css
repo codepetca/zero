@@ -201,7 +201,8 @@
   font-weight:650;
   line-height:1.05;
 }
-.jam-calendar-month-label span { display:block; font-size:.625rem; }
+.jam-calendar th.jam-calendar-year { font-size:.625rem; text-align:start; }
+.jam-calendar-year span { display:block; }
 .jam-calendar[data-two-months] tbody tr { position:relative; }
 .jam-calendar .jam-calendar-day {
   display:grid;

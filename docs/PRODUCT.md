@@ -209,8 +209,9 @@ also see **Create a jam**. The Game Jam page pairs the current entry action
 with a countdown to kickoff or submissions close. On desktop, the countdown
 sits above a separate calendar card to the right of the Jam details. The
 calendar uses Sunday-first weeks in the jam's timezone. It shows only weeks
-with milestones. Two visible months share one weekday header, with names on
-the left and a different fill for the second month. A single month keeps
+with milestones. Two visible months share one weekday header, with the year
+in the upper-left corner, month names on the left and a different fill for
+the second month. A single month keeps
 its heading above the grid. Each milestone date uses one icon and other
 visible dates have subdued numbers.
 Hovering, focusing or tapping a square reveals its date and milestones. Today
