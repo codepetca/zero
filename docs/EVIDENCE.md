@@ -1,3 +1,15 @@
+# Organizer counts in the Game Jam countdown
+
+The organizer card centers **Edit** and displays registered, published and
+optional Test publish counts below the timer. Totals remain in the countdown
+card after expiry. Visitors reach the gallery through **Play Jams**.
+
+Chrome and WebKit verified the active and expired organizer views, the
+maintainer and visitor views, delayed and failed account lookup, and reflow
+from 320px through 1440px. The production build and 994 website tests passed,
+with five skips. GPT-6.1 Sol at medium reasoning cleared diff `3b15d507` and
+reran five focused tests.
+
 # Continuous Game Jam calendar and centered Play Jams — 2026-12-03
 
 Two visible months share one Sunday-first grid and weekday header. Month labels

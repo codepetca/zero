@@ -212,9 +212,9 @@ share one weekday header and continuous weeks, with month labels on the left
 and a different fill for the second month. Each milestone date uses one icon.
 Hovering, focusing or tapping a square reveals its date and milestones. Today
 is outlined when its month is visible. Theme and rules starts expanded and
-shows any configured late cutoff. When the gallery opens, **Play Jams** is
-centered below any countdown and opens the gallery, whose playable cards
-match Projects.
+shows any configured late cutoff. When the gallery opens, visitors can use
+**Play Jams** below any countdown to reach the gallery, whose playable cards
+match Projects. Organizers can scroll directly to the gallery.
 
 Free personal use includes joining jams and submitting work. A Pro license is
 required to create a jam for up to 100 participants. Licenses are enabled
@@ -231,9 +231,10 @@ Local source includes a Zero-hosted Game Jam and App Jam creation flow.
 A Pro creator supplies the public event details without creating a website. New
 Pro jams are automatically approved, and each organizer can have one active jam
 at a time. Game Jam hosts and maintainers open **Organizer tools** with the
-pencil **Edit** action next to **Play Jams** in the jam card. The card shows the
-participant count and, for hosts with progress data, the published count and
-the optional Test publish count.
+centered pencil **Edit** action in the jam card. The countdown card shows
+the participant count and, for hosts with progress data, the published count
+and the optional Test publish count below the timer. These totals stay above
+**Edit** after the timer ends.
 **Edit schedule** changes upcoming dates in the jam's timezone, on the hour.
 Regular schedule dates lock when they pass. Schedule changes preserve the jam link,
 registrations, and submitted entries. The optional **Test publish** deadline
