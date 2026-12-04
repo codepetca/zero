@@ -27,6 +27,7 @@ jobs:
           node-version: '22'
           cache: npm
       - name: Verify Zero project lock recovery on Windows
+        timeout-minutes: 5
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           node design/prepare.mjs

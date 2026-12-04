@@ -156,6 +156,8 @@ async function withCommit(root,commit) {
       const failure=new Error('Your commit was saved locally, but its recovery lock or record needs inspection before syncing.');
       failure.localCommitRecovery={root,branch:saved.branch,head:saved.head};
       if(error.recoveryPath)failure.recoveryPath=error.recoveryPath;
+      failure.projectLockCleanupError=error.projectLockCleanupError||
+        (error.code==='ZERO_PROJECT_LOCK_CLEANUP'?error.cause:undefined);
       throw failure;
     }
     throw error;

@@ -208,6 +208,21 @@ test('Windows shows lock recovery beside the error and waits for student confirm
  assert.doesNotMatch(f.webview.html,/data-command="zero.recoverProjectLock"/);
  assert.equal(f.commits,0);
 });
+test('Windows shows lock recovery after a saved commit when cleanup fails',{skip:process.platform!=='win32'},async t=>{
+ const f=await fixture(t);
+ const lock=path.join(f.root,'.git','zero-commit-provenance.lock');
+ const unlink=fs.unlink;
+ t.mock.method(fs,'unlink',file=>{
+  if(file===lock)throw Object.assign(new Error('Windows could not remove the marker'),{code:'EIO'});
+  return unlink(file);
+ });
+ await f.commands.get('zero.commitChanges')('My changes');
+ assert.equal(f.commits,1);
+ assert.match(f.webview.html,/Commit saved locally. Recover the project lock to continue/);
+ assert.match(f.webview.html,/data-command="zero.recoverProjectLock"/);
+ assert.ok(f.logs.some(line=>line.includes('Windows could not remove the marker')));
+ assert.equal((await fs.stat(lock)).size,0);
+});
 test('student sync uses the common lock and bound transport after invalidating the receipt',async t=>{
  const f=await fixture(t);f.pushThroughTransport=true;
  await f.commands.get('zero.commitChanges')('My changes');

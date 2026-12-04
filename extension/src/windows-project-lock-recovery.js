@@ -88,14 +88,27 @@ async function recoverWindowsProjectLock(root, assertCurrent) {
   if ((await core.inspectGitLayout(root,run)).identity !== layout.identity) return 'unsupported';
   await assertCurrent();
   const powershell = path.win32.join(system,'System32','WindowsPowerShell','v1.0','powershell.exe');
-  const {stdout} = await execute(powershell,[
-    '-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(recoveryScript,'utf16le').toString('base64')
-  ],{
-    windowsHide:true,timeout:15000,maxBuffer:32*1024,
-    env:{...env,ZERO_RECOVERY_GIT_DIR:layout.gitDir,ZERO_RECOVERY_LOCK_NAME:lockName}
-  });
-  const status = stdout.trim();
+  let status;
+  try {
+    const {stdout} = await execute(powershell,[
+      '-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(recoveryScript,'utf16le').toString('base64')
+    ],{
+      windowsHide:true,timeout:15000,maxBuffer:32*1024,
+      env:{...env,ZERO_RECOVERY_GIT_DIR:layout.gitDir,ZERO_RECOVERY_LOCK_NAME:lockName}
+    });
+    status = stdout.trim();
+  } catch(error) {
+    const failure = new Error('Windows could not check the project lock. Ask your teacher for help.');
+    failure.projectLockDiagnostic = error.stderr?.trim() || String(error.code || 'Windows recovery failed');
+    throw failure;
+  }
   if (!statuses.has(status)) throw new Error('Windows could not verify the project lock.');
+  if (status==='absent'||status==='recovered') {
+    // Another operation can acquire a fresh lock as soon as recovery finishes.
+    // Avoid displaying an unlocked state if the canonical marker is present.
+    try {await fs.lstat(lock);return 'busy';}
+    catch(error) {if (error.code!=='ENOENT') throw error;}
+  }
   return status;
 }
 

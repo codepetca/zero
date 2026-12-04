@@ -3819,7 +3819,17 @@ function activate(context, services = {}) {
         if (lock===path.join(projectRoot,'.git',commitProvenance.lockName)) {
           lockRecoveryRoot=projectRoot;
           if(detail!==error)output.appendLine(error.message);
-          report('This project has a Zero operation lock.',`${detail.message} Lock: ${lock}`);
+          const message=error.localCommitRecovery
+            ? 'Commit saved locally. Recover the project lock to continue.'
+            : 'This project has a Zero operation lock.';
+          report(message,`${detail.message} Lock: ${lock}`);
+          if (![...controlViews].some(view=>view.visible)) {
+            const root=projectRoot;
+            const choice=await vscode.window.showErrorMessage(message,'Recover project lock');
+            if (choice==='Recover project lock' && !disposed && projectRoot===root) {
+              await vscode.commands.executeCommand('zero.recoverProjectLock');
+            }
+          }
           return;
         }
       }
@@ -3838,6 +3848,7 @@ function activate(context, services = {}) {
         if (!(execution && ['zero.runApp','zero.runNativeApp','zero.toggleApp'].includes(id))) state = display;
         if (id === 'zero.signInToGitHub') authFeedback = display;
         refresh();output.appendLine(error.message);
+        if (error.projectLockDiagnostic) output.appendLine(error.projectLockDiagnostic);
         if (mergeDetail) output.appendLine(mergeDetail);
       }
       if(error.code==='git-prerequisite'){

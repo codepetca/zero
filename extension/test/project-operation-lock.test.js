@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const {execFileSync} = require('node:child_process');
+const {execFileSync,spawn} = require('node:child_process');
+const {once} = require('node:events');
 const {withReadOnly,lockName} = require('../src/commit-provenance');
 const {recoverWindowsProjectLock} = require('../src/windows-project-lock-recovery');
 const windows = process.platform==='win32';
@@ -93,12 +94,29 @@ function dateBeforeBoot(lock) {
   ].join('\n');
   const powershell = path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
   execFileSync(powershell,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{
-    env:{...process.env,ZERO_TEST_LOCK:lock},stdio:['ignore','pipe','pipe']
+    env:{...process.env,ZERO_TEST_LOCK:lock},timeout:15000,stdio:['ignore','pipe','pipe']
   });
 }
 const allow = async()=>{};
 const retained = async root=>(await fs.readdir(path.join(root,'.git'))).filter(name=>/^zero-retired-project-lock-/.test(name));
 
+test('Windows keeps the original marker after an abrupt editor process exit',{skip:!windows,timeout:10000},async t=>{
+  const {root,lock} = await repository(t);
+  const child = spawn(process.execPath,[
+    '-e',
+    "require(process.argv[1]).withReadOnly(process.argv[2],()=>{process.send('locked');return new Promise(()=>setInterval(()=>{},1000));}).catch(()=>{process.exitCode=1;});",
+    require.resolve('../src/commit-provenance'),root
+  ],{stdio:['ignore','ignore','inherit','ipc']});
+  const exited = once(child,'exit');
+  t.after(()=>child.kill());
+  const ready = await Promise.race([once(child,'message').then(([message])=>message),exited.then(()=>null)]);
+  assert.equal(ready,'locked');
+  child.kill('SIGKILL');
+  await exited;
+  assert.equal((await fs.stat(lock)).size,0);
+  assert.equal(await recoverWindowsProjectLock(root,allow),'restart');
+  assert.equal((await fs.stat(lock)).size,0);
+});
 test('Windows recovery preserves an old marker once and leaves student files and Git metadata intact',{skip:!windows},async t=>{
   const {root,lock} = await repository(t);
   const source=path.join(root,'game.txt');
