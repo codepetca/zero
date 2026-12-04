@@ -1,3 +1,13 @@
+# Game Jam milestone highlights — 2026-12-04
+
+Milestones use a light opaque tile and a larger dark icon. The organizer’s
+published count uses a circled checkmark. Chrome and WebKit verified all six
+themes, at least 10.09:1 icon contrast and 6.43:1 contrast between milestone
+and ordinary tiles, 320px reflow, and distinct focus and today states.
+
+The focused tests and production build passed. GPT-6.1 Terra at medium
+reasoning found no actionable issue in diff `3180fd25`.
+
 # Game Jam calendar milestone weeks
 
 The calendar shows only weeks with milestones. Ordinary dates have subdued

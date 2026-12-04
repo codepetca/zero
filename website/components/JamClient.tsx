@@ -715,7 +715,7 @@ function OrganizerStats({detail}:{detail:Detail}) {
   const test=progress?.filter(row=>row.checkpointMet===true).length;
   return <ul className="jam-organizer-stats" aria-label="Organizer counts">
     <li title="Registered entrants"><Icon name="user"/><span className="sr-only">Registered entrants </span>{detail.event.participantCount}</li>
-    {published!==undefined&&<li title="Entrants who published"><Icon name="upload"/><span className="sr-only">Entrants who published </span>{published}</li>}
+    {published!==undefined&&<li title="Entrants who published"><Icon name="circle-check"/><span className="sr-only">Entrants who published </span>{published}</li>}
     {progress&&detail.event.schedule.testPublishDueAt&&<li title="Entrants who met Test publish"><Icon name="clock"/><span className="sr-only">Entrants who met Test publish </span>{test}</li>}
   </ul>;
 }

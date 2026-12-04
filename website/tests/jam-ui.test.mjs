@@ -874,7 +874,7 @@ test('Game Jam organizers get Edit and countdown counts while visitors get Play 
     return {page,card:elements(hero.type(hero.props))};
   };
   const countsIn=(stats)=>elements(stats.type(stats.props)).filter(node=>node.type==='li')
-    .map(node=>[node.props.title,node.props.children[2]]);
+    .map(node=>[node.props.title,node.props.children[0].props.name,node.props.children[2]]);
   const progress=[{latestAcceptedAt:'2020-01-03T00:00:00Z',checkpointMet:true},{latestAcceptedAt:null,checkpointMet:false}];
   const ownerView=render({canOpenOrganizer:true,organizerProgress:progress});
   const owner=ownerView.card;
@@ -890,14 +890,14 @@ test('Game Jam organizers get Edit and countdown counts while visitors get Play 
   const stats=timer.props.children;
   assert.equal(stats.type.name,'OrganizerStats');
   assert.deepEqual(countsIn(stats),
-    [['Registered entrants',3],['Entrants who published',1],['Entrants who met Test publish',1]]);
+    [['Registered entrants','user',3],['Entrants who published','circle-check',1],['Entrants who met Test publish','clock',1]]);
 
   const ended=render({canOpenOrganizer:true,organizerProgress:progress},host,'2020-01-08T00:00:00Z').card;
   assert.ok(!ended.some(node=>node.type?.name==='Countdown'));
   assert.deepEqual(countsIn(ended.find(node=>node.props?.className==='jam-countdown').props.children),countsIn(stats));
   const maintainer=render({canMaintain:true},{id:'20',login:'maintainer'}).card;
   assert.ok(!maintainer.some(node=>node.props?.href==='#jam-gallery'));
-  assert.deepEqual(countsIn(maintainer.find(node=>node.type?.name==='OrganizerStats')),[['Registered entrants',3]]);
+  assert.deepEqual(countsIn(maintainer.find(node=>node.type?.name==='OrganizerStats')),[['Registered entrants','user',3]]);
   const held=render({canOpenOrganizer:true,event:{...event,schedule:{galleryRevealAt:'2099-01-05T00:00:00Z'}}}).card;
   assert.ok(held.some(node=>node.type?.name==='OrganizerEdit'));
   assert.ok(!held.some(node=>node.props?.href==='#jam-gallery'));
