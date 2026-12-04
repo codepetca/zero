@@ -683,15 +683,6 @@ function JamHero({id,event,now,detail,showPlay,organizer,winner=false}:{
         {(accountStatus||eventStatus)&&<div className="jam-hero-pills">{accountStatus&&<span className="jam-chip">{accountStatus}</span>}{eventStatus&&<span className="jam-chip">{eventStatus}</span>}</div>}
       </div>
       <p className="jam-hero-summary">{event.summary}</p>
-      {(showCountdown||stats)&&<div className="jam-countdowns">
-        {showCountdown
-          ? <Countdown label={waitingForStart?'Jam starts in':time>=state.originalCloses&&event.schedule.lateSubmissionsCloseAt?'Late submissions close in':'Jam closes in'} target={waitingForStart?state.starts:time<state.originalCloses?state.originalCloses:state.closes} now={time}>{stats}</Countdown>
-          : <div className="jam-countdown">{stats}</div>}
-        {showCountdown&&showTest&&<Countdown label="Test publish due in" target={checkpoint} now={time} warning/>}
-      </div>}
-      {(organizer||canPlay)&&<div className="jam-centered-action">
-        {organizer?<OrganizerEdit id={id}/>:<a className="jam-button jam-primary" href="#jam-gallery">Play Jams</a>}
-      </div>}
       {note&&<p className="jam-hero-note">{note}</p>}
       {(appLink||event.websiteUrl)&&<div className="jam-actions">
         {appLink&&<a className="jam-button jam-primary" href={appLink}>{action}<Icon name="arrow-right"/></a>}
@@ -701,7 +692,18 @@ function JamHero({id,event,now,detail,showPlay,organizer,winner=false}:{
         ? state.submissionsOpen&&hasProject?'In your linked project, choose Run → Publish to Jam.':'In Zero, open this jam and choose Manage projects.'
         : <>On the Zero Start Page, choose <strong>Open Game Jams</strong> and {left?'Continue rejoining':'Continue joining'}.</>}</p>}
     </div>
-    <JamCalendar schedule={event.schedule} timezone={event.timezone}/>
+    <div className="jam-game-hero-schedule">
+      {(showCountdown||stats)&&<div className="jam-countdowns">
+        {showCountdown
+          ? <Countdown label={waitingForStart?'Jam starts in':time>=state.originalCloses&&event.schedule.lateSubmissionsCloseAt?'Late submissions close in':'Jam closes in'} target={waitingForStart?state.starts:time<state.originalCloses?state.originalCloses:state.closes} now={time}>{stats}</Countdown>
+          : <div className="jam-countdown">{stats}</div>}
+        {showCountdown&&showTest&&<Countdown label="Test publish due in" target={checkpoint} now={time} warning/>}
+      </div>}
+      {(organizer||canPlay)&&<div className="jam-centered-action">
+        {organizer?<OrganizerEdit id={id}/>:<a className="jam-button jam-primary" href="#jam-gallery">Play Jams</a>}
+      </div>}
+      <JamCalendar schedule={event.schedule} timezone={event.timezone}/>
+    </div>
   </header>;
 }
 

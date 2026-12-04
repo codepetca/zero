@@ -878,7 +878,12 @@ test('Game Jam organizers get Edit and countdown counts while visitors get Play 
   const progress=[{latestAcceptedAt:'2020-01-03T00:00:00Z',checkpointMet:true},{latestAcceptedAt:null,checkpointMet:false}];
   const ownerView=render({canOpenOrganizer:true,organizerProgress:progress});
   const owner=ownerView.card;
-  const action=elements(owner.find(node=>node.props?.className==='jam-centered-action'));
+  const side=elements(owner.find(node=>node.props?.className==='jam-game-hero-schedule'));
+  const countdown=side.findIndex(node=>node.type?.name==='Countdown');
+  const actionPosition=side.findIndex(node=>node.props?.className==='jam-centered-action');
+  const calendar=side.findIndex(node=>node.type?.name==='JamCalendar');
+  assert.ok(countdown>0&&actionPosition>countdown&&calendar>actionPosition);
+  const action=elements(side[actionPosition]);
   const edit=action.find(node=>node.type?.name==='OrganizerEdit');
   const editLink=edit.type(edit.props);
   assert.equal(editLink.props.href,'/hub/jams/jam-42/organizer');

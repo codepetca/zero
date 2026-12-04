@@ -1,3 +1,16 @@
+# Right-side Game Jam schedule — 2026-12-04
+
+The desktop card has a wider right column with the countdown, centered **Edit**
+or **Play Jams**, and a separate opaque calendar panel. The column fills the
+available width below the details on phones.
+
+Chrome and WebKit verified the side-by-side layout from 801px through 1440px,
+the full-width layout at 480px, 390px and 320px, two countdowns, role-specific
+actions and calendar details. The calendar reached 304px wide on desktop.
+DevQ job 1672 passed the production build and website suite with 994 passes
+and five skips.
+GPT-6.1 Terra at medium reasoning found no actionable issue in diff `b960e9d6`.
+
 # Game Jam milestone highlights — 2026-12-04
 
 Milestones use a light opaque tile and a larger dark icon. The organizer’s
