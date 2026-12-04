@@ -1,3 +1,15 @@
+# Single Game Jam countdown — 2026-12-04
+
+The countdown tracks kickoff and then the regular submission deadline.
+After that deadline the timer disappears, and the calendar and available
+actions remain. Test publish stays on the calendar, and Theme and rules
+lists the late cutoff when one is configured.
+
+Chrome and WebKit verified both live timer transitions, the late window
+and the layout from 320px to 1440px. All 67 Jam UI tests and production build
+1687 passed. GPT-6.1 Terra at medium reasoning found no actionable issue
+in diff `63772869`.
+
 # Game Jam countdown title icons — 2026-12-04
 
 Countdown titles share the calendar's flag for kickoff, upload icon for

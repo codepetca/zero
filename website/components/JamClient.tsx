@@ -218,14 +218,15 @@ function useJamClock(schedule?:Manifest['schedule'],onBoundary?:()=>void,liveCou
     let timer:number|undefined,previous=Date.now();
     const dates=JSON.parse(scheduleKey) as Manifest['schedule'];
     const boundaries=Object.values(dates).map(value=>Date.parse(value)).filter(Number.isFinite);
-    const close=Date.parse(submissionDeadline(dates));
+    const kickoff=Date.parse(dates.startsAt);
+    const close=Date.parse(dates.submissionsCloseAt);
     const tick=()=>{
       const time=Date.now();
       setNow(time);
       if(boundaries.some(value=>previous<value&&value<=time))callback.current?.();
       previous=Math.max(previous,time);
       const intervals=boundaries.filter(value=>value>previous).map(value=>value-time);
-      if(liveCountdown&&time<close)intervals.push(1000-time%1000);
+      if(liveCountdown&&(time<kickoff||time<close))intervals.push(1000-time%1000);
       if(intervals.length)timer=window.setTimeout(tick,Math.min(30_000,...intervals));
     };
     tick();
@@ -626,14 +627,14 @@ function gameJamState(event:Event,now:number) {
     registrationOpen:active&&isOpen(event.registrationOpen,event.schedule.registrationClosesAt,now),
     submissionsOpen:active&&isOpen(event.submissionsOpen,submissionDeadline(event.schedule),now)};
 }
-function Countdown({label,milestone,target,now,warning=false}:{
-  label:string;milestone:keyof typeof countdownMilestoneIcons;target:number;now:number;warning?:boolean;
+function Countdown({label,milestone,target,now}:{
+  label:string;milestone:keyof typeof countdownMilestoneIcons;target:number;now:number;
 }) {
   const seconds=Math.max(0,Math.ceil((target-now)/1000));
   const days=Math.floor(seconds/86400),hours=Math.floor(seconds%86400/3600);
   const minutes=Math.floor(seconds%3600/60),remainder=seconds%60;
   const digits=(value:number)=>String(value).padStart(2,'0');
-  return <dl className="jam-countdown" data-warning={warning||undefined}>
+  return <dl className="jam-countdown">
     <dt><Icon name={countdownMilestoneIcons[milestone]}/><span>{label}</span></dt>
     <dd role="timer" aria-label={label}>
       <span aria-hidden="true">{days>0&&`${days}d `}{digits(hours)}h {digits(minutes)}m {digits(remainder)}s</span>
@@ -669,10 +670,9 @@ function JamHero({id,event,now,detail,showPlay,organizer,winner=false}:{
     ? state.submissionsClosed?'No submission was received.':!hasProject
       ? canManage?'Link a project in Zero before you submit.':'Your registration has no linked project.':''
     :state.active&&left&&canJoin?'You can rejoin while registration is open.':'');
-  const checkpoint=Date.parse(event.schedule.testPublishDueAt);
-  const showTest=state.active&&time>=state.starts&&time<checkpoint&&!detail.checkpointProgress?.checkpointMet;
-  const showCountdown=state.active&&!state.submissionsClosed&&Number.isFinite(state.closes);
   const waitingForStart=time<state.starts;
+  const countdownTarget=waitingForStart?state.starts:state.originalCloses;
+  const showCountdown=state.active&&Number.isFinite(countdownTarget)&&time<countdownTarget;
   return <header className={`jam-hero jam-game-hero jam-art ${jamStyleClass(event)}`}>
     <div className="jam-game-hero-copy">
       <div className="jam-hero-heading">
@@ -695,10 +695,8 @@ function JamHero({id,event,now,detail,showPlay,organizer,winner=false}:{
         : <>On the Zero Start Page, choose <strong>Open Game Jams</strong> and {left?'Continue rejoining':'Continue joining'}.</>}</p>}
     </div>
     <div className="jam-game-hero-schedule">
-      {showCountdown&&<div className="jam-countdowns">
-        <Countdown label={waitingForStart?'Jam starts in':time>=state.originalCloses&&event.schedule.lateSubmissionsCloseAt?'Late submissions close in':'Jam closes in'} milestone={waitingForStart?'startsAt':'submissionsCloseAt'} target={waitingForStart?state.starts:time<state.originalCloses?state.originalCloses:state.closes} now={time}/>
-        {showTest&&<Countdown label="Test publish due in" milestone="testPublishDueAt" target={checkpoint} now={time} warning/>}
-      </div>}
+      {showCountdown&&<Countdown label={waitingForStart?'Jam starts in':'Submissions close in'}
+        milestone={waitingForStart?'startsAt':'submissionsCloseAt'} target={countdownTarget} now={time}/>}
       <JamCalendar schedule={event.schedule} timezone={event.timezone}/>
     </div>
   </header>;
@@ -949,7 +947,7 @@ export function JamDetail({id}:{id:string}) {
   const showPlay=Boolean((gameState?.released||importedGallery)&&entries.length);
   const reveal=Date.parse(event.schedule.galleryRevealAt);
   return <>
-    {isGame?<JamHero id={id} event={event} now={now} detail={{...data,registration,entry:ownerEntry,checkpointProgress}} showPlay={showPlay} organizer={organizer} winner={winner}/>
+    {isGame?<JamHero id={id} event={event} now={now} detail={{...data,registration,entry:ownerEntry}} showPlay={showPlay} organizer={organizer} winner={winner}/>
       :<AppJamHero id={id} event={event} now={now}/>}
     {moderationReceipt}{cancellationReceipt}
     {error&&<Retry error={error} loading={loading} refresh={refresh}/>}

@@ -9,13 +9,12 @@ const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 export const countdownMilestoneIcons = {
   startsAt: 'flag',
   submissionsCloseAt: 'clock',
-  testPublishDueAt: 'upload',
 } as const;
 
 // The first milestone wins the icon. Details always list every milestone in time order.
 const milestones = [
   ['submissionsCloseAt', 'Submissions close', countdownMilestoneIcons.submissionsCloseAt],
-  ['testPublishDueAt', 'Test publish due', countdownMilestoneIcons.testPublishDueAt],
+  ['testPublishDueAt', 'Test publish due', 'upload'],
   ['startsAt', 'Jam starts', countdownMilestoneIcons.startsAt],
   ['galleryRevealAt', 'Gallery opens', 'play'],
   ['registrationClosesAt', 'Registration closes', 'square-off'],

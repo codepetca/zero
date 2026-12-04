@@ -884,7 +884,8 @@ test('Game Jam organizers get Edit below Play Jams and counts beneath Edit',()=>
   const summary=main.findIndex(node=>node.props?.className==='jam-hero-summary');
   const actionPosition=main.findIndex(node=>node.props?.className==='jam-centered-action');
   assert.ok(summary>0&&actionPosition===summary+1);
-  const side=elements(owner.find(node=>node.props?.className==='jam-game-hero-schedule'));
+  const active=render({canOpenOrganizer:true,organizerProgress:progress},host,'2020-01-03T00:00:00Z').card;
+  const side=elements(active.find(node=>node.props?.className==='jam-game-hero-schedule'));
   const countdown=side.findIndex(node=>node.type?.name==='Countdown');
   const calendar=side.findIndex(node=>node.type?.name==='JamCalendar');
   assert.ok(countdown>0&&calendar>countdown);
@@ -904,7 +905,6 @@ test('Game Jam organizers get Edit below Play Jams and counts beneath Edit',()=>
 
   const ended=render({canOpenOrganizer:true,organizerProgress:progress},host,'2020-01-08T00:00:00Z').card;
   assert.ok(!ended.some(node=>node.type?.name==='Countdown'));
-  assert.ok(!ended.some(node=>node.props?.className==='jam-countdowns'));
   assert.deepEqual(countsIn(ended.find(node=>node.type?.name==='OrganizerStats')),countsIn(stats));
   const maintainer=render({canMaintain:true},{id:'20',login:'maintainer'}).card;
   assert.ok(maintainer.some(node=>node.props?.href==='#jam-gallery'));
@@ -1077,7 +1077,7 @@ test('an unverified first page of an imported Game Jam still exposes gallery rec
   assert.ok(nodes.some(node=>node.props?.children==='Retry verification for this page'));
 });
 
-test('Game Jam starts and closes countdowns switch at kickoff and the checkpoint respects accepted progress',()=>{
+test('one Game Jam countdown switches at kickoff and stops at the regular deadline',()=>{
   const schedule={startsAt:'2030-01-02T14:00:00Z',testPublishDueAt:'2030-01-02T16:00:00Z',submissionsCloseAt:'2030-01-04T00:00:00Z'};
   const event={id:'jam-42',type:'game',timezone:'UTC',schedule,revision:'a',
     moderation:{status:'active'},registrationOpen:false,submissionsOpen:true,entries:[]};
@@ -1097,13 +1097,10 @@ test('Game Jam starts and closes countdowns switch at kickoff and the checkpoint
   assert.equal(clock.next.delay,500);
   clock.time=Date.parse(schedule.startsAt);
   clock.next.callback();
-  assert.deepEqual(countdowns(),[['Jam closes in','clock'],['Test publish due in','upload']]);
-  h.setDetail({...data,checkpointProgress:{checkpointMet:true}});
-  assert.deepEqual(countdowns(),[['Jam closes in','clock']]);
-  h.setDetail(data);
+  assert.deepEqual(countdowns(),[['Submissions close in','clock']]);
   clock.time=Date.parse(schedule.testPublishDueAt);
   clock.next.callback();
-  assert.deepEqual(countdowns(),[['Jam closes in','clock']]);
+  assert.deepEqual(countdowns(),[['Submissions close in','clock']]);
   clock.time=Date.parse(schedule.submissionsCloseAt);
   clock.next.callback();
   assert.deepEqual(countdowns(),[]);
@@ -1113,13 +1110,22 @@ test('late submission window keeps linked entrants publishing after gallery reve
   const schedule={startsAt:'2030-01-01T00:00:00Z',registrationClosesAt:'2030-01-01T00:00:00Z',submissionsCloseAt:'2030-01-02T00:00:00Z',galleryRevealAt:'2030-01-03T00:00:00Z',lateSubmissionsCloseAt:'2030-01-04T00:00:00Z'};
   const event={id:'jam-42',type:'game',title:'Jam',timezone:'UTC',schedule,revision:'a',galleryRevealed:true,moderation:{status:'active'},registrationOpen:false,submissionsOpen:true,entries:[]};
   const registration={id:'12',status:'joined',repository:{fullName:'creator/game'}};
-  const clock={time:Date.parse('2030-01-03T12:00:00Z')};
+  const clock={time:Date.parse(schedule.submissionsCloseAt)-500};
   const h=harness({clock,participateData:{event,registration,entry:{participantId:'12',status:'active'},canMaintain:false}});
-  const hero=()=>{const node=elements(h.render('JamDetail',{id:event.id})).find(node=>node.type?.name==='JamHero');return elements(node.type(node.props));};
+  const page=()=>elements(h.render('JamDetail',{id:event.id}));
+  const hero=()=>{const node=page().find(node=>node.type?.name==='JamHero');return elements(node.type(node.props));};
+  assert.equal(hero().find(n=>n.type?.name==='Countdown').props.label,'Submissions close in');
+  h.flushEffects();
+  assert.equal(clock.next.delay,500);
+  clock.time=Date.parse(schedule.submissionsCloseAt);
+  clock.next.callback();
+  assert.ok(!hero().some(n=>n.type?.name==='Countdown'));
+  assert.equal(clock.next.delay,30_000);
+  clock.time=Date.parse('2030-01-03T12:00:00Z');
+  clock.next.callback();
   assert.equal(hero().find(n=>n.props?.href==='zero-studio://jam/jam-42').props.children[0],'Update in Zero');
-  const timer=hero().find(n=>n.type?.name==='Countdown');
-  assert.equal(timer.props.label,'Late submissions close in');
-  assert.equal(timer.props.milestone,'submissionsCloseAt');
+  assert.ok(!hero().some(n=>n.type?.name==='Countdown'));
+  assert.ok(page().some(n=>n.type==='time'&&n.props.dateTime===schedule.lateSubmissionsCloseAt));
   h.setDetail({event,registration,entry:null,canMaintain:false});
   assert.equal(hero().find(n=>n.props?.href==='zero-studio://jam/jam-42').props.children[0],'Open in Zero');
   h.setDetail({event,registration:{id:'12',status:'joined'},entry:null,canMaintain:false});

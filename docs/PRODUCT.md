@@ -206,9 +206,10 @@ The ZeroHub sidebar opens **Jams** when discovery is enabled. The directory
 shows Game Jams and App Jams, with search and a type filter. **How jams work**
 opens in the content pane for everyone. Signed-in accounts with hosting access
 also see **Create a jam**. The Game Jam page pairs the current entry action
-with a countdown to kickoff or submissions close. Countdown titles use the
-matching calendar milestone icons. On desktop, the countdown
-sits above a separate calendar card to the right of the Jam details. The
+with one countdown. It counts down to kickoff, then to the regular submission
+deadline, and disappears when that deadline passes. Its title uses the matching
+calendar icon. On desktop, the countdown sits above a separate calendar card to
+the right of the Jam details. The
 calendar uses Sunday-first weeks in the jam's timezone. It shows only weeks
 with milestones. Two visible months share one weekday header, with the year
 in the upper-left corner, month names on the left and a different fill for
@@ -243,7 +244,7 @@ The counts sit directly on the jam background and remain visible after the timer
 **Edit schedule** changes upcoming dates in the jam's timezone, on the hour.
 Regular schedule dates lock when they pass. Schedule changes preserve the jam link,
 registrations, and submitted entries. The optional **Test publish** deadline
-adds a second countdown and lets the host track checkpoint completion.
+appears on the calendar and lets the host track checkpoint completion.
 The host can see each registered entrant's first and latest accepted publish.
 The optional **Late submissions due** date lets registered entrants publish from
 their linked projects after the regular deadline, even after the gallery opens.

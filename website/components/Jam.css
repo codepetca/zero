@@ -109,9 +109,7 @@
 .jam-hero-note { margin:12px 0 0; font-size:14px; color:rgb(255 255 255 / .94); }
 .jam-hero .jam-primary { gap:8px; }
 .jam-centered-action { display:flex; flex-direction:column; align-items:center; gap:8px; margin-top:12px; }
-.jam-countdowns { display:flex; justify-content:center; flex-wrap:wrap; gap:8px 12px; }
-.jam-countdown { display:grid; flex:1 1 min(100%,124px); min-width:0; gap:4px; margin:0; padding:10px 5px; text-align:center; border-radius:10px; background:rgb(13 8 38 / .73); color:white; }
-.jam-countdown[data-warning] { background:#402800; color:#ffdd9a; }
+.jam-countdown { display:grid; min-width:0; gap:4px; margin:0; padding:10px 5px; text-align:center; border-radius:10px; background:rgb(13 8 38 / .73); color:white; }
 .jam-countdown dt { display:flex; align-items:center; justify-content:center; gap:4px; font-size:clamp(12px,2vw,13px); font-weight:600; }
 .jam-countdown dt > .icon { flex:none; }
 .jam-countdown dt > span { text-wrap:balance; }
