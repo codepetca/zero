@@ -105,6 +105,13 @@ test('actual sidebar renderer retains local Run while signed out and useful Erro
   assert.doesNotMatch(practice,/data-command="zero\.(?:uploadToGitHub)"/);
 });
 
+test('actual sidebar renderer offers lock recovery only for the locked project',()=>{
+  const locked = sidebarSource('project-lock',{connected:true});
+  assert.match(locked,/This project has a Zero operation lock/);
+  assert.match(locked,/data-command="zero.recoverProjectLock">Recover project lock<\/button>/);
+  assert.doesNotMatch(sidebarSource('ready',{connected:true}),/data-command="zero.recoverProjectLock"/);
+});
+
 test('sidebar review fixture renders branch, unsaved and unavailable states',()=>{
   const branch=sidebarSource('ready',{connected:true,studentExplorer:true,branch:'feature',localBranches:['main','release/1.2','edit&fix'],branchHead:'a'.repeat(40),projectDirty:true,projectUnsaved:true});
   assert.match(branch,/Current branch: feature/);assert.doesNotMatch(branch,/Save your project edits before committing/);assert.doesNotMatch(branch,/data-command="zero.commitChanges"[^>]*disabled/);
