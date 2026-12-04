@@ -5,7 +5,13 @@ const core=require('../src/core'),github=require('../src/github'),fileStatus=req
 const {appSessions}=require('./fixtures/app-sessions'),{textInputs}=require('./fixtures/text-input');
 const disposable=()=>({dispose(){}});
 async function fixture(t,{trackFiles=false,signedOut=false,readProjectStatus,recoverProjectLock}={}) {
- const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'zero-commit-guards-')));t.after(()=>fs.rm(root,{recursive:true,force:true}));await fs.writeFile(path.join(root,'zero.json'),'{}');await fs.mkdir(path.join(root,'.git'));
+ const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'zero-commit-guards-')));
+ let dispose=()=>{};
+ t.after(async()=>{
+  try{dispose();}
+  finally{await fs.rm(root,{recursive:true,force:true,maxRetries:6,retryDelay:50});}
+ });
+ await fs.writeFile(path.join(root,'zero.json'),'{}');await fs.mkdir(path.join(root,'.git'));
  const commands=new Map(),errors=[],logs=[],stored=new Map(),writes=[],warnings=[],gitCalls=[],transportEvents=[];let webviewProvider,authEvent,afterInput=async()=>{},afterPrepare=async()=>{},afterProgress=async()=>{},afterCommit=async()=>{},afterSync=async()=>{},afterWarning=async()=>{},afterReview=async()=>{},warningChoice,failReview=false,failClear=false,failLocalAdd=false,pushThroughTransport=false,commits=0,syncs=0,prepared=0,saves=0,inputs=0,inputResult='My changes';
  let branch='main',remote='https://github.com/student/app.git',remoteCheck='synced',edited=true,authSelections=0,fileRefreshes=0,failFilesRefresh=false;const page='https://github.com/student/app',oldHead='a'.repeat(40),newHead='b'.repeat(40);
  const original={repo:core.repositoryRoot,git:core.git,resolve:core.resolveProject,prepare:github.prepareLocalCommit,upload:github.uploadPrepared,prepareUpload:github.prepareUpload,sync:github.syncExistingHead};
@@ -27,8 +33,15 @@ async function fixture(t,{trackFiles=false,signedOut=false,readProjectStatus,rec
  const originalReader=fileStatus.readStudentFileStatus;
  if(readProjectStatus)fileStatus.readStudentFileStatus=readProjectStatus;
  let extension;try{extension=require('../src/extension');}finally{Module._load=oldLoad;fileStatus.readStudentFileStatus=originalReader;}
- const subscriptions=[];extension.activate({extensionMode:2,subscriptions,workspaceState:{get:key=>stored.get(key),keys:()=>[...stored.keys()],update:async(key,value)=>{writes.push({key,value});if(failLocalAdd&&value?.type==='local')throw Error('Local reminder storage unavailable');if(key.startsWith('zero.resolvedSync.v1:')){if(failReview)throw Error('Storage unavailable');await afterReview();}if(failClear&&key.startsWith('zero.gitUploadRecovery:')&&value===undefined)throw Error('Storage unavailable');stored.set(key,value);}}},{env:{},repositoryLedgerFactory:require('./fixtures/repository-ledger').repositoryLedgerFactory,provider:appSessions(vscode,{dispose(){},async removeSession(){}}),repositories:{checkSetup:async()=>({}),access:async()=>({repository:{id:12},installation:{id:99}})}});
- t.after(()=>{subscriptions.forEach(value=>value.dispose());core.repositoryRoot=original.repo;core.git=original.git;core.resolveProject=original.resolve;github.prepareLocalCommit=original.prepare;github.uploadPrepared=original.upload;github.prepareUpload=original.prepareUpload;github.syncExistingHead=original.sync;delete require.cache[require.resolve('../src/extension')];});
+ const subscriptions=[];
+ dispose=()=>{
+  subscriptions.forEach(value=>value.dispose());
+  core.repositoryRoot=original.repo;core.git=original.git;core.resolveProject=original.resolve;
+  github.prepareLocalCommit=original.prepare;github.uploadPrepared=original.upload;
+  github.prepareUpload=original.prepareUpload;github.syncExistingHead=original.sync;
+  delete require.cache[require.resolve('../src/extension')];
+ };
+ extension.activate({extensionMode:2,subscriptions,workspaceState:{get:key=>stored.get(key),keys:()=>[...stored.keys()],update:async(key,value)=>{writes.push({key,value});if(failLocalAdd&&value?.type==='local')throw Error('Local reminder storage unavailable');if(key.startsWith('zero.resolvedSync.v1:')){if(failReview)throw Error('Storage unavailable');await afterReview();}if(failClear&&key.startsWith('zero.gitUploadRecovery:')&&value===undefined)throw Error('Storage unavailable');stored.set(key,value);}}},{env:{},repositoryLedgerFactory:require('./fixtures/repository-ledger').repositoryLedgerFactory,provider:appSessions(vscode,{dispose(){},async removeSession(){}}),repositories:{checkSetup:async()=>({}),access:async()=>({repository:{id:12},installation:{id:99}})}});
  const webview={html:'',onDidReceiveMessage:disposable};webviewProvider.resolveWebviewView({webview,onDidDispose:disposable});
  const deadline=Date.now()+3000;while(!webview.html.includes('Current branch: main')){assert.ok(Date.now()<deadline,'project should become ready');await new Promise(resolve=>setImmediate(resolve));}
  const dirty=()=>({isDirty:true,version:2,uri:{scheme:'file',fsPath:path.join(root,'a')}});
