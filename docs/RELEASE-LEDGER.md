@@ -10,7 +10,7 @@ permission to publish from this ledger.
 | GitHub manual kit | [Zero 0.5.100](https://github.com/codepetca/zero/releases/tag/v0.5.100) is public. Its three downloads match preparation run 47418067789. | Preserve the published kit, starter, and VSIX. |
 | Website | [PR #494](https://github.com/codepetca/zero/pull/494) records both 0.5.100 Portable ZIPs. The signed Mac appcast carries 0.5.99 at build 98. | Verify the deployed appcast and [downloads](https://zero.codepet.ca/downloads) against the public assets. |
 | Mac installer | [0.5.99](https://github.com/codepetca/zero/releases/tag/setup-v0.5.99) is public. Its signed, stapled DMG and both Git source archives match the sealed files. | Preserve the published DMG and source archives. |
-| Windows Store | The Canadian catalog lists Zero Studio 1.5.99.0 x64. Microsoft accepted submission 32 for 1.5.100.0 and queued it for certification. | Verify the Store-signed 1.5.100.0 package from the public catalog before promoting its website metadata. |
+| Windows Store | Zero Studio 1.5.100.0 x64 is public in the Canadian and U.S. catalogs. A clean Windows runner installed the Store-signed package and verified its executable against the submitted candidate. [Public install](https://github.com/codepetca/zero/actions/runs/47428781703) | Verify the live desktop update manifest reports the 0.5.100 release. |
 | Windows Portable | The [0.5.100 Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.100) and [staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.100) are public and match the kit from run 47418067789. | The school stages its preferred ZIP under its existing device policy. |
 | Windows standalone download | [0.5.77 unsigned preview](https://github.com/codepetca/zero/releases/tag/windows-preview-v0.5.77) and its [matching manual kit](https://github.com/codepetca/zero/releases/tag/windows-manual-v0.5.77) are public. | Hosted setup and JavaFX passed. Physical and school-managed Windows devices remain untested. |
 
@@ -35,6 +35,8 @@ The [Windows Store candidate](https://github.com/codepetca/zero/actions/runs/474
 passed hosted installation and first run with a separately test-signed copy.
 Partner Center accepted the original x64 MSIX in submission 32
 (`1152921505702600254`) with publication set to start after certification.
+The public catalogs now list the release. The hosted public install matched the
+Store-signed package identity and the submitted executable's SHA-256.
 
 ## Zero 0.5.99 desktop release — 2026-12-04
 
