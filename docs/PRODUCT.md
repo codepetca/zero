@@ -236,7 +236,7 @@ or change the deployed service.
 
 Local source includes a Zero-hosted Game Jam and App Jam creation flow.
 A Pro creator supplies the public event details without creating a website. New
-Pro jams are automatically approved, and each organizer can have one active jam
+Pro jams are automatically approved, and each organizer can have up to five active jams
 at a time. Game Jam hosts and maintainers open **Organizer tools** with the
 centered pencil **Edit** action below the description and **Play Jams**, when
 available. Below the buttons, organizers see the participant count and, when

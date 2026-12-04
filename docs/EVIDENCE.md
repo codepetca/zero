@@ -1,3 +1,17 @@
+# ZeroHub Pro active jam cap — 2026-12-04
+
+Pro organizers can host five concurrent jams. The existing transaction still
+checks the cap for creation, legacy approval, and resume. The participant quota,
+rolling creation throttle, slot expiry, and entitlement rules are unchanged.
+
+The focused 102-test Jam and website run passed. It covers two concurrent
+requests for the fifth slot, recovery of the accepted request, rejection of the
+sixth jam, independent creator capacity, and the rendered rules copy.
+GPT-6.1 Sol at medium reasoning reviewed `eb0816b1e..cf5553b17`, found no
+actionable issues, and independently passed 25 focused service tests. The
+concurrency fixture uses serialized in-memory writes. Hosted acceptance is
+verified separately during rollout.
+
 # Game Jam closing date card — 2026-12-04
 
 The countdown card displays **Jam concluded** and the local closing date

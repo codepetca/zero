@@ -5,8 +5,8 @@ Coordinator owns this interface; workers coordinate changes before integration.
 
 ## Data
 
-New Pro-created jams are Zero-hosted and automatically approved, with one active
-jam per organizer. New results have `status:"approved"` and
+New Pro-created jams are Zero-hosted and automatically approved, with up to
+five active jams per organizer. New results have `status:"approved"` and
 `approvalMode:"pro-license-v1"`; durable automatic approvals use null reviewer
 identity, not a fictional maintainer. Historical pending proposals retain their
 review flow and maintainers retain moderation. HTTP input is `{operationId,manifest}`; service

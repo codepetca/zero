@@ -88,7 +88,7 @@ Free personal use includes joining and submitting to a jam under its ordinary
 rules. Pro is required to create a hosted jam, with up to 100 distinct registered
 accounts. Contact `info@codepet.ca` to request access; licenses are enabled
 manually. New Pro jams are automatically approved and each organizer may have
-one active jam at a time. The slot lasts through gallery reveal (or legacy
+up to five active jams at a time. Each slot lasts through gallery reveal (or legacy
 submission close); suspended and historical pending events still occupy it,
 while cancelled or rejected-without-accepted events release it. An accepted
 event remains active if its later update is rejected. The creator can cancel their
@@ -166,8 +166,8 @@ an immediate fleet-wide revocation guarantee or verify ongoing payment.
 ## Local work
 
 The local source introduces automatic approval for new Zero-hosted Pro jams.
-The creator supplies public details and a gallery reveal time on Zero; one active
-jam is permitted per organizer. Maintainers can moderate events, and historical
+The creator supplies public details and a gallery reveal time on Zero; up to five active
+jams are permitted per organizer. Maintainers can moderate events, and historical
 review records remain available. The old creator-hosted template code
 is retained, but new creator-hosted proposal submissions are blocked. Existing
 records remain readable. The release candidate shares a transactional Neon authority
@@ -295,8 +295,8 @@ within the normal schedule. The limit is shown before joining from the same
 service value. The owner authorized this 100-account expansion on 2026-11-05
 after disclosure of its untested hosted flow. The live limit changes only
 through separate publication. A local source change does not alter the live
-pilot. New Pro jams are automatically approved; each organizer may have one
-active jam at a time. `armorup` retains maintainer moderation authority.
+pilot. New Pro jams are automatically approved; each organizer may have up to
+five active jams at a time. `armorup` retains maintainer moderation authority.
 There is no participant allowlist. Anyone with the direct URL can participate
 within the event's rules and capacity. The pilot uses direct links by default.
 The owner authorized enabling the ZeroHub sidebar entry on 2026-11-10 after

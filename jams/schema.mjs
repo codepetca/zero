@@ -9,7 +9,7 @@ export const HOSTED_ID = /^jam-zero-[a-f0-9]{32}$/;
 export const SHA = /^[a-f0-9]{40}$/;
 export const ACCOUNT = /^[1-9][0-9]{0,19}$/;
 export const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
-export const LIMITS = Object.freeze({events:100, participants:200, operations:1000, safetyOperations:202, proposals:50, entryHistory:30, retries:8, stateBytes:2_000_000, actorWrites:10, writeWindowMs:60000, actorCreations:3, settlements:1000, actorSettlements:50, settlementBytes:512000});
+export const LIMITS = Object.freeze({events:100, participants:200, operations:1000, safetyOperations:202, proposals:50, entryHistory:30, retries:8, stateBytes:2_000_000, actorWrites:10, writeWindowMs:60000, actorCreations:3, activeJams:5, settlements:1000, actorSettlements:50, settlementBytes:512000});
 export const PRO_AUTO_APPROVAL='pro-license-v1';
 export const SAFETY_SLOT_BYTES=4096;
 export const safetySlots=limit=>Math.min(limit.safetyOperations,limit.participants+2);
