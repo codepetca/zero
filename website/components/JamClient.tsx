@@ -626,22 +626,25 @@ function gameJamState(event:Event,now:number) {
     registrationOpen:active&&isOpen(event.registrationOpen,event.schedule.registrationClosesAt,now),
     submissionsOpen:active&&isOpen(event.submissionsOpen,submissionDeadline(event.schedule),now)};
 }
-function Countdown({label,target,now,warning=false}:{label:string;target:number;now:number;warning?:boolean}) {
+function Countdown({label,target,now,warning=false,children}:{label:string;target:number;now:number;warning?:boolean;children?:ReactNode}) {
   const seconds=Math.max(0,Math.ceil((target-now)/1000));
   const days=Math.floor(seconds/86400),hours=Math.floor(seconds%86400/3600);
   const minutes=Math.floor(seconds%3600/60),remainder=seconds%60;
   const digits=(value:number)=>String(value).padStart(2,'0');
-  return <dl className="jam-countdown" data-warning={warning||undefined}>
-    <dt>{label}</dt>
-    <dd role="timer" aria-label={label}>
-      <span aria-hidden="true">{days>0&&`${days}d `}{digits(hours)}h {digits(minutes)}m {digits(remainder)}s</span>
-      <span className="sr-only">{days} days, {hours} hours, {minutes} minutes, {remainder} seconds</span>
-    </dd>
-  </dl>;
+  return <div className="jam-countdown" data-warning={warning||undefined}>
+    <dl>
+      <dt>{label}</dt>
+      <dd role="timer" aria-label={label}>
+        <span aria-hidden="true">{days>0&&`${days}d `}{digits(hours)}h {digits(minutes)}m {digits(remainder)}s</span>
+        <span className="sr-only">{days} days, {hours} hours, {minutes} minutes, {remainder} seconds</span>
+      </dd>
+    </dl>
+    {children}
+  </div>;
 }
 
-function JamHero({id,event,now,detail,showGallery,hasGames,organizer,winner=false}:{
-  id:string;event:Event;now:number|null;detail:Detail;showGallery:boolean;hasGames:boolean;organizer:boolean;winner?:boolean;
+function JamHero({id,event,now,detail,showPlay,organizer,winner=false}:{
+  id:string;event:Event;now:number|null;detail:Detail;showPlay:boolean;organizer:boolean;winner?:boolean;
 }) {
   const time=now??Date.now();
   const state=gameJamState(event,time);
@@ -671,6 +674,7 @@ function JamHero({id,event,now,detail,showGallery,hasGames,organizer,winner=fals
   const showTest=state.active&&time>=state.starts&&time<checkpoint&&!detail.checkpointProgress?.checkpointMet;
   const showCountdown=state.active&&!state.submissionsClosed&&Number.isFinite(state.closes);
   const waitingForStart=time<state.starts;
+  const stats=organizer?<OrganizerStats detail={detail}/>:null;
   return <header className={`jam-hero jam-game-hero jam-art ${jamStyleClass(event)}`}>
     <div className="jam-game-hero-copy">
       <div className="jam-hero-heading">
@@ -678,36 +682,50 @@ function JamHero({id,event,now,detail,showGallery,hasGames,organizer,winner=fals
         {(accountStatus||eventStatus)&&<div className="jam-hero-pills">{accountStatus&&<span className="jam-chip">{accountStatus}</span>}{eventStatus&&<span className="jam-chip">{eventStatus}</span>}</div>}
       </div>
       <p className="jam-hero-summary">{event.summary}</p>
-      {showCountdown&&<div className="jam-countdowns">
-        <Countdown label={waitingForStart?'Jam starts in':time>=state.originalCloses&&event.schedule.lateSubmissionsCloseAt?'Late submissions close in':'Jam closes in'} target={waitingForStart?state.starts:time<state.originalCloses?state.originalCloses:state.closes} now={time}/>
-        {showTest&&<Countdown label="Test publish due in" target={checkpoint} now={time} warning/>}
+      {(showPlay||organizer)&&<div className="jam-centered-action">
+        {showPlay&&<a className="jam-button jam-primary" href="#jam-gallery">Play Jams</a>}
+        {organizer&&<OrganizerEdit id={id}/>}
       </div>}
       {note&&<p className="jam-hero-note">{note}</p>}
-      {(appLink||showGallery&&hasGames||organizer||event.websiteUrl)&&<div className="jam-actions">
+      {(appLink||event.websiteUrl)&&<div className="jam-actions">
         {appLink&&<a className="jam-button jam-primary" href={appLink}>{action}<Icon name="arrow-right"/></a>}
-        {showGallery&&hasGames&&<a className="jam-button jam-primary" href="#jam-gallery">Play Jams</a>}
-        {organizer&&<OrganizerActions id={id} detail={detail}/>}
         {event.websiteUrl&&<a className="jam-button" href={event.websiteUrl} target="_blank" rel="noopener noreferrer">Creator’s jam page</a>}
       </div>}
       {appLink&&<p className="jam-hero-note">{joined
         ? state.submissionsOpen&&hasProject?'In your linked project, choose Run → Publish to Jam.':'In Zero, open this jam and choose Manage projects.'
         : <>On the Zero Start Page, choose <strong>Open Game Jams</strong> and {left?'Continue rejoining':'Continue joining'}.</>}</p>}
     </div>
-    <JamCalendar schedule={event.schedule} timezone={event.timezone}/>
+    <div className="jam-game-hero-schedule">
+      {(showCountdown||stats)&&<div className="jam-countdowns">
+        {showCountdown
+          ? <Countdown label={waitingForStart?'Jam starts in':time>=state.originalCloses&&event.schedule.lateSubmissionsCloseAt?'Late submissions close in':'Jam closes in'} target={waitingForStart?state.starts:time<state.originalCloses?state.originalCloses:state.closes} now={time}>{stats}</Countdown>
+          : <div className="jam-countdown">{stats}</div>}
+        {showCountdown&&showTest&&<Countdown label="Test publish due in" target={checkpoint} now={time} warning/>}
+      </div>}
+      <JamCalendar schedule={event.schedule} timezone={event.timezone}/>
+    </div>
   </header>;
 }
 
-function OrganizerActions({id,detail}:{id:string;detail:Detail}) {
+function OrganizerEdit({id}:{id:string}) {
+  return <Link className="jam-button jam-organizer-edit" href={`/hub/jams/${id}/organizer`}><Icon name="edit"/>Edit</Link>;
+}
+
+function OrganizerStats({detail}:{detail:Detail}) {
   const progress=detail.organizerProgress;
   const published=progress?.filter(row=>row.latestAcceptedAt!==null).length;
   const test=progress?.filter(row=>row.checkpointMet===true).length;
+  return <ul className="jam-organizer-stats" aria-label="Organizer counts">
+    <li title="Registered entrants"><Icon name="user"/><span className="sr-only">Registered entrants </span>{detail.event.participantCount}</li>
+    {published!==undefined&&<li title="Entrants who published"><Icon name="circle-check"/><span className="sr-only">Entrants who published </span>{published}</li>}
+    {progress&&detail.event.schedule.testPublishDueAt&&<li title="Entrants who met Test publish"><Icon name="clock"/><span className="sr-only">Entrants who met Test publish </span>{test}</li>}
+  </ul>;
+}
+
+function OrganizerActions({id,detail}:{id:string;detail:Detail}) {
   return <div className="jam-organizer-actions">
-    <Link className="jam-button" href={`/hub/jams/${id}/organizer`}><Icon name="edit"/>Edit</Link>
-    <ul className="jam-organizer-stats" aria-label="Organizer counts">
-      <li title="Registered entrants"><Icon name="user"/><span className="sr-only">Registered entrants </span>{detail.event.participantCount}</li>
-      {published!==undefined&&<li title="Entrants who published"><Icon name="upload"/><span className="sr-only">Entrants who published </span>{published}</li>}
-      {progress&&detail.event.schedule.testPublishDueAt&&<li title="Entrants who met Test publish"><Icon name="clock"/><span className="sr-only">Entrants who met Test publish </span>{test}</li>}
-    </ul>
+    <OrganizerEdit id={id}/>
+    <OrganizerStats detail={detail}/>
   </div>;
 }
 
@@ -931,9 +949,10 @@ export function JamDetail({id}:{id:string}) {
     {user&&<JamAccountTools id={id} onModeration={refreshAfterModeration} galleryError={error}/>}
   </>;
   const organizer=Boolean(user&&(data.canOpenOrganizer||data.canMaintain&&isGame));
+  const showPlay=Boolean((gameState?.released||importedGallery)&&entries.length);
   const reveal=Date.parse(event.schedule.galleryRevealAt);
   return <>
-    {isGame?<JamHero id={id} event={event} now={now} detail={{...data,registration,entry:ownerEntry,checkpointProgress}} showGallery={Boolean(gameState?.released||importedGallery)} hasGames={Boolean(entries.length)} organizer={organizer} winner={winner}/>
+    {isGame?<JamHero id={id} event={event} now={now} detail={{...data,registration,entry:ownerEntry,checkpointProgress}} showPlay={showPlay} organizer={organizer} winner={winner}/>
       :<AppJamHero id={id} event={event} now={now}/>}
     {moderationReceipt}{cancellationReceipt}
     {error&&<Retry error={error} loading={loading} refresh={refresh}/>}

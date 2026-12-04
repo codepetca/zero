@@ -1,3 +1,98 @@
+# Game Jam calendar integration — 2026-12-04
+
+GPT-6.1 Sol at medium reasoning reviewed the cumulative calendar, countdown
+and organizer changes through `b3af7e98a` and found no actionable issue. A final
+adjustment lets the published gallery action appear while the account lookup
+is pending. Chrome verified that **Play Jams** appeared while the request
+was held and **Edit** appeared beneath it once the organizer session resolved.
+All 67 focused Jam UI tests passed on the adjusted source.
+
+# Game Jam calendar year — 2026-12-04
+
+The combined calendar shows the year once in the upper-left corner and month
+names beside their weeks. Across New Year, both years appear in that corner.
+Single-month calendars retain their heading.
+
+Chrome and WebKit verified 1440px and 320px layouts, paging across New Year,
+and the single-month heading. All 67 Jam UI tests and production build 1674
+passed. GPT-6.1 Terra at medium reasoning found no actionable issue in diff
+`506f64f5`.
+
+# Centered Game Jam actions — 2026-12-04
+
+**Play Jams** is centered below the description when the gallery is available.
+Organizers see **Edit** beneath it, or on its own before release. The countdown
+and calendar sit together in the right column on desktop and below the details
+on phones.
+
+Chrome and WebKit verified organizer and visitor layouts at 1440px, 801px,
+480px and 320px, including organizer access before the gallery opens. All 67
+Jam UI tests and the production build passed. GPT-6.1 Terra at medium
+reasoning found no actionable issue in diff `9225a945`.
+
+# Right-side Game Jam schedule — 2026-12-04
+
+The desktop card has a wider right column with the countdown, centered **Edit**
+or **Play Jams**, and a separate opaque calendar panel. The column fills the
+available width below the details on phones.
+
+Chrome and WebKit verified the side-by-side layout from 801px through 1440px,
+the full-width layout at 480px, 390px and 320px, two countdowns, role-specific
+actions and calendar details. The calendar reached 304px wide on desktop.
+DevQ job 1672 passed the production build and website suite with 994 passes
+and five skips.
+GPT-6.1 Terra at medium reasoning found no actionable issue in diff `b960e9d6`.
+
+# Game Jam milestone highlights — 2026-12-04
+
+Milestones use a light opaque tile and a larger dark icon. The organizer’s
+published count uses a circled checkmark. Chrome and WebKit verified all six
+themes, at least 10.09:1 icon contrast and 6.43:1 contrast between milestone
+and ordinary tiles, 320px reflow, and distinct focus and today states.
+
+The focused tests and production build passed. GPT-6.1 Terra at medium
+reasoning found no actionable issue in diff `3180fd25`.
+
+# Game Jam calendar milestone weeks
+
+The calendar shows only weeks with milestones. Ordinary dates have subdued
+numbers and milestone dates show one icon. One month keeps its top heading.
+Multiple milestone months share the weekday header and use left-hand labels.
+
+Chrome and WebKit verified omitted weeks and months, a shared boundary week,
+arrow keys across hidden weeks, milestone details, one and two month labels,
+month paging and 320px reflow. The production build and 994 website tests
+passed with five skips. The first review did not return within its allotted
+time. GPT-6.1 Terra at medium reasoning found no actionable issue in the
+grouping, labels or keyboard logic in diff `4ba21dd6`.
+
+# Organizer counts in the Game Jam countdown
+
+The organizer card centers **Edit** and displays registered, published and
+optional Test publish counts below the timer. Totals remain in the countdown
+card after expiry. Visitors reach the gallery through **Play Jams**.
+
+Chrome and WebKit verified the active and expired organizer views, the
+maintainer and visitor views, delayed and failed account lookup, and reflow
+from 320px through 1440px. The production build and 994 website tests passed,
+with five skips. GPT-6.1 Sol at medium reasoning cleared diff `3b15d507` and
+reran five focused tests.
+
+# Continuous Game Jam calendar and centered Play Jams — 2026-12-03
+
+Two visible months share one Sunday-first grid and weekday header. Month labels
+sit to the left of their first weeks, and the second month uses a different
+opaque fill. A single month uses the original heading and grid. **Play Jams**
+sits on the countdown’s centerline. Organizer controls remain beside it when
+space permits.
+
+Chrome and WebKit verified 801–1440px desktop placement, 320–480px reflow,
+centering with organizer controls, keyboard navigation across the November to
+December boundary, hover, touch, paging, and the single-month control case.
+Website typecheck, production build, and the website suite passed. The suite
+reported 994 passes and five skips. GPT-6.1 Sol at medium reasoning found no
+actionable issue in diff `a33770fa` and reran the focused tests.
+
 # Vertical Game Jam calendar — 2026-12-03
 
 The desktop Game Jam card places visible months in a single column beside the

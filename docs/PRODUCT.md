@@ -206,12 +206,19 @@ The ZeroHub sidebar opens **Jams** when discovery is enabled. The directory
 shows Game Jams and App Jams, with search and a type filter. **How jams work**
 opens in the content pane for everyone. Signed-in accounts with hosting access
 also see **Create a jam**. The Game Jam page pairs the current entry action
-with a countdown to kickoff or submissions close. The main card also shows
-compact Sunday-first month grids in the jam's timezone. Each milestone date
-uses one icon. Hovering, focusing or tapping the square reveals its date and
-milestones. Today is outlined when its month is visible. Theme and rules starts
-expanded and shows any configured late cutoff. When the gallery opens,
-**Play Jams** uses the same playable cards as Projects.
+with a countdown to kickoff or submissions close. On desktop, the countdown
+sits above a separate calendar card to the right of the Jam details. The
+calendar uses Sunday-first weeks in the jam's timezone. It shows only weeks
+with milestones. Two visible months share one weekday header, with the year
+in the upper-left corner, month names on the left and a different fill for
+the second month. A single month keeps
+its heading above the grid. Each milestone date uses one icon and other
+visible dates have subdued numbers.
+Hovering, focusing or tapping a square reveals its date and milestones. Today
+is outlined when its date is visible. Theme and rules starts expanded and
+shows any configured late cutoff. When the gallery opens, everyone can use
+**Play Jams** centered below the description to reach the gallery, whose playable
+cards match Projects.
 
 Free personal use includes joining jams and submitting work. A Pro license is
 required to create a jam for up to 100 participants. Licenses are enabled
@@ -228,9 +235,11 @@ Local source includes a Zero-hosted Game Jam and App Jam creation flow.
 A Pro creator supplies the public event details without creating a website. New
 Pro jams are automatically approved, and each organizer can have one active jam
 at a time. Game Jam hosts and maintainers open **Organizer tools** with the
-pencil **Edit** action next to **Play Jams** in the jam card. The card shows the
-participant count and, for hosts with progress data, the published count and
-the optional Test publish count.
+centered pencil **Edit** action below the description and **Play Jams**, when
+available. The countdown card shows the participant count and, for hosts with
+progress data, the published count
+and the optional Test publish count below the timer. These totals stay above
+the calendar after the timer ends.
 **Edit schedule** changes upcoming dates in the jam's timezone, on the hour.
 Regular schedule dates lock when they pass. Schedule changes preserve the jam link,
 registrations, and submitted entries. The optional **Test publish** deadline

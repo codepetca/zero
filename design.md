@@ -383,7 +383,7 @@ current task's content visually prominent.
 | ZeroHub Projects | Square previews with a contrasting top row and a fade for long titles. Play counts sit at the top right. Select the title to open project details. Leave the bottom of the preview clear. Mute previews that cannot be played. Owner refinement, 2026-11-24. |
 | ZeroHub Play overlay | Published Projects and Game Jam cards expose Play on thumbnail hover and keyboard focus, with Play visible on touch. Game Jam paging shows the entry range and up to 30 eligible games per page. |
 | ZeroHub Play | Play in Browse Projects and the Jam gallery opens in the current tab. Browser Back returns to the gallery. Owner decision, 2026-12-03. |
-| Game Jam organizer controls | Put the pencil **Edit** action and available organizer counts inside the jam card beside **Play Jams**. Give **Edit** a solid fill using the jam theme. Owner decision, 2026-12-03. |
+| Game Jam organizer controls | Center **Play Jams** below the jam description when the gallery is open. Organizers see the pencil **Edit** button below it, or on its own before the gallery opens. Give **Edit** a solid fill using the jam theme. Show organizer counts beneath the timer and keep the totals above the calendar after the timer ends. Owner refinement. |
 | Website account | The header shows a GitHub avatar when signed in. Match the visible avatar to the height of the Zero mark and keep a 44 px click and tap target (2026-11-10). Its dropdown holds sign-out and appearance settings. |
 | Themes | Apply the same choices in light and dark; the root page follows the selected theme too. |
 

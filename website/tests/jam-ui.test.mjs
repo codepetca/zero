@@ -19,12 +19,12 @@ function clientRequire(name) {
   if(name==='./HubProjectCard')return {HubProjectCard:function HubProjectCard(){return null;}};
   return require(name);
 }
-function harness({storage=new Map(),fetcher=async()=>{throw new Error('network');},participateData=null,refreshImpl=null,clock=null}={}) {
+function harness({storage=new Map(),fetcher=async()=>{throw new Error('network');},participateData=null,refreshImpl=null,clock=null,accountLoading=false}={}) {
   let actor={id:'12',login:'creator',csrfToken:'csrf'},index=0,slots=[],effects=[],directory;
   const self={},window={self,top:self,setTimeout:()=>1,clearTimeout:()=>{},addEventListener:()=>{},removeEventListener:()=>{}};
   const react={createContext:defaultValue=>({defaultValue,Provider:()=>null}),useContext:ctx=>directory??ctx.defaultValue,useRef(value){const i=index++;return slots[i]??(slots[i]={current:value});},useState(value){const i=index++;if(!(i in slots))slots[i]=typeof value==='function'?value():value;return [slots[i],next=>{slots[i]=typeof next==='function'?next(slots[i]):next;}];},useCallback(fn){index++;return fn;},useEffect(fn){index++;effects.push(fn);}};
   const module={exports:{}};
-  const context={participateData,refreshImpl,module,exports:module.exports,require(name){if(name==='react')return react;if(name==='./JamPreparation')return {JamPreparation:()=>null};if(name==='./HubGitHub')return {useHubGitHub:()=>({user:actor}),HubAccount:()=>null};if(name==='next/link')return {default:()=>null};return clientRequire(name);},window,crypto:webcrypto,sessionStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},fetch:(...args)=>fetcher(...args),AbortSignal,Response,Request,URL,URLSearchParams,Map,console};
+  const context={participateData,refreshImpl,module,exports:module.exports,require(name){if(name==='react')return react;if(name==='./JamPreparation')return {JamPreparation:()=>null};if(name==='./HubGitHub')return {useHubGitHub:()=>({configured:accountLoading?null:true,user:actor}),HubAccount:()=>null};if(name==='next/link')return {default:()=>null};return clientRequire(name);},window,crypto:webcrypto,sessionStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},fetch:(...args)=>fetcher(...args),AbortSignal,Response,Request,URL,URLSearchParams,Map,console};
   if(clock) {
     context.Date=class extends Date {static now(){return clock.time;}};
     window.setTimeout=(callback,delay)=>{clock.next={callback,delay};return 1;};
@@ -354,7 +354,7 @@ test('held entries appear in a separate maintainer-only review section',()=>{
   const data={configured:true,event,entry:null,registration:null,canMaintain:true,moderationEntries:[entry]};
   const h=harness({participateData:data});
   const hero=elements(h.render('JamDetail',{id:'jam-42'})).find(node=>node.type?.name==='JamHero');
-  assert.equal(elements(hero.type(hero.props)).filter(node=>node.type?.name==='OrganizerActions').length,1);
+  assert.equal(elements(hero.type(hero.props)).filter(node=>node.type?.name==='OrganizerEdit').length,1);
   assert.equal(elements(harness({participateData:data}).render('JamOrganizer',{id:'jam-42'})).filter(node=>node.type?.name==='ModerationInbox').length,1);
   const inbox=h.render('ModerationInbox',{id:'jam-42',onChanged:async()=>{}});
   const held=elements(inbox).filter(node=>node.type?.name==='HeldEntryModeration');
@@ -858,41 +858,67 @@ test('signed-in creators see their own unlisted jams with visibility in discover
   assert.doesNotMatch(text(elements(h.render('JamDiscovery'))),/Your jams/);
 });
 
-test('Game Jam Edit and counts sit beside Play Jams and follow organizer access',()=>{
+test('Game Jam organizers get Edit below Play Jams and counts in the countdown',()=>{
   const event={id:'jam-42',type:'game',title:'Jam',summary:'A jam',theme:'Play',rules:'Be kind',eligibility:'Everyone',timezone:'UTC',
-    creator:{id:'12',login:'creator'},schedule:{galleryRevealAt:'2020-01-05T00:00:00Z',testPublishDueAt:'2020-01-03T00:00:00Z'},
+    creator:{id:'12',login:'creator'},schedule:{startsAt:'2020-01-02T00:00:00Z',testPublishDueAt:'2020-01-03T00:00:00Z',
+      submissionsCloseAt:'2020-01-04T00:00:00Z',galleryRevealAt:'2020-01-05T00:00:00Z',lateSubmissionsCloseAt:'2020-01-07T00:00:00Z'},
     revision:'a',moderation:{status:'active'},registrationOpen:false,submissionsOpen:false,participantCount:3,participants:[],
     entries:[{participantId:'10',repository:{fullName:'student/game'},title:'Moon Game'}]};
-  const render=(detail,actor={id:'12',login:'creator'})=>{
-    const h=harness({participateData:{event,registration:null,entry:null,canMaintain:false,...detail}});
+  const host={id:'12',login:'creator'};
+  const render=(detail,actor=host,now='2020-01-06T00:00:00Z',accountLoading=false)=>{
+    const h=harness({accountLoading,clock:{time:Date.parse(now)},participateData:{event,registration:null,entry:null,canMaintain:false,...detail}});
     h.setActor(actor);
     const page=elements(h.render('JamDetail',{id:event.id}));
     assert.ok(!page.some(node=>node.type?.name==='OrganizerActions'));
     const hero=page.find(node=>node.type?.name==='JamHero');
-    return elements(hero.type(hero.props));
+    return {page,card:elements(hero.type(hero.props))};
   };
+  const countsIn=(stats)=>elements(stats.type(stats.props)).filter(node=>node.type==='li')
+    .map(node=>[node.props.title,node.props.children[0].props.name,node.props.children[2]]);
   const progress=[{latestAcceptedAt:'2020-01-03T00:00:00Z',checkpointMet:true},{latestAcceptedAt:null,checkpointMet:false}];
-  const owner=render({canOpenOrganizer:true,organizerProgress:progress});
-  const row=elements(owner.find(node=>node.props?.className==='jam-actions'));
-  const play=row.findIndex(node=>node.props?.href==='#jam-gallery');
-  const edit=row.findIndex(node=>node.type?.name==='OrganizerActions');
-  assert.ok(play>0&&edit>play);
-  const organizer=elements(row[edit].type(row[edit].props));
-  const editLink=organizer.find(node=>node.props?.href==='/hub/jams/jam-42/organizer');
+  const ownerView=render({canOpenOrganizer:true,organizerProgress:progress});
+  const owner=ownerView.card;
+  const main=elements(owner.find(node=>node.props?.className==='jam-game-hero-copy'));
+  const summary=main.findIndex(node=>node.props?.className==='jam-hero-summary');
+  const actionPosition=main.findIndex(node=>node.props?.className==='jam-centered-action');
+  assert.ok(summary>0&&actionPosition===summary+1);
+  const side=elements(owner.find(node=>node.props?.className==='jam-game-hero-schedule'));
+  const countdown=side.findIndex(node=>node.type?.name==='Countdown');
+  const calendar=side.findIndex(node=>node.type?.name==='JamCalendar');
+  assert.ok(countdown>0&&calendar>countdown);
+  assert.ok(!side.some(node=>node.props?.className==='jam-centered-action'));
+  const [play,edit]=main[actionPosition].props.children;
+  assert.equal(play.props.href,'#jam-gallery');
+  assert.equal(edit.type.name,'OrganizerEdit');
+  const editLink=edit.type(edit.props);
+  assert.equal(editLink.props.href,'/hub/jams/jam-42/organizer');
   assert.equal(editLink.props.children[0].props.name,'edit');
   assert.equal(editLink.props.children[1],'Edit');
-  assert.deepEqual(organizer.filter(node=>node.type==='li').map(node=>[node.props.title,node.props.children[2]]),
-    [['Registered entrants',3],['Entrants who published',1],['Entrants who met Test publish',1]]);
+  assert.ok(ownerView.page.some(node=>node.props?.id==='jam-gallery'));
+  const timer=owner.find(node=>node.type?.name==='Countdown');
+  const stats=timer.props.children;
+  assert.equal(stats.type.name,'OrganizerStats');
+  assert.deepEqual(countsIn(stats),
+    [['Registered entrants','user',3],['Entrants who published','circle-check',1],['Entrants who met Test publish','clock',1]]);
 
-  const maintainer=render({canMaintain:true},{id:'20',login:'maintainer'}).find(node=>node.type?.name==='OrganizerActions');
-  assert.ok(maintainer);
-  assert.deepEqual(elements(maintainer.type(maintainer.props)).filter(node=>node.type==='li').map(node=>node.props.title),['Registered entrants']);
-  const held=render({canOpenOrganizer:true,event:{...event,schedule:{galleryRevealAt:'2099-01-05T00:00:00Z'}}});
-  assert.ok(held.some(node=>node.type?.name==='OrganizerActions'));
+  const ended=render({canOpenOrganizer:true,organizerProgress:progress},host,'2020-01-08T00:00:00Z').card;
+  assert.ok(!ended.some(node=>node.type?.name==='Countdown'));
+  assert.deepEqual(countsIn(ended.find(node=>node.props?.className==='jam-countdown').props.children),countsIn(stats));
+  const maintainer=render({canMaintain:true},{id:'20',login:'maintainer'}).card;
+  assert.ok(maintainer.some(node=>node.props?.href==='#jam-gallery'));
+  assert.ok(maintainer.some(node=>node.type?.name==='OrganizerEdit'));
+  assert.deepEqual(countsIn(maintainer.find(node=>node.type?.name==='OrganizerStats')),[['Registered entrants','user',3]]);
+  const held=render({canOpenOrganizer:true,event:{...event,schedule:{galleryRevealAt:'2099-01-05T00:00:00Z'}}}).card;
+  assert.ok(held.some(node=>node.type?.name==='OrganizerEdit'));
   assert.ok(!held.some(node=>node.props?.href==='#jam-gallery'));
-  for(const visitor of [render({},{id:'10',login:'student'}),render({canOpenOrganizer:true},null)]){
-    assert.ok(!visitor.some(node=>node.type?.name==='OrganizerActions'));
-    assert.ok(visitor.some(node=>node.props?.href==='#jam-gallery'));
+  const pending=render({canOpenOrganizer:true},null,'2020-01-06T00:00:00Z',true);
+  assert.ok(pending.card.some(node=>node.props?.href==='#jam-gallery'));
+  assert.ok(!pending.card.some(node=>node.type?.name==='OrganizerEdit'));
+  assert.ok(pending.page.some(node=>node.props?.id==='jam-gallery'));
+  for(const {card} of [render({},{id:'10',login:'student'}),render({canOpenOrganizer:true},null)]){
+    assert.ok(!card.some(node=>['OrganizerEdit','OrganizerStats'].includes(node.type?.name)));
+    const main=elements(card.find(node=>node.props?.className==='jam-game-hero-copy'));
+    assert.ok(elements(main.find(node=>node.props?.className==='jam-centered-action')).some(node=>node.props?.href==='#jam-gallery'));
   }
 });
 
@@ -915,7 +941,7 @@ test('jam pages and cards use the chosen look, and creation previews it',()=>{
   assert.match(picker,/checked="" value="ocean"/);assert.match(picker,/checked="" value="waves"/);assert.equal(picker.match(/checked=""/g).length,2);
 });
 
-test('the compact calendar groups coincident event-local milestones and keeps late dates outside the grid',()=>{
+test('the compact calendar shows only milestone weeks with numbers on ordinary dates',()=>{
   const exports={};
   vm.runInNewContext(compile(calendarSource),{exports,require:clientRequire});
   const schedule={
@@ -924,17 +950,33 @@ test('the compact calendar groups coincident event-local milestones and keeps la
     lateSubmissionsCloseAt:'2027-02-02T20:00:00Z',
   };
   const markup=renderToStaticMarkup(createElement(exports.JamCalendar,{schedule,timezone:'America/Toronto'}));
-  assert.match(markup,/>December 2026<.*>January 2027</);
+  assert.match(markup,/role="grid" aria-label="December 2026 and January 2027"/);
+  assert.equal(markup.match(/<thead>/g).length,1);
+  assert.match(markup,/<thead><tr><th class="jam-calendar-month-label jam-calendar-year" aria-hidden="true"><span>2026<\/span><span>2027<\/span><\/th>/);
+  assert.match(markup,/<div title="December 2026">Dec<\/div><div title="January 2027">Jan<\/div>/);
+  const boundary=[...markup.matchAll(/<tr>(.*?)<\/tr>/g)].find(([,row])=>row.includes('Friday, Jan 1'))?.[1];
+  assert.match(boundary,/Thursday, Dec 31[^>]+><span class="jam-calendar-day-number" aria-hidden="true">31<\/span><\/button>.*Friday, Jan 1[^>]+data-later-month="true"/);
   assert.doesNotMatch(markup,/February 2027|Late submissions/);
-  assert.match(markup,/aria-label="Tuesday, Dec 29\. Jam starts, 9:00 PM EST\. Submissions open, 9:00 PM EST"[^>]+data-milestone="flag"/);
+  assert.match(markup,/aria-label="Tuesday, Dec 29\. Jam starts, 9:00 PM EST\. Submissions open, 9:00 PM EST"[^>]+data-milestone="flag"><\/button>/);
   assert.match(markup,/aria-label="Sunday, Jan 3\. Submissions close, 3:00 PM EST"[^>]+data-milestone="clock"/);
-  assert.equal(markup.match(/data-calendar-day=/g).length,62);
+  assert.equal(markup.match(/data-calendar-day=/g).length,14);
+  assert.doesNotMatch(markup,/Sunday, Jan 10|Sunday, Dec 20/);
   const withGap=renderToStaticMarkup(createElement(exports.JamCalendar,{
     schedule:{...schedule,registrationOpensAt:'2026-10-01T12:00:00Z'},timezone:'America/Toronto',
   }));
-  assert.match(withGap,/>October 2026<.*>November 2026</);
-  assert.match(withGap,/aria-label="Sunday, Nov 1" tabindex="0"/);
+  assert.match(withGap,/role="grid" aria-label="October 2026 and December 2026"/);
+  assert.match(withGap,/<thead><tr><th class="jam-calendar-month-label jam-calendar-year" aria-hidden="true"><span>2026<\/span><\/th>/);
+  assert.match(withGap,/<div title="October 2026">Oct<\/div>/);
+  assert.match(withGap,/<div title="December 2026">Dec<\/div>/);
+  assert.doesNotMatch(withGap,/November|Friday, Jan 1/);
+  assert.equal(withGap.match(/tabindex="0"/g).length,1);
   assert.match(withGap,/aria-label="Next schedule month" aria-disabled="false"/);
+  const single=renderToStaticMarkup(createElement(exports.JamCalendar,{
+    schedule:{startsAt:'2027-01-03T20:00:00Z'},timezone:'America/Toronto',
+  }));
+  assert.match(single,/<h2[^>]*>January 2027<\/h2><table role="grid" aria-labelledby=/);
+  assert.doesNotMatch(single,/data-later-month|jam-calendar-month-label/);
+  assert.equal(single.match(/data-calendar-day=/g).length,7);
 });
 
 test('jam discovery states joining and hosting in one line and links Zero Pro to how to get it',()=>{
