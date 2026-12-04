@@ -1,58 +1,100 @@
 name: Windows launcher checks
 on:
   workflow_dispatch:
-    inputs:
-      preparation_run_id:
-        description: Canonical 0.5.99 release preparation run ID
-        required: true
-        type: string
-permissions:
-  contents: read
-  actions: read
+permissions: {}
 jobs:
-  portable-exact:
-    runs-on: windows-2022
-    timeout-minutes: 45
+  restore-complete-draft-assets:
+    if: github.repository == 'codepetca/zero' && github.ref == 'refs/heads/codex/portable-099-exact'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_REPO: codepetca/zero
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_ID: '469178619'
+      RELEASE_TAG: windows-portable-bundled-v0.5.99
+      SOURCE_REVISION: 72a3761425e40812684b6ac2f9afd0af613a5034
+      PROOF_RUN: '47256173366'
+      PREPARATION_RUN: '47256124349'
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - name: Download exact prepared Complete ZIP
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PREPARATION_RUN: ${{ inputs.preparation_run_id }}
-          SOURCE_SHA: 72a3761425e40812684b6ac2f9afd0af613a5034
+      - name: Verify draft and exact release evidence
+        shell: bash
         run: |
-          $ErrorActionPreference = 'Stop'
-          if ($env:PREPARATION_RUN -notmatch '^[0-9]+$') { throw 'Invalid run ID.' }
-          if ($env:SOURCE_SHA -notmatch '^[a-f0-9]{40}$') { throw 'Invalid source SHA.' }
-          $deadline = (Get-Date).AddMinutes(34)
-          do {
-            $run = gh api "repos/codepetca/zero/actions/runs/$env:PREPARATION_RUN" | ConvertFrom-Json
-            if ($run.status -eq 'completed') { break }
-            Start-Sleep -Seconds 20
-          } while ((Get-Date) -lt $deadline)
-          if ($run.path -ne '.github/workflows/release-review.yml' -or $run.event -ne 'workflow_dispatch' -or $run.conclusion -ne 'success' -or $run.head_sha -ne $env:SOURCE_SHA) { throw "Unexpected preparation run $($run.head_sha), $($run.name), $($run.conclusion)." }
-          gh run download $env:PREPARATION_RUN --repo codepetca/zero --name "zero-0.5.99-portable-bundled-$env:PREPARATION_RUN" --dir prepared
-          if ($LASTEXITCODE -ne 0) { throw 'Artifact download failed.' }
-      - name: Trial exact bundle cold and warm
-        shell: powershell
-        env:
-          SOURCE_SHA: 72a3761425e40812684b6ac2f9afd0af613a5034
+          gh api "repos/$GH_REPO/releases/$RELEASE_ID" > draft.json
+          jq -e --arg tag "$RELEASE_TAG" --arg sha "$SOURCE_REVISION" \
+            '.tag_name == $tag and .target_commitish == $sha and .draft and .prerelease' draft.json
+          gh api "repos/$GH_REPO/actions/runs/$PREPARATION_RUN" | jq -e --arg sha "$SOURCE_REVISION" \
+            '.head_sha == $sha and .path == ".github/workflows/release-review.yml" and .conclusion == "success"'
+          gh api "repos/$GH_REPO/actions/artifacts/15805793409" | jq -e --argjson run "$PREPARATION_RUN" \
+            '.workflow_run.id == $run and .digest == "sha256:570098f7c0214000344065dd7b4f28d77df077fa9eb339511b084c5003efbe21" and (.expired | not)'
+          gh api "repos/$GH_REPO/actions/runs/$PROOF_RUN" | jq -e \
+            '.head_sha == "94ea10442675181631b8b14b5502de022ce8f315" and .conclusion == "success"'
+          gh run download "$PROOF_RUN" --name "portable-099-qa-$PROOF_RUN" --dir proof
+          jq -e --arg sha "$SOURCE_REVISION" \
+            '.status == "passed" and .cold == "passed" and .warm == "passed" and .version == "0.5.99" and .sourceRevision == $sha and .bundleSha256 == "9ceb3ce91736f9fd4879abcfc56b30bc8836b5ca10e76863d13f4feb3e0bc45d"' proof/report.json
+          gh run download "$PREPARATION_RUN" --name "zero-0.5.99-portable-bundled-$PREPARATION_RUN" --dir candidate
+          jq -e --arg sha "$SOURCE_REVISION" \
+            '.sourceRevision == $sha and .kitSourceRevision == $sha and .kitSha256 == "81376b382503bd0161792d9a9894f9b2d81704b5dbbb90718d1e8177aa4c8e0a"' candidate/portable-bundle-candidate.json
+          echo '9ceb3ce91736f9fd4879abcfc56b30bc8836b5ca10e76863d13f4feb3e0bc45d  candidate/Zero-0.5.99-windows-portable-bundled-x64.zip' | sha256sum -c
+      - name: Reconstruct and verify the exact reviewed source companion
+        shell: bash
         run: |
-          $bundle = @(Get-ChildItem prepared -Filter '*-bundled-x64.zip')
-          if ($bundle.Count -ne 1) { throw 'Expected one Complete ZIP.' }
-          $candidate = Get-Content prepared/portable-bundle-candidate.json -Raw | ConvertFrom-Json
-          if ($candidate.kitVersion -ne '0.5.99' -or $candidate.sourceRevision -ne $env:SOURCE_SHA -or $candidate.kitSourceRevision -ne $env:SOURCE_SHA -or $candidate.asset.filename -ne $bundle[0].Name -or $candidate.asset.size -ne $bundle[0].Length -or $candidate.asset.sha256 -ne (Get-FileHash $bundle[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()) { throw 'Candidate receipt does not match exact bundle and source.' }
-          & ./scripts/test-windows-portable.ps1 -Bundle $bundle[0].FullName -OutputDirectory .verification/portable-qa
-          $report = Get-Content .verification/portable-qa/report.json -Raw | ConvertFrom-Json
-          if ($report.status -ne 'passed' -or $report.cold -ne 'passed' -or $report.warm -ne 'passed' -or $report.version -ne '0.5.99' -or $report.sourceRevision -ne $env:SOURCE_SHA -or $report.kitSha256 -ne $candidate.kitSha256 -or $report.bundleSha256 -ne $candidate.asset.sha256) { throw 'Portable receipt must match exact release source/version with cold and warm passes.' }
-      - name: Retain receipt
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: portable-099-qa-${{ github.run_id }}
-          path: |
-            .verification/portable-qa/report.json
-          if-no-files-found: warn
+          mkdir prior draft-metadata
+          base="https://github.com/$GH_REPO/releases/download/windows-portable-bundled-v0.5.98"
+          curl --silent --show-error --fail --location --retry 3 --output prior/sources.tar "$base/Zero-0.5.98-windows-portable-sources.tar"
+          echo 'dbf16e6f0863f079260c106ff90289846092d18866cd9c7a7e5bc37009de0bb8  prior/sources.tar' | sha256sum -c
+          gh release download "$RELEASE_TAG" --pattern SOURCE-INDEX.json --pattern SOURCE-README.md --pattern SHA256SUMS.txt --dir draft-metadata
+          sha256sum -c <<'CHECKSUMS'
+          7ca69800a580887058ff552150684eb0e7b117243707735c5046cb4e81ce260b  draft-metadata/SOURCE-INDEX.json
+          4c66f7f95d5aaa90bbaa768e78e312e841b5bbfbbe4ba73c2af1e07732cdd245  draft-metadata/SOURCE-README.md
+          CHECKSUMS
+          python3 - <<'PYTHON'
+          import copy
+          import io
+          import tarfile
+          from pathlib import Path
+
+          replacements = {
+              './SOURCE-INDEX.json': Path('draft-metadata/SOURCE-INDEX.json').read_bytes(),
+              './README.md': Path('draft-metadata/SOURCE-README.md').read_bytes(),
+          }
+          with tarfile.open('prior/sources.tar', 'r:') as before:
+              with tarfile.open('candidate/Zero-0.5.99-windows-portable-sources.tar', 'x:', format=tarfile.PAX_FORMAT) as after:
+                  for member in before:
+                      if member.name in replacements:
+                          data = replacements[member.name]
+                          updated = copy.copy(member)
+                          updated.size = len(data)
+                          after.addfile(updated, io.BytesIO(data))
+                      else:
+                          after.addfile(member, before.extractfile(member) if member.isfile() else None)
+          PYTHON
+          echo '8a3035bdc3684ce6aed00c6b24d76268bc9d08f047485338f2e04b4563f07e04  candidate/Zero-0.5.99-windows-portable-sources.tar' | sha256sum -c
+          cp draft-metadata/{SHA256SUMS.txt,SOURCE-INDEX.json,SOURCE-README.md} candidate/
+          (cd candidate && sha256sum -c SHA256SUMS.txt)
+      - name: Upload missing files to the existing draft
+        shell: bash
+        run: |
+          for name in Zero-0.5.99-windows-portable-bundled-x64.zip Zero-0.5.99-windows-portable-sources.tar; do
+            gh api "repos/$GH_REPO/releases/$RELEASE_ID" > draft.json
+            jq -e --arg tag "$RELEASE_TAG" --arg sha "$SOURCE_REVISION" \
+              '.tag_name == $tag and .target_commitish == $sha and .draft and .prerelease' draft.json
+            if jq -e --arg name "$name" '.assets | any(.name == $name)' draft.json > /dev/null; then
+              expected="sha256:$(sha256sum "candidate/$name" | cut -d ' ' -f 1)"
+              jq -e --arg name "$name" --arg digest "$expected" \
+                '.assets | any(.name == $name and .state == "uploaded" and .digest == $digest)' draft.json
+            else
+              gh release upload "$RELEASE_TAG" "candidate/$name"
+            fi
+          done
+      - name: Download all five draft assets and verify exact bytes
+        shell: bash
+        run: |
+          gh api "repos/$GH_REPO/releases/$RELEASE_ID" > draft.json
+          jq -e --arg tag "$RELEASE_TAG" --arg sha "$SOURCE_REVISION" \
+            '.tag_name == $tag and .target_commitish == $sha and .draft and .prerelease and (.assets | length == 5) and (.assets | all(.state == "uploaded"))' draft.json
+          gh release download "$RELEASE_TAG" --pattern '*' --dir retrieved
+          cmp candidate/SHA256SUMS.txt retrieved/SHA256SUMS.txt
+          (cd retrieved && sha256sum -c SHA256SUMS.txt)
