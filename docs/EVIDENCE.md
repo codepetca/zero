@@ -1,3 +1,14 @@
+# Game Jam countdown title icons — 2026-12-04
+
+Countdown titles share the calendar's flag for kickoff, upload icon for
+Test publish and clock for submissions close. The late countdown uses the
+same clock. Timer names remain available to assistive technology.
+
+Chrome and WebKit verified the icons and title layout at 1440px, 1024px,
+801px, 480px and 320px. All 67 Jam UI tests and production build 1686 passed.
+GPT-6.1 Terra at medium reasoning cleared the icon change and final title
+spacing in diffs `2813c364` and `646d2180`.
+
 # Game Jam organizer counts below actions — 2026-12-04
 
 Organizer counts sit beneath **Edit** on the jam background. The right

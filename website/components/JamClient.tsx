@@ -9,7 +9,7 @@ import {createContext,useCallback,useContext,useEffect,useRef,useState,type Form
 import styles from '@/app/hub/hub.module.css';
 import {HubAccount,useHubGitHub} from './HubGitHub';
 import {HubProjectCard} from './HubProjectCard';
-import {JamCalendar} from './JamCalendar';
+import {JamCalendar,countdownMilestoneIcons} from './JamCalendar';
 import {Icon} from './Icon';
 
 type Source = {repositoryUrl:string;commit:string};
@@ -626,13 +626,15 @@ function gameJamState(event:Event,now:number) {
     registrationOpen:active&&isOpen(event.registrationOpen,event.schedule.registrationClosesAt,now),
     submissionsOpen:active&&isOpen(event.submissionsOpen,submissionDeadline(event.schedule),now)};
 }
-function Countdown({label,target,now,warning=false}:{label:string;target:number;now:number;warning?:boolean}) {
+function Countdown({label,milestone,target,now,warning=false}:{
+  label:string;milestone:keyof typeof countdownMilestoneIcons;target:number;now:number;warning?:boolean;
+}) {
   const seconds=Math.max(0,Math.ceil((target-now)/1000));
   const days=Math.floor(seconds/86400),hours=Math.floor(seconds%86400/3600);
   const minutes=Math.floor(seconds%3600/60),remainder=seconds%60;
   const digits=(value:number)=>String(value).padStart(2,'0');
   return <dl className="jam-countdown" data-warning={warning||undefined}>
-    <dt>{label}</dt>
+    <dt><Icon name={countdownMilestoneIcons[milestone]}/><span>{label}</span></dt>
     <dd role="timer" aria-label={label}>
       <span aria-hidden="true">{days>0&&`${days}d `}{digits(hours)}h {digits(minutes)}m {digits(remainder)}s</span>
       <span className="sr-only">{days} days, {hours} hours, {minutes} minutes, {remainder} seconds</span>
@@ -694,8 +696,8 @@ function JamHero({id,event,now,detail,showPlay,organizer,winner=false}:{
     </div>
     <div className="jam-game-hero-schedule">
       {showCountdown&&<div className="jam-countdowns">
-        <Countdown label={waitingForStart?'Jam starts in':time>=state.originalCloses&&event.schedule.lateSubmissionsCloseAt?'Late submissions close in':'Jam closes in'} target={waitingForStart?state.starts:time<state.originalCloses?state.originalCloses:state.closes} now={time}/>
-        {showTest&&<Countdown label="Test publish due in" target={checkpoint} now={time} warning/>}
+        <Countdown label={waitingForStart?'Jam starts in':time>=state.originalCloses&&event.schedule.lateSubmissionsCloseAt?'Late submissions close in':'Jam closes in'} milestone={waitingForStart?'startsAt':'submissionsCloseAt'} target={waitingForStart?state.starts:time<state.originalCloses?state.originalCloses:state.closes} now={time}/>
+        {showTest&&<Countdown label="Test publish due in" milestone="testPublishDueAt" target={checkpoint} now={time} warning/>}
       </div>}
       <JamCalendar schedule={event.schedule} timezone={event.timezone}/>
     </div>

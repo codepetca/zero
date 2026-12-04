@@ -12,9 +12,11 @@ const clientSource=await readFile(new URL('../components/JamClient.tsx',import.m
 const calendarSource=await readFile(new URL('../components/JamCalendar.tsx',import.meta.url),'utf8');
 const panelSource=await readFile(new URL('../app/hub/jams/[id]/panel/route.ts',import.meta.url),'utf8');
 function compile(source){return ts.transpileModule(source,{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;}
+const calendarExports={};
+vm.runInNewContext(compile(calendarSource),{exports:calendarExports,require:clientRequire});
 function clientRequire(name) {
   if(name==='@/app/hub/hub.module.css')return {default:{}};
-  if(name==='./JamCalendar')return {JamCalendar:function JamCalendar(){return null;}};
+  if(name==='./JamCalendar')return {...calendarExports,JamCalendar:function JamCalendar(){return null;}};
   if(name==='./Icon')return {Icon:()=>null};
   if(name==='./HubProjectCard')return {HubProjectCard:function HubProjectCard(){return null;}};
   return require(name);
@@ -942,14 +944,13 @@ test('jam pages and cards use the chosen look, and creation previews it',()=>{
 });
 
 test('the compact calendar shows only milestone weeks with numbers on ordinary dates',()=>{
-  const exports={};
-  vm.runInNewContext(compile(calendarSource),{exports,require:clientRequire});
+  const {JamCalendar}=calendarExports;
   const schedule={
     startsAt:'2026-12-30T02:00:00Z',submissionsOpenAt:'2026-12-30T02:00:00Z',
     submissionsCloseAt:'2027-01-03T20:00:00Z',galleryRevealAt:'2027-01-06T20:00:00Z',
     lateSubmissionsCloseAt:'2027-02-02T20:00:00Z',
   };
-  const markup=renderToStaticMarkup(createElement(exports.JamCalendar,{schedule,timezone:'America/Toronto'}));
+  const markup=renderToStaticMarkup(createElement(JamCalendar,{schedule,timezone:'America/Toronto'}));
   assert.match(markup,/role="grid" aria-label="December 2026 and January 2027"/);
   assert.equal(markup.match(/<thead>/g).length,1);
   assert.match(markup,/<thead><tr><th class="jam-calendar-month-label jam-calendar-year" aria-hidden="true"><span>2026<\/span><span>2027<\/span><\/th>/);
@@ -961,7 +962,7 @@ test('the compact calendar shows only milestone weeks with numbers on ordinary d
   assert.match(markup,/aria-label="Sunday, Jan 3\. Submissions close, 3:00 PM EST"[^>]+data-milestone="clock"/);
   assert.equal(markup.match(/data-calendar-day=/g).length,14);
   assert.doesNotMatch(markup,/Sunday, Jan 10|Sunday, Dec 20/);
-  const withGap=renderToStaticMarkup(createElement(exports.JamCalendar,{
+  const withGap=renderToStaticMarkup(createElement(JamCalendar,{
     schedule:{...schedule,registrationOpensAt:'2026-10-01T12:00:00Z'},timezone:'America/Toronto',
   }));
   assert.match(withGap,/role="grid" aria-label="October 2026 and December 2026"/);
@@ -971,7 +972,7 @@ test('the compact calendar shows only milestone weeks with numbers on ordinary d
   assert.doesNotMatch(withGap,/November|Friday, Jan 1/);
   assert.equal(withGap.match(/tabindex="0"/g).length,1);
   assert.match(withGap,/aria-label="Next schedule month" aria-disabled="false"/);
-  const single=renderToStaticMarkup(createElement(exports.JamCalendar,{
+  const single=renderToStaticMarkup(createElement(JamCalendar,{
     schedule:{startsAt:'2027-01-03T20:00:00Z'},timezone:'America/Toronto',
   }));
   assert.match(single,/<h2[^>]*>January 2027<\/h2><table role="grid" aria-labelledby=/);
@@ -1086,20 +1087,23 @@ test('Game Jam starts and closes countdowns switch at kickoff and the checkpoint
   const h=harness({clock,participateData:data});
   const countdowns=()=>{
     const hero=elements(h.render('JamDetail',{id:event.id})).find(node=>node.type?.name==='JamHero');
-    return elements(hero.type(hero.props)).filter(node=>node.type?.name==='Countdown').map(node=>node.props.label);
+    return elements(hero.type(hero.props)).filter(node=>node.type?.name==='Countdown').map(node=>{
+      const {props:{children:[icon,label]}}=elements(node.type(node.props)).find(child=>child.type==='dt');
+      return [label.props.children,icon.props.name];
+    });
   };
-  assert.deepEqual(countdowns(),['Jam starts in']);
+  assert.deepEqual(countdowns(),[['Jam starts in','flag']]);
   h.flushEffects();
   assert.equal(clock.next.delay,500);
   clock.time=Date.parse(schedule.startsAt);
   clock.next.callback();
-  assert.deepEqual(countdowns(),['Jam closes in','Test publish due in']);
+  assert.deepEqual(countdowns(),[['Jam closes in','clock'],['Test publish due in','upload']]);
   h.setDetail({...data,checkpointProgress:{checkpointMet:true}});
-  assert.deepEqual(countdowns(),['Jam closes in']);
+  assert.deepEqual(countdowns(),[['Jam closes in','clock']]);
   h.setDetail(data);
   clock.time=Date.parse(schedule.testPublishDueAt);
   clock.next.callback();
-  assert.deepEqual(countdowns(),['Jam closes in']);
+  assert.deepEqual(countdowns(),[['Jam closes in','clock']]);
   clock.time=Date.parse(schedule.submissionsCloseAt);
   clock.next.callback();
   assert.deepEqual(countdowns(),[]);
@@ -1113,7 +1117,9 @@ test('late submission window keeps linked entrants publishing after gallery reve
   const h=harness({clock,participateData:{event,registration,entry:{participantId:'12',status:'active'},canMaintain:false}});
   const hero=()=>{const node=elements(h.render('JamDetail',{id:event.id})).find(node=>node.type?.name==='JamHero');return elements(node.type(node.props));};
   assert.equal(hero().find(n=>n.props?.href==='zero-studio://jam/jam-42').props.children[0],'Update in Zero');
-  assert.equal(hero().find(n=>n.type?.name==='Countdown').props.label,'Late submissions close in');
+  const timer=hero().find(n=>n.type?.name==='Countdown');
+  assert.equal(timer.props.label,'Late submissions close in');
+  assert.equal(timer.props.milestone,'submissionsCloseAt');
   h.setDetail({event,registration,entry:null,canMaintain:false});
   assert.equal(hero().find(n=>n.props?.href==='zero-studio://jam/jam-42').props.children[0],'Open in Zero');
   h.setDetail({event,registration:{id:'12',status:'joined'},entry:null,canMaintain:false});
