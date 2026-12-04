@@ -873,7 +873,7 @@ test('Game Jam Edit and counts sit beside Play Jams and follow organizer access'
   };
   const progress=[{latestAcceptedAt:'2020-01-03T00:00:00Z',checkpointMet:true},{latestAcceptedAt:null,checkpointMet:false}];
   const owner=render({canOpenOrganizer:true,organizerProgress:progress});
-  const row=elements(owner.find(node=>node.props?.className==='jam-actions'));
+  const row=elements(owner.find(node=>node.props?.className==='jam-play-actions'));
   const play=row.findIndex(node=>node.props?.href==='#jam-gallery');
   const edit=row.findIndex(node=>node.type?.name==='OrganizerActions');
   assert.ok(play>0&&edit>play);
@@ -924,7 +924,11 @@ test('the compact calendar groups coincident event-local milestones and keeps la
     lateSubmissionsCloseAt:'2027-02-02T20:00:00Z',
   };
   const markup=renderToStaticMarkup(createElement(exports.JamCalendar,{schedule,timezone:'America/Toronto'}));
-  assert.match(markup,/>December 2026<.*>January 2027</);
+  assert.match(markup,/role="grid" aria-label="December 2026 and January 2027"/);
+  assert.equal(markup.match(/<thead>/g).length,1);
+  assert.match(markup,/>Dec<span>2026<.*>Jan<span>2027</);
+  const boundary=[...markup.matchAll(/<tr>(.*?)<\/tr>/g)].find(([,row])=>row.includes('Friday, Jan 1'))?.[1];
+  assert.match(boundary,/Thursday, Dec 31[^>]+><\/button>.*Friday, Jan 1[^>]+data-later-month="true"/);
   assert.doesNotMatch(markup,/February 2027|Late submissions/);
   assert.match(markup,/aria-label="Tuesday, Dec 29\. Jam starts, 9:00 PM EST\. Submissions open, 9:00 PM EST"[^>]+data-milestone="flag"/);
   assert.match(markup,/aria-label="Sunday, Jan 3\. Submissions close, 3:00 PM EST"[^>]+data-milestone="clock"/);
@@ -932,9 +936,15 @@ test('the compact calendar groups coincident event-local milestones and keeps la
   const withGap=renderToStaticMarkup(createElement(exports.JamCalendar,{
     schedule:{...schedule,registrationOpensAt:'2026-10-01T12:00:00Z'},timezone:'America/Toronto',
   }));
-  assert.match(withGap,/>October 2026<.*>November 2026</);
-  assert.match(withGap,/aria-label="Sunday, Nov 1" tabindex="0"/);
+  assert.match(withGap,/role="grid" aria-label="October 2026 and November 2026"/);
+  assert.match(withGap,/aria-label="Sunday, Nov 1" tabindex="-1"/);
+  assert.equal(withGap.match(/tabindex="0"/g).length,1);
   assert.match(withGap,/aria-label="Next schedule month" aria-disabled="false"/);
+  const single=renderToStaticMarkup(createElement(exports.JamCalendar,{
+    schedule:{startsAt:'2027-01-03T20:00:00Z'},timezone:'America/Toronto',
+  }));
+  assert.match(single,/<h2[^>]*>January 2027<\/h2><table role="grid" aria-labelledby=/);
+  assert.doesNotMatch(single,/data-later-month|jam-calendar-month-label/);
 });
 
 test('jam discovery states joining and hosting in one line and links Zero Pro to how to get it',()=>{

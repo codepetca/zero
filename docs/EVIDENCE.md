@@ -1,3 +1,18 @@
+# Continuous Game Jam calendar and centered Play Jams — 2026-12-03
+
+Two visible months share one Sunday-first grid and weekday header. Month labels
+sit to the left of their first weeks, and the second month uses a different
+opaque fill. A single month uses the original heading and grid. **Play Jams**
+sits on the countdown’s centerline. Organizer controls remain beside it when
+space permits.
+
+Chrome and WebKit verified 801–1440px desktop placement, 320–480px reflow,
+centering with organizer controls, keyboard navigation across the November to
+December boundary, hover, touch, paging, and the single-month control case.
+Website typecheck, production build, and the website suite passed. The suite
+reported 994 passes and five skips. GPT-6.1 Sol at medium reasoning found no
+actionable issue in diff `a33770fa` and reran the focused tests.
+
 # Vertical Game Jam calendar — 2026-12-03
 
 The desktop Game Jam card places visible months in a single column beside the

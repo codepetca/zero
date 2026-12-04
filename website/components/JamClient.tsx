@@ -671,6 +671,7 @@ function JamHero({id,event,now,detail,showGallery,hasGames,organizer,winner=fals
   const showTest=state.active&&time>=state.starts&&time<checkpoint&&!detail.checkpointProgress?.checkpointMet;
   const showCountdown=state.active&&!state.submissionsClosed&&Number.isFinite(state.closes);
   const waitingForStart=time<state.starts;
+  const canPlay=showGallery&&hasGames;
   return <header className={`jam-hero jam-game-hero jam-art ${jamStyleClass(event)}`}>
     <div className="jam-game-hero-copy">
       <div className="jam-hero-heading">
@@ -682,11 +683,14 @@ function JamHero({id,event,now,detail,showGallery,hasGames,organizer,winner=fals
         <Countdown label={waitingForStart?'Jam starts in':time>=state.originalCloses&&event.schedule.lateSubmissionsCloseAt?'Late submissions close in':'Jam closes in'} target={waitingForStart?state.starts:time<state.originalCloses?state.originalCloses:state.closes} now={time}/>
         {showTest&&<Countdown label="Test publish due in" target={checkpoint} now={time} warning/>}
       </div>}
-      {note&&<p className="jam-hero-note">{note}</p>}
-      {(appLink||showGallery&&hasGames||organizer||event.websiteUrl)&&<div className="jam-actions">
-        {appLink&&<a className="jam-button jam-primary" href={appLink}>{action}<Icon name="arrow-right"/></a>}
-        {showGallery&&hasGames&&<a className="jam-button jam-primary" href="#jam-gallery">Play Jams</a>}
+      {canPlay&&<div className="jam-play-actions">
+        <a className="jam-button jam-primary" href="#jam-gallery">Play Jams</a>
         {organizer&&<OrganizerActions id={id} detail={detail}/>}
+      </div>}
+      {note&&<p className="jam-hero-note">{note}</p>}
+      {(appLink||organizer&&!canPlay||event.websiteUrl)&&<div className="jam-actions">
+        {appLink&&<a className="jam-button jam-primary" href={appLink}>{action}<Icon name="arrow-right"/></a>}
+        {organizer&&!canPlay&&<OrganizerActions id={id} detail={detail}/>}
         {event.websiteUrl&&<a className="jam-button" href={event.websiteUrl} target="_blank" rel="noopener noreferrer">Creator’s jam page</a>}
       </div>}
       {appLink&&<p className="jam-hero-note">{joined

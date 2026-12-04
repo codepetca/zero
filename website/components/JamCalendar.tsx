@@ -23,6 +23,7 @@ const dayLabel = new Intl.DateTimeFormat('en-US', {
 const monthLabel = new Intl.DateTimeFormat('en-US', {
   timeZone: 'UTC', month: 'long', year: 'numeric',
 });
+const shortMonthLabel = new Intl.DateTimeFormat('en-US', {timeZone: 'UTC', month: 'short'});
 
 function dateFormatter(timezone: string) {
   return new Intl.DateTimeFormat('en-US', {timeZone: timezone, year: 'numeric', month: 'numeric', day: 'numeric'});
@@ -99,22 +100,22 @@ export const JamCalendar = memo(function JamCalendar({schedule, timezone}: {
       <button type="button" aria-label="Next schedule month" aria-disabled={!hasNext}
         onClick={() => {if (hasNext) setPage(currentPage + 1);}}><Icon name="chevron-right"/></button>
     </nav>}
-    <div className="jam-calendar-months">
-      {visibleMonths.map(month => <CalendarMonth key={month} month={month} byDay={byDay} today={today}/>)}
-    </div>
+    <CalendarGrid key={visibleMonths.join(':')} months={visibleMonths} byDay={byDay} today={today}/>
   </div>;
 });
 
-function CalendarMonth({month, byDay, today}: {month: number; byDay: CalendarDays; today: number | null}) {
+function CalendarGrid({months, byDay, today}: {months: number[]; byDay: CalendarDays; today: number | null}) {
   const id = useId();
   const region = useRef<HTMLDivElement>(null);
-  const monthDate = new Date(month);
-  const end = monthDate.setUTCMonth(monthDate.getUTCMonth() + 1);
-  const firstWeekday = new Date(month).getUTCDay();
-  const weeks = Math.ceil((firstWeekday + (end - month) / DAY) / 7);
-  const milestoneDates = [...byDay.keys()].filter(day => day >= month && day < end);
-  const firstMilestone = milestoneDates.length ? Math.min(...milestoneDates) : month;
-  const firstFocus = today !== null && today >= month && today < end ? today : firstMilestone;
+  const [start, laterMonth] = months;
+  const combined = laterMonth !== undefined;
+  const lastMonth = new Date(laterMonth ?? start);
+  const end = lastMonth.setUTCMonth(lastMonth.getUTCMonth() + 1);
+  const firstWeek = start - new Date(start).getUTCDay() * DAY;
+  const weeks = Math.ceil((end - firstWeek) / (7 * DAY));
+  const milestoneDates = [...byDay.keys()].filter(day => day >= start && day < end);
+  const firstMilestone = milestoneDates.length ? Math.min(...milestoneDates) : start;
+  const firstFocus = today !== null && today >= start && today < end ? today : firstMilestone;
   const [focusedDay, setFocusedDay] = useState<number | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
 
@@ -141,52 +142,70 @@ function CalendarMonth({month, byDay, today}: {month: number; byDay: CalendarDay
     const offset = offsets[event.key];
     if (offset === undefined) return;
     event.preventDefault();
-    const target = Math.max(month, Math.min(end - DAY, day + offset * DAY));
+    const target = Math.max(start, Math.min(end - DAY, day + offset * DAY));
     region.current?.querySelector<HTMLButtonElement>(`[data-calendar-day="${target}"]`)?.focus();
   }
+
+  const tooltip = detail && <div className="jam-calendar-tooltip" aria-hidden="true">
+    <time dateTime={new Date(detail.day).toISOString().slice(0, 10)}>{dayLabel.format(detail.day)}</time>
+    {byDay.get(detail.day)?.events.map(event => <span key={event.label}>
+      <strong>{event.label}</strong> <time dateTime={event.iso}>{event.time}</time>
+    </span>)}
+  </div>;
 
   return <div className="jam-calendar-month" ref={region}
     onPointerLeave={() => setDetail(current => current?.source === 'hover' ? null : current)}
     onBlur={event => {
       if (!event.currentTarget.contains(event.relatedTarget)) setDetail(current => current?.source === 'hover' ? current : null);
     }}>
-    <h2 id={id}>{monthLabel.format(month)}</h2>
-    <table role="grid" aria-labelledby={id}>
-      <thead><tr>{weekdays.map((weekday, column) =>
-        <th scope="col" key={weekday} aria-label={weekday} data-weekend={column === 0 || column === 6 || undefined}>
-          {weekday[0]}
-        </th>)}</tr></thead>
-      <tbody>{Array.from({length: weeks}, (_, week) => <tr key={week}>
-        {weekdays.map((weekday, column) => {
-          const day = month + (week * 7 + column - firstWeekday) * DAY;
-          if (day < month || day >= end) return <td key={weekday} aria-hidden="true"/>;
-          const group = byDay.get(day);
-          const label = [dayLabel.format(day), ...(group?.events.map(event => `${event.label}, ${event.time}`) ?? [])].join('. ');
-          return <td key={weekday}>
-            <button type="button" className="jam-calendar-day" aria-label={label}
-              aria-current={day === today ? 'date' : undefined} tabIndex={day === (focusedDay ?? firstFocus) ? 0 : -1}
-              data-calendar-day={day} data-weekend={column === 0 || column === 6 || undefined}
-              data-milestone={group?.icon} data-detail={detail?.day === day || undefined}
-              onKeyDown={event => moveFocus(event, day, column)}
-              onPointerEnter={event => {
-                if (event.pointerType === 'mouse') setDetail({day, source: 'hover'});
-              }}
-              onFocus={event => {
-                setFocusedDay(day);
-                if (event.currentTarget.matches(':focus-visible')) setDetail({day, source: 'focus'});
-              }}
-              onClick={() => setDetail(current => current?.day === day && current.source === 'tap' ? null : {day, source: 'tap'})}>
-              {group && <Icon name={group.icon}/>}
-            </button>
-          </td>;
-        })}
-      </tr>)}</tbody>
+    {!combined && <h2 id={id}>{monthLabel.format(start)}</h2>}
+    <table role="grid" aria-labelledby={combined ? undefined : id}
+      aria-label={combined ? months.map(month => monthLabel.format(month)).join(' and ') : undefined}>
+      <thead><tr>
+        {combined && <th className="jam-calendar-month-label" aria-hidden="true"/>}
+        {weekdays.map((weekday, column) =>
+          <th scope="col" key={weekday} aria-label={weekday} data-weekend={column === 0 || column === 6 || undefined}>
+            {weekday[0]}
+          </th>)}
+      </tr></thead>
+      <tbody>{Array.from({length: weeks}, (_, week) => {
+        const firstDay = firstWeek + week * 7 * DAY;
+        const monthLabelDay = months.find(month => month >= firstDay && month < firstDay + 7 * DAY);
+        return <tr key={firstDay}>
+          {combined && <td className="jam-calendar-month-label" aria-hidden="true">
+            {monthLabelDay !== undefined && <>
+              {shortMonthLabel.format(monthLabelDay)}
+              <span>{new Date(monthLabelDay).getUTCFullYear()}</span>
+            </>}
+          </td>}
+          {weekdays.map((weekday, column) => {
+            const day = firstDay + column * DAY;
+            if (day < start || day >= end) return <td key={weekday} aria-hidden="true"/>;
+            const group = byDay.get(day);
+            const label = [dayLabel.format(day), ...(group?.events.map(event => `${event.label}, ${event.time}`) ?? [])].join('. ');
+            return <td key={weekday}>
+              <button type="button" className="jam-calendar-day" aria-label={label}
+                aria-current={day === today ? 'date' : undefined} tabIndex={day === (focusedDay ?? firstFocus) ? 0 : -1}
+                data-calendar-day={day} data-weekend={column === 0 || column === 6 || undefined}
+                data-later-month={laterMonth !== undefined && day >= laterMonth || undefined}
+                data-milestone={group?.icon} data-detail={detail?.day === day || undefined}
+                onKeyDown={event => moveFocus(event, day, column)}
+                onPointerEnter={event => {
+                  if (event.pointerType === 'mouse') setDetail({day, source: 'hover'});
+                }}
+                onFocus={event => {
+                  setFocusedDay(day);
+                  if (event.currentTarget.matches(':focus-visible')) setDetail({day, source: 'focus'});
+                }}
+                onClick={() => setDetail(current => current?.day === day && current.source === 'tap' ? null : {day, source: 'tap'})}>
+                {group && <Icon name={group.icon}/>}
+              </button>
+              {combined && detail?.day === day && tooltip}
+            </td>;
+          })}
+        </tr>;
+      })}</tbody>
     </table>
-    {detail && <div className="jam-calendar-tooltip" aria-hidden="true">
-      <time dateTime={new Date(detail.day).toISOString().slice(0, 10)}>{dayLabel.format(detail.day)}</time>
-      {byDay.get(detail.day)?.events.map(event => <span key={event.label}>
-        <strong>{event.label}</strong> <time dateTime={event.iso}>{event.time}</time>
-      </span>)}
-    </div>}
+    {!combined && tooltip}
   </div>;
 }
