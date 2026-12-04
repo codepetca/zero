@@ -1,18 +1,44 @@
 # Zero release ledger
 
-Last reconciled 2026-12-01 (America/Toronto). This is a dated working record,
+Last reconciled 2026-12-04 (America/Toronto). This is a dated working record,
 not proof of current live status. Before reporting or releasing, check the live
 service, exact source revision and applicable release gates. Do not infer
 permission to publish from this ledger.
 
 | Surface | Last verified state | What's next |
 | --- | --- | --- |
-| GitHub manual kit | [Zero 0.5.98](https://github.com/codepetca/zero/releases/tag/v0.5.98) is public. Its three downloads match preparation run 46726671851. | Preserve the published kit, starter, and VSIX. |
-| Website | The signed 0.5.98 Mac appcast is live at build 97. The website points to the verified Portable ZIPs. | Keep the signed feed and [downloads](https://zero.codepet.ca/downloads) aligned with published assets. |
-| Mac installer | [0.5.98](https://github.com/codepetca/zero/releases/tag/setup-v0.5.98) is public. Its signed, stapled DMG and both Git source archives match the sealed files. | Preserve the published DMG and source archives. |
+| GitHub manual kit | [Zero 0.5.99](https://github.com/codepetca/zero/releases/tag/v0.5.99) is public. Its three downloads match preparation run 47256124349. | Preserve the published kit, starter, and VSIX. |
+| Website | The 0.5.99 metadata carries the signed Mac appcast at build 98 and points to the matching Portable ZIPs. | Verify the deployed appcast and [downloads](https://zero.codepet.ca/downloads) against the public assets. |
+| Mac installer | [0.5.99](https://github.com/codepetca/zero/releases/tag/setup-v0.5.99) is public. Its signed, stapled DMG and both Git source archives match the sealed files. | Preserve the published DMG and source archives. |
 | Windows Store | Zero Studio 1.5.98.0 x64 is public. A clean runner installed the Store-signed package and passed first run with Git. [Public install](https://github.com/codepetca/zero/actions/runs/46770681922) | The website update manifest includes the verified Store version. |
-| Windows Portable | The [0.5.98 Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.98) and [staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.98) match the kit from run 46726671851. | The school stages its preferred ZIP under its existing device policy. |
+| Windows Portable | The [0.5.99 Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.99) and [staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.99) match the kit from run 47256124349. | The school stages its preferred ZIP under its existing device policy. |
 | Windows standalone download | [0.5.77 unsigned preview](https://github.com/codepetca/zero/releases/tag/windows-preview-v0.5.77) and its [matching manual kit](https://github.com/codepetca/zero/releases/tag/windows-manual-v0.5.77) are public. | Hosted setup and JavaFX passed. Physical and school-managed Windows devices remain untested. |
+
+## Zero 0.5.99 desktop release — 2026-12-04
+
+[PR #483](https://github.com/codepetca/zero/pull/483) moved the publish details
+for Projects and Game Jams into Zero Desktop. Both flows default to a formatted
+repository name and deterministic pixel art. Custom names and screenshots are
+committed to the user's repository. The production Neon migration was verified
+with the table owner and application role. The browser tools match 0.5.98.
+
+[Preparation run 47256124349](https://github.com/codepetca/zero/actions/runs/47256124349)
+sealed the kit and both Portable ZIPs at `72a3761425`. Project → New passed
+with the public starter in JavaFX and in the browser. The
+[exact Complete ZIP trial](https://github.com/codepetca/zero/actions/runs/47256173366/attempts/2)
+passed cold and warm startup. The Complete ZIP retained 5,895 byte-identical
+third-party runtime and license files from 0.5.98 and updated the source link
+in its notice. All 68 corresponding-source archives matched their checksums.
+
+Apple accepted notarization `84e9464a-3f4b-4f31-a2bb-6468803a1728`. The
+installer and both source archives matched seal `4855980849` on anonymous
+download, and the downloaded installer passed staple validation and
+Gatekeeper. The [Windows Store candidate](https://github.com/codepetca/zero/actions/runs/47256131697)
+passed hosted installation and first run with a separately test-signed copy.
+
+Project and Game Jam publishing passed the focused automated checks for the
+shipped extension. Live submissions and physical Windows, school-managed
+Windows and Intel Mac hardware were outside these checks.
 
 ## Zero 0.5.98 full release — 2026-12-01
 
