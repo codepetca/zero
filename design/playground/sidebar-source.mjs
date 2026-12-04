@@ -28,6 +28,7 @@ export function sidebarSource(state = 'ready', {connected = false, jamLinked = f
   runInNewContext(`${source.slice(start, end)}\nrender(webview,studentExplorer);`, {
     ENABLE_REF_ONLY_REVIEW:refOnlyReview[1]==='true',webPublish:{hasPublishedApp:scope=>state.startsWith('published') && publishedLinkController.hasPublishedApp(scope)},
     publishProgressHtml:publishProgressComponent.publishProgressHtml,publishProgress:publishing?.publishProgress,
+    lockRecoveryRoot:state === 'project-lock' ? activeRoot : undefined,
     pendingBrowserRepair:state === 'repair' ? {plan:{projectRoot:activeRoot},token:'fixture-repair'} : undefined,
     path,isSetupProject:setupProject.isSetupProject,assets:{canCopyPaths:()=>false},context:{workspaceState:{get:()=>undefined}},exportReadyRoot:undefined,savedChecksRoot:undefined,savedChecksState:undefined,browserRun:{canOpenInBrowser:state==='running'},
     projectRoot: state === 'empty' ? undefined : activeRoot, renderedWebviews: new WeakSet(), sidebarScript: sidebarClient.sidebarScript, crypto, webview, studentExplorer, escape, icon:sidebarIcons.icon, sidebarStyles: sidebarStyle.sidebarStyles, isBusy: () => Boolean(publishing?.publishProgress||publishing?.busy)||['building','stopping','busy'].includes(state),
@@ -38,6 +39,7 @@ export function sidebarSource(state = 'ready', {connected = false, jamLinked = f
     gitFeedback:undefined,state: publishing?.status || ({
       error:'Your app could not build. Main.java, line 8: add a semicolon after the greeting.',
       'merge-error':'Zero could not finish merging this branch.',
+      'project-lock':'This project has a Zero operation lock.',
       'reported-error':'Zero could not finish the browser build.'
     })[state] || '',
     errorAction: state === 'error' ? 'problems' : undefined,
