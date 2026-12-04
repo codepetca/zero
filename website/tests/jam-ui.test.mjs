@@ -912,7 +912,8 @@ test('Game Jam organizers get Edit below Play Jams and counts in the countdown',
   assert.ok(held.some(node=>node.type?.name==='OrganizerEdit'));
   assert.ok(!held.some(node=>node.props?.href==='#jam-gallery'));
   const pending=render({canOpenOrganizer:true},null,'2020-01-06T00:00:00Z',true);
-  assert.ok(!pending.card.some(node=>node.props?.href==='#jam-gallery'));
+  assert.ok(pending.card.some(node=>node.props?.href==='#jam-gallery'));
+  assert.ok(!pending.card.some(node=>node.type?.name==='OrganizerEdit'));
   assert.ok(pending.page.some(node=>node.props?.id==='jam-gallery'));
   for(const {card} of [render({},{id:'10',login:'student'}),render({canOpenOrganizer:true},null)]){
     assert.ok(!card.some(node=>['OrganizerEdit','OrganizerStats'].includes(node.type?.name)));

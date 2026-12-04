@@ -1,3 +1,12 @@
+# Game Jam calendar integration — 2026-12-04
+
+GPT-6.1 Sol at medium reasoning reviewed the cumulative calendar, countdown
+and organizer changes through `b3af7e98a` and found no actionable issue. A final
+adjustment lets the published gallery action appear while the account lookup
+is pending. Chrome verified that **Play Jams** appeared while the request
+was held and **Edit** appeared beneath it once the organizer session resolved.
+All 67 focused Jam UI tests passed on the adjusted source.
+
 # Game Jam calendar year — 2026-12-04
 
 The combined calendar shows the year once in the upper-left corner and month

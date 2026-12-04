@@ -834,7 +834,7 @@ function JamGalleryEntries({event,cards,moderation}:{event:Event;cards?:GalleryC
   </ul>;
 }
 export function JamDetail({id}:{id:string}) {
-  const {user,configured,error:accountError}=useHubGitHub();
+  const {user}=useHubGitHub();
   const identity=`${id}:${user?.id||'public'}`;
   const [page,setPage]=useState<{id:string;cursor:string|null;previous:(string|null)[]}>({id,cursor:null,previous:[]});
   const [accountVersion,setAccountVersion]=useState(0);
@@ -949,7 +949,7 @@ export function JamDetail({id}:{id:string}) {
     {user&&<JamAccountTools id={id} onModeration={refreshAfterModeration} galleryError={error}/>}
   </>;
   const organizer=Boolean(user&&(data.canOpenOrganizer||data.canMaintain&&isGame));
-  const showPlay=Boolean((configured!==null||accountError)&&(gameState?.released||importedGallery)&&entries.length);
+  const showPlay=Boolean((gameState?.released||importedGallery)&&entries.length);
   const reveal=Date.parse(event.schedule.galleryRevealAt);
   return <>
     {isGame?<JamHero id={id} event={event} now={now} detail={{...data,registration,entry:ownerEntry,checkpointProgress}} showPlay={showPlay} organizer={organizer} winner={winner}/>
