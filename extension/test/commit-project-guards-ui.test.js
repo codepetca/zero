@@ -4,8 +4,14 @@ const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:pa
 const core=require('../src/core'),github=require('../src/github'),fileStatus=require('../src/student-file-status');
 const {appSessions}=require('./fixtures/app-sessions'),{textInputs}=require('./fixtures/text-input');
 const disposable=()=>({dispose(){}});
-async function fixture(t,{trackFiles=false,signedOut=false,readProjectStatus}={}) {
- const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'zero-commit-guards-')));t.after(()=>fs.rm(root,{recursive:true,force:true}));await fs.writeFile(path.join(root,'zero.json'),'{}');await fs.mkdir(path.join(root,'.git'));
+async function fixture(t,{trackFiles=false,signedOut=false,readProjectStatus,recoverProjectLock}={}) {
+ const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'zero-commit-guards-')));
+ let dispose=()=>{};
+ t.after(async()=>{
+  try{dispose();}
+  finally{await fs.rm(root,{recursive:true,force:true,maxRetries:6,retryDelay:50});}
+ });
+ await fs.writeFile(path.join(root,'zero.json'),'{}');await fs.mkdir(path.join(root,'.git'));
  const commands=new Map(),errors=[],logs=[],stored=new Map(),writes=[],warnings=[],gitCalls=[],transportEvents=[];let webviewProvider,authEvent,afterInput=async()=>{},afterPrepare=async()=>{},afterProgress=async()=>{},afterCommit=async()=>{},afterSync=async()=>{},afterWarning=async()=>{},afterReview=async()=>{},warningChoice,failReview=false,failClear=false,failLocalAdd=false,pushThroughTransport=false,commits=0,syncs=0,prepared=0,saves=0,inputs=0,inputResult='My changes';
  let branch='main',remote='https://github.com/student/app.git',remoteCheck='synced',edited=true,authSelections=0,fileRefreshes=0,failFilesRefresh=false;const page='https://github.com/student/app',oldHead='a'.repeat(40),newHead='b'.repeat(40);
  const original={repo:core.repositoryRoot,git:core.git,resolve:core.resolveProject,prepare:github.prepareLocalCommit,upload:github.uploadPrepared,prepareUpload:github.prepareUpload,sync:github.syncExistingHead};
@@ -23,12 +29,19 @@ async function fixture(t,{trackFiles=false,signedOut=false,readProjectStatus}={}
  if(trackFiles)vscode.window.createTreeView=()=>disposable();
  // Git identity setup has separate onboarding coverage; this fake repository
  // isolates commit/reminder guards from background identity diagnostics.
- const oldLoad=Module._load;delete require.cache[require.resolve('../src/extension')];Module._load=function(id,...args){if(id==='./project-git-identity')return {configureGitIdentity:async()=>false};if(id==='./student-explorer'&&trackFiles)return {createStudentExplorer:()=>({commands:{},isPreview:()=>true,refreshStatus(){fileRefreshes++;if(failFilesRefresh)throw Error('injected Files refresh failure');},dispose(){}})};if(id==='./transport')return {createTransport:(_remote,authenticate,options)=>async(root,args,binding)=>{if(args[0]==='ls-remote'){await authenticate();options.assertCurrentNow();if(remoteCheck==='offline')throw Object.assign(Error('Network unavailable'),{kind:'network'});return remoteCheck==='missing'?'':`${oldHead}\t${args[3]}`;}binding.assertCurrentNow();transportEvents.push({root,args,binding,locked:await fs.readFile(path.join(root,'.git','zero-commit-provenance.lock'),'utf8'),receiptPresent:await fs.stat(path.join(root,'.git','zero-commit-provenance.json')).then(()=>true,()=>false)});return '';}};if(id==='./git-tracking')return {updateRemoteTracking:async()=>({updated:true})};if(id==='./web-publish-upload-auth')return {selectUploadAuthentication:async({authentication,initialTicket})=>{authSelections++;return {ticket:initialTicket,authentication,permissions:{contents:'write'},dispose(){}};}};return id==='vscode'?textInputs(vscode):oldLoad.call(this,id,...args);};
+ const oldLoad=Module._load;delete require.cache[require.resolve('../src/extension')];Module._load=function(id,...args){if(id==='./windows-project-lock-recovery'&&recoverProjectLock)return {recoverWindowsProjectLock:recoverProjectLock};if(id==='./project-git-identity')return {configureGitIdentity:async()=>false};if(id==='./student-explorer'&&trackFiles)return {createStudentExplorer:()=>({commands:{},isPreview:()=>true,refreshStatus(){fileRefreshes++;if(failFilesRefresh)throw Error('injected Files refresh failure');},dispose(){}})};if(id==='./transport')return {createTransport:(_remote,authenticate,options)=>async(root,args,binding)=>{if(args[0]==='ls-remote'){await authenticate();options.assertCurrentNow();if(remoteCheck==='offline')throw Object.assign(Error('Network unavailable'),{kind:'network'});return remoteCheck==='missing'?'':`${oldHead}\t${args[3]}`;}binding.assertCurrentNow();transportEvents.push({root,args,binding,locked:await fs.readFile(path.join(root,'.git','zero-commit-provenance.lock'),'utf8'),receiptPresent:await fs.stat(path.join(root,'.git','zero-commit-provenance.json')).then(()=>true,()=>false)});return '';}};if(id==='./git-tracking')return {updateRemoteTracking:async()=>({updated:true})};if(id==='./web-publish-upload-auth')return {selectUploadAuthentication:async({authentication,initialTicket})=>{authSelections++;return {ticket:initialTicket,authentication,permissions:{contents:'write'},dispose(){}};}};return id==='vscode'?textInputs(vscode):oldLoad.call(this,id,...args);};
  const originalReader=fileStatus.readStudentFileStatus;
  if(readProjectStatus)fileStatus.readStudentFileStatus=readProjectStatus;
  let extension;try{extension=require('../src/extension');}finally{Module._load=oldLoad;fileStatus.readStudentFileStatus=originalReader;}
- const subscriptions=[];extension.activate({extensionMode:2,subscriptions,workspaceState:{get:key=>stored.get(key),keys:()=>[...stored.keys()],update:async(key,value)=>{writes.push({key,value});if(failLocalAdd&&value?.type==='local')throw Error('Local reminder storage unavailable');if(key.startsWith('zero.resolvedSync.v1:')){if(failReview)throw Error('Storage unavailable');await afterReview();}if(failClear&&key.startsWith('zero.gitUploadRecovery:')&&value===undefined)throw Error('Storage unavailable');stored.set(key,value);}}},{env:{},repositoryLedgerFactory:require('./fixtures/repository-ledger').repositoryLedgerFactory,provider:appSessions(vscode,{dispose(){},async removeSession(){}}),repositories:{checkSetup:async()=>({}),access:async()=>({repository:{id:12},installation:{id:99}})}});
- t.after(()=>{subscriptions.forEach(value=>value.dispose());core.repositoryRoot=original.repo;core.git=original.git;core.resolveProject=original.resolve;github.prepareLocalCommit=original.prepare;github.uploadPrepared=original.upload;github.prepareUpload=original.prepareUpload;github.syncExistingHead=original.sync;delete require.cache[require.resolve('../src/extension')];});
+ const subscriptions=[];
+ dispose=()=>{
+  subscriptions.forEach(value=>value.dispose());
+  core.repositoryRoot=original.repo;core.git=original.git;core.resolveProject=original.resolve;
+  github.prepareLocalCommit=original.prepare;github.uploadPrepared=original.upload;
+  github.prepareUpload=original.prepareUpload;github.syncExistingHead=original.sync;
+  delete require.cache[require.resolve('../src/extension')];
+ };
+ extension.activate({extensionMode:2,subscriptions,workspaceState:{get:key=>stored.get(key),keys:()=>[...stored.keys()],update:async(key,value)=>{writes.push({key,value});if(failLocalAdd&&value?.type==='local')throw Error('Local reminder storage unavailable');if(key.startsWith('zero.resolvedSync.v1:')){if(failReview)throw Error('Storage unavailable');await afterReview();}if(failClear&&key.startsWith('zero.gitUploadRecovery:')&&value===undefined)throw Error('Storage unavailable');stored.set(key,value);}}},{env:{},repositoryLedgerFactory:require('./fixtures/repository-ledger').repositoryLedgerFactory,provider:appSessions(vscode,{dispose(){},async removeSession(){}}),repositories:{checkSetup:async()=>({}),access:async()=>({repository:{id:12},installation:{id:99}})}});
  const webview={html:'',onDidReceiveMessage:disposable};webviewProvider.resolveWebviewView({webview,onDidDispose:disposable});
  const deadline=Date.now()+3000;while(!webview.html.includes('Current branch: main')){assert.ok(Date.now()<deadline,'project should become ready');await new Promise(resolve=>setImmediate(resolve));}
  const dirty=()=>({isDirty:true,version:2,uri:{scheme:'file',fsPath:path.join(root,'a')}});
@@ -186,6 +199,42 @@ test('the local student commit records verified provenance without syncing',asyn
 test('an existing provenance lock blocks the commit without stealing the lock',async t=>{
  const f=await fixture(t),lock=path.join(f.root,'.git','zero-commit-provenance.lock');await fs.writeFile(lock,'active');
  await f.commands.get('zero.commitChanges')('My changes');assert.equal(f.commits,0);assert.equal(f.syncs,0);assert.equal(await fs.readFile(lock,'utf8'),'active');assert.match(f.logs.at(-1),/Close other Zero windows/);
+});
+test('Windows shows lock recovery beside the error and waits for student confirmation',{skip:process.platform!=='win32'},async t=>{
+ const calls=[];
+ const f=await fixture(t,{recoverProjectLock:async(root,guard)=>{
+  await guard();calls.push(root);return 'recovered';
+ }});
+ const lock=path.join(f.root,'.git','zero-commit-provenance.lock');
+ await fs.writeFile(lock,'');
+ await f.commands.get('zero.commitChanges')('My changes');
+ assert.equal(f.commits,0);
+ assert.match(f.webview.html,/This project has a Zero operation lock/);
+ assert.match(f.webview.html,/data-command="zero.recoverProjectLock"/);
+ await f.commands.get('zero.recoverProjectLock')();
+ assert.equal(calls.length,0);
+ assert.equal((await fs.stat(lock)).size,0);
+ f.warningChoice='Recover project lock';
+ await f.commands.get('zero.recoverProjectLock')();
+ assert.deepEqual(calls,[f.root]);
+ assert.match(f.webview.html,/Project unlocked. Try your action again/);
+ assert.doesNotMatch(f.webview.html,/data-command="zero.recoverProjectLock"/);
+ assert.equal(f.commits,0);
+});
+test('Windows shows lock recovery after a saved commit when cleanup fails',{skip:process.platform!=='win32'},async t=>{
+ const f=await fixture(t);
+ const lock=path.join(f.root,'.git','zero-commit-provenance.lock');
+ const unlink=fs.unlink;
+ t.mock.method(fs,'unlink',file=>{
+  if(file===lock)throw Object.assign(new Error('Windows could not remove the marker'),{code:'EIO'});
+  return unlink(file);
+ });
+ await f.commands.get('zero.commitChanges')('My changes');
+ assert.equal(f.commits,1);
+ assert.match(f.webview.html,/Commit saved locally. Recover the project lock to continue/);
+ assert.match(f.webview.html,/data-command="zero.recoverProjectLock"/);
+ assert.ok(f.logs.some(line=>line.includes('Windows could not remove the marker')));
+ assert.equal((await fs.stat(lock)).size,0);
 });
 test('student sync uses the common lock and bound transport after invalidating the receipt',async t=>{
  const f=await fixture(t);f.pushThroughTransport=true;

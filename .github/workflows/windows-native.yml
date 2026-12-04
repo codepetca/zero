@@ -26,6 +26,13 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      - name: Verify Zero project lock recovery on Windows
+        timeout-minutes: 5
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node design/prepare.mjs
+          node --test extension/test/project-operation-lock.test.js
+          node --test --test-name-pattern="Windows shows lock recovery" extension/test/commit-project-guards-ui.test.js
       - name: Restore pinned build tools
         run: |
           $PSNativeCommandUseErrorActionPreference = $true

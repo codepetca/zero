@@ -21,6 +21,7 @@ const lessonProjects = require('./lesson-projects');
 const github = require('./github');
 const {commitLocally} = require('./student-commit');
 const commitProvenance = require('./commit-provenance');
+const {recoverWindowsProjectLock} = require('./windows-project-lock-recovery');
 const {createPendingSyncLedger,matchesConfirmed} = require('./pending-sync-ledger');
 const {createRepositoryReminderStorage} = require('./repository-reminder-storage');
 const {serializeRepositoryReminders} = require('./repository-reminder-queue');
@@ -292,7 +293,7 @@ function activate(context, services = {}) {
   let startPage;
   const uploadMode = (root = projectRoot) => root ? vscode.workspace.getConfiguration('zero', vscode.Uri.file(root)).get('uploadMode', 'live') : 'live';
   let runQueue = Promise.resolve();
-  let state = '', errorAction;
+  let state = '', errorAction, lockRecoveryRoot;
   let gitFeedback,blockedSync;
   let authFeedback;
   let buildFailed = false;
@@ -2102,6 +2103,10 @@ function activate(context, services = {}) {
       const projectChoices = [...(recoveryUrl?[{label:'Resume created project…',description:recoveryUrl,action:'recover'}]:[])];
       if (connected) items.push(...projectChoices);else items.unshift(...projectChoices);
       if (root) items.push({label:'Review or restore changes…', action:'recovery'},{label:'Inspect recovery copies…',description:'Find files retained after an interrupted Git operation',action:'inspectRecoveryCopies'});
+      if (root && process.platform==='win32' &&
+          await fs.lstat(path.join(root,'.git',commitProvenance.lockName)).then(()=>true,()=>false)) {
+        items.push({label:'Recover project lock…',action:'recoverLock'});
+      }
       if(pendingLocalCommit?.operation)items.push({label:'Inspect interrupted correction…',action:'inspectCorrection'});
       const interruptedSync=interruptedBranchSync(root);
       if(interruptedSync)items.push({label:'Inspect interrupted sync…',action:'inspectSync'});
@@ -2118,6 +2123,7 @@ function activate(context, services = {}) {
       if (choice?.action === 'account') await actions['zero.githubAccount']();
       if (choice?.action === 'recovery') await actions['zero.recovery']();
       if (choice?.action === 'inspectRecoveryCopies') await actions['zero.inspectRecoveryCopies']();
+      if (choice?.action === 'recoverLock') await actions['zero.recoverProjectLock']();
       if (choice?.action === 'inspectCorrection') await actions['zero.reviewLocalCommit']();
       if (choice?.action === 'inspectSync') await actions['zero.reviewPendingSync'](interruptedSync?.id);
       if (choice?.action === 'updateProject') await actions['zero.updateProject']();
@@ -2206,6 +2212,37 @@ function activate(context, services = {}) {
     },
     'zero.reconnectGitHub': reconnectPush,
     'zero.openGitSourceControl': () => vscode.commands.executeCommand('workbench.view.scm'),
+    'zero.recoverProjectLock': async () => {
+      if (process.platform!=='win32' || isBusy()) return;
+      const root=await project();
+      if (isBusy()) return;
+      await assertGitProject(root);
+      if (isBusy()) return;
+      maintenanceBusy=true;
+      refresh();
+      try {
+        const choice=await vscode.window.showWarningMessage('Recover the project lock?',{
+          modal:true,
+          detail:`Zero will check whether the lock in ${path.basename(root)} was left before your last Windows restart. It will keep the old lock and leave your project files alone.`
+        },'Recover project lock');
+        if (choice!=='Recover project lock') return;
+        const status=await recoverWindowsProjectLock(root,()=>assertGitProject(root));
+        await assertGitProject(root);
+        const messages={
+          absent:'The project is already unlocked. Try your action again.',
+          recovered:'Project unlocked. Try your action again.',
+          restart:'Restart Windows, reopen this project, then choose Recover project lock.',
+          busy:'The lock is still in use. Close other Zero windows and try again.',
+          interrupted:'A Git operation needs attention. Open Source Control before recovering the lock.',
+          unsupported:'Zero could not safely recover this project lock. Open Source Control or ask your teacher for help.'
+        };
+        if (status==='recovered'||status==='absent') lockRecoveryRoot=undefined;
+        report(messages[status]);
+      } finally {
+        maintenanceBusy=false;
+        refresh();
+      }
+    },
     'zero.inspectRecoveryCopies': async () => {
       if(isBusy())return;const root=await recoveryProject();await assertRetainedRecoveryCurrent(root);
       const choices=[{label:'Conflict choices',command:'zero.inspectRetainedConflictCopies'},{label:'Project restore',command:'zero.inspectProjectRestoreCopies'},{label:'Finished-change inverse',command:'zero.inspectInverseRecovery'},{label:'Update cancellation',command:'zero.inspectCancelRecoveryCopies'},{label:'Discarded changes',command:'zero.inspectDiscardRecoveryCopies'},{label:'File restoration and initial project discard',command:'zero.inspectFileRestoreRecovery'},{label:'Untracked-file removal',command:'zero.inspectUntrackedRemovalRecovery'},{label:'Staged-file removal',command:'zero.inspectStagedRemovalRecovery'},{label:'Reftable switch',command:'zero.inspectReftableSwitchRecovery'},{label:'Reftable update',command:'zero.inspectReftableUpdateRecovery'},{label:'Commit undo',command:'zero.inspectCommitUndoRecovery'}];
@@ -3775,6 +3812,27 @@ function activate(context, services = {}) {
         output.appendLine(error.message);
         return;
       }
+      if (process.platform==='win32' && projectRoot &&
+          (['ZERO_PROJECT_LOCKED','ZERO_PROJECT_LOCK_CLEANUP'].includes(error.code) || error.projectLockCleanupError)) {
+        const detail=error.projectLockCleanupError||error.cause||error;
+        const lock=detail.recoveryPath||error.recoveryPath;
+        if (lock===path.join(projectRoot,'.git',commitProvenance.lockName)) {
+          lockRecoveryRoot=projectRoot;
+          if(detail!==error)output.appendLine(error.message);
+          const message=error.localCommitRecovery
+            ? 'Commit saved locally. Recover the project lock to continue.'
+            : 'This project has a Zero operation lock.';
+          report(message,`${detail.message} Lock: ${lock}`);
+          if (![...controlViews].some(view=>view.visible)) {
+            const root=projectRoot;
+            const choice=await vscode.window.showErrorMessage(message,'Recover project lock');
+            if (choice==='Recover project lock' && !disposed && projectRoot===root) {
+              await vscode.commands.executeCommand('zero.recoverProjectLock');
+            }
+          }
+          return;
+        }
+      }
       const message = error.zeroRunMessage || error.message;
       const signInUnavailable = /^Zero sign-in was cancelled or unavailable\./.test(message);
       const installUrl=appConfiguration&&`https://github.com/apps/${appConfiguration.slug}/installations/new`;
@@ -3790,6 +3848,7 @@ function activate(context, services = {}) {
         if (!(execution && ['zero.runApp','zero.runNativeApp','zero.toggleApp'].includes(id))) state = display;
         if (id === 'zero.signInToGitHub') authFeedback = display;
         refresh();output.appendLine(error.message);
+        if (error.projectLockDiagnostic) output.appendLine(error.projectLockDiagnostic);
         if (mergeDetail) output.appendLine(mergeDetail);
       }
       if(error.code==='git-prerequisite'){
@@ -3877,6 +3936,9 @@ function activate(context, services = {}) {
     let recoveryAction;
     if (repair) recoveryAction = {command:'zero.repairBrowserTools',label:'Repair and continue',repairToken:repair.token};
     else if (errorAction === 'problems') recoveryAction = {command:'zero.showProblems',label:'Show Problems'};
+    else if (projectRoot && projectRoot===lockRecoveryRoot && !isBusy()) {
+      recoveryAction = {command:'zero.recoverProjectLock',label:'Recover project lock'};
+    }
     const status=repair?'Some browser tools are missing.':uploadProgress||commitFeedback||(showRepository&&!localPractice&&!updateRecovery&&!updateRecoveryError?(gitHint||''):'');
     const githubPanel = !showRepository ? '' : `<div class="context-row">${repoControl}</div>${localPractice ? '<p class="muted">Local practice · no GitHub sharing</p>' : `${branchControl}${githubActions}${branchConnection}${gitRecoveryActions}`}`;
     const fileActions=projectRoot && !studentView ? `<h2 id="files-heading"><button id="files-menu-button" class="link files-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="files-menu" ${disabled}>New${icon('ChevronDown')}</button></h2><div id="files-menu" class="files-dropdown" role="menu" aria-labelledby="files-menu-button" hidden>${[['zero.newClass','New class…'],['zero.newPackage','New package…'],['zero.newFile','New file…'],['zero.newFolder','New folder…'],['zero.importAssets','New asset…'],...(assets.canCopyPaths() ? [['zero.copyImportedAssetPaths','Copy asset paths']] : [])].map(([command,label])=>`<button role="menuitem" tabindex="-1" data-command="${command}" ${disabled}>${label}</button>`).join('')}</div>` : '';
@@ -4012,7 +4074,7 @@ function activate(context, services = {}) {
     clearBrowserRepair();runGeneration++;
     if (execution || pendingLaunch || nativeStarting) void actions['zero.stopApp']().catch(error => output.appendLine(error.message));
     savedChecksEnableGeneration++;savedPreparation?.abort();savedChecks?.dispose();savedChecks=undefined;savedChecksRoot=undefined;savedChecksState=undefined;savedProblems?.clear();
-    state='';errorAction=undefined;projectRoot = undefined;projectDirty=undefined;projectDirtyError=undefined;projectDirtyGeneration++;clearTimeout(projectDirtyTimer);clearDirtyMetadataWatch();mainUpdateStatus=undefined;mainUpdateGeneration++;mainUpdateNextAt=0; repositoryStatus(); void introduceWorkspace({revealSidebar:Boolean(event?.added?.length), addedFolders:event?.added});
+    state='';errorAction=undefined;lockRecoveryRoot=undefined;projectRoot = undefined;projectDirty=undefined;projectDirtyError=undefined;projectDirtyGeneration++;clearTimeout(projectDirtyTimer);clearDirtyMetadataWatch();mainUpdateStatus=undefined;mainUpdateGeneration++;mainUpdateNextAt=0; repositoryStatus(); void introduceWorkspace({revealSidebar:Boolean(event?.added?.length), addedFolders:event?.added});
     void configureProjectGitIdentity();
   }));
   context.subscriptions.push({dispose:() => {clearBrowserRepair();runGeneration++;if (execution) execution.terminate();}});

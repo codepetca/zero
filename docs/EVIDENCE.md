@@ -1,3 +1,25 @@
+# Windows project lock recovery — 2026-12-04
+
+Zero closes the lock handle when setup fails and retries short Windows delete
+failures while the file identity still matches. **Recover project lock** keeps
+a copy of an empty marker from before a Windows restart and checks for a live
+handle and interrupted Git work. Students retry their original action in Zero.
+
+On source `f4fd12825`, GitHub-hosted Windows Server 2022 passed seven native
+lock tests, two editor feedback and confirmation tests, and the Publish to Jam
+browser-tools regression. The native tests used actual Windows file handles,
+a terminated process, and a fixture dated before the runner's boot. The editor
+tests used a VS Code API fixture. The initial failing editor teardown was
+corrected by disposing the fixture before removing the temporary repository.
+[Windows job](https://github.com/codepetca/zero/actions/runs/47415306990/job/145329480757)
+
+On macOS, 203 focused tests and configuration checks passed. The 12 skips were
+platform-specific or already excluded by the test suites. Saved browser tools
+match the reviewed baseline and base revision. GPT-6.1 Sol and Terra at high
+reasoning independently identified the saved-commit feedback issue. The
+targeted Sol review confirmed the correction. Physical school Windows and
+student installation were outside this verification.
+
 # ZeroHub Pro active jam cap — 2026-12-04
 
 Pro organizers can host five concurrent jams. The existing transaction still

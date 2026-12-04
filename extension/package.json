@@ -387,6 +387,11 @@
         "enablement": "zero.projectHasDiscardableChanges"
       },
       {
+        "command": "zero.recoverProjectLock",
+        "title": "Zero: Recover project lock",
+        "enablement": "isWindows"
+      },
+      {
         "command": "zero.inspectRecoveryCopies",
         "title": "Zero: Inspect recovery copies"
       },
@@ -634,6 +639,10 @@
     },
     "menus": {
       "commandPalette": [
+        {
+          "command": "zero.recoverProjectLock",
+          "when": "isWindows"
+        },
         {
           "command": "zero.continueGameJamJoin",
           "when": "false"
