@@ -1,10 +1,15 @@
 name: Windows launcher checks
 on:
   workflow_dispatch:
+    inputs:
+      verify_public:
+        description: Verify existing public release downloads without authentication
+        type: boolean
+        default: false
 permissions: {}
 jobs:
   restore-complete-draft-assets:
-    if: github.repository == 'codepetca/zero' && github.ref == 'refs/heads/codex/portable-099-exact'
+    if: github.repository == 'codepetca/zero' && github.ref == 'refs/heads/codex/portable-099-exact' && !inputs.verify_public
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
@@ -98,3 +103,24 @@ jobs:
           gh release download "$RELEASE_TAG" --pattern '*' --dir retrieved
           cmp candidate/SHA256SUMS.txt retrieved/SHA256SUMS.txt
           (cd retrieved && sha256sum -c SHA256SUMS.txt)
+  verify-public-downloads:
+    if: github.repository == 'codepetca/zero' && github.ref == 'refs/heads/codex/portable-099-exact' && inputs.verify_public
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify anonymous release files and their exact SHA-256 digests
+        shell: bash
+        run: |
+          base=https://github.com/codepetca/zero/releases/download/windows-portable-bundled-v0.5.99
+          cat > expected.txt <<'CHECKSUMS'
+          9ceb3ce91736f9fd4879abcfc56b30bc8836b5ca10e76863d13f4feb3e0bc45d  Zero-0.5.99-windows-portable-bundled-x64.zip
+          7ca69800a580887058ff552150684eb0e7b117243707735c5046cb4e81ce260b  SOURCE-INDEX.json
+          4c66f7f95d5aaa90bbaa768e78e312e841b5bbfbbe4ba73c2af1e07732cdd245  SOURCE-README.md
+          8a3035bdc3684ce6aed00c6b24d76268bc9d08f047485338f2e04b4563f07e04  Zero-0.5.99-windows-portable-sources.tar
+          CHECKSUMS
+          while read -r _ name; do
+            curl --fail --silent --show-error --location --retry 3 --output "$name" "$base/$name"
+          done < expected.txt
+          curl --fail --silent --show-error --location --retry 3 --output SHA256SUMS.txt "$base/SHA256SUMS.txt"
+          cmp expected.txt SHA256SUMS.txt
+          sha256sum -c expected.txt
