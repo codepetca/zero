@@ -7,12 +7,34 @@ permission to publish from this ledger.
 
 | Surface | Last verified state | What's next |
 | --- | --- | --- |
-| GitHub manual kit | [Zero 0.5.99](https://github.com/codepetca/zero/releases/tag/v0.5.99) is public. Its three downloads match preparation run 47256124349. | Preserve the published kit, starter, and VSIX. |
-| Website | The 0.5.99 metadata carries the signed Mac appcast at build 98 and points to the matching Portable ZIPs. | Verify the deployed appcast and [downloads](https://zero.codepet.ca/downloads) against the public assets. |
+| GitHub manual kit | [Zero 0.5.100](https://github.com/codepetca/zero/releases/tag/v0.5.100) is public. Its three downloads match preparation run 47418067789. | Preserve the published kit, starter, and VSIX. |
+| Website | [PR #494](https://github.com/codepetca/zero/pull/494) records both 0.5.100 Portable ZIPs. The signed Mac appcast carries 0.5.99 at build 98. | Verify the deployed appcast and [downloads](https://zero.codepet.ca/downloads) against the public assets. |
 | Mac installer | [0.5.99](https://github.com/codepetca/zero/releases/tag/setup-v0.5.99) is public. Its signed, stapled DMG and both Git source archives match the sealed files. | Preserve the published DMG and source archives. |
-| Windows Store | Zero Studio 1.5.98.0 x64 is public. A clean runner installed the Store-signed package and passed first run with Git. [Public install](https://github.com/codepetca/zero/actions/runs/46770681922) | The website update manifest includes the verified Store version. |
-| Windows Portable | The [0.5.99 Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.99) and [staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.99) match the kit from run 47256124349. | The school stages its preferred ZIP under its existing device policy. |
+| Windows Store | The Canadian catalog lists Zero Studio 1.5.99.0 x64. Microsoft accepted submission 32 for 1.5.100.0 and queued it for certification. | Verify the Store-signed 1.5.100.0 package from the public catalog before promoting its website metadata. |
+| Windows Portable | The [0.5.100 Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.100) and [staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.100) are public and match the kit from run 47418067789. | The school stages its preferred ZIP under its existing device policy. |
 | Windows standalone download | [0.5.77 unsigned preview](https://github.com/codepetca/zero/releases/tag/windows-preview-v0.5.77) and its [matching manual kit](https://github.com/codepetca/zero/releases/tag/windows-manual-v0.5.77) are public. | Hosted setup and JavaFX passed. Physical and school-managed Windows devices remain untested. |
+
+## Zero 0.5.100 Windows release — 2026-12-04
+
+[PR #492](https://github.com/codepetca/zero/pull/492) adds **Recover project
+lock** for a stale Windows project-operation lock and retries transient cleanup
+failures. Recovery checks that the lock predates the last restart, preserves a
+copy, and leaves active Git operations alone. The Windows lock and publishing
+regression tests passed on the merged change. The project browser tools match
+0.5.99.
+
+[Preparation run 47418067789](https://github.com/codepetca/zero/actions/runs/47418067789)
+sealed the kit and both Portable ZIPs at `3ed955d269`. The
+[exact Complete ZIP trial](https://github.com/codepetca/zero/actions/runs/47418094709)
+passed cold and warm startup. The 68 third-party source archives retained their
+verified contents. All Portable release assets also matched their measured files
+on anonymous download. Physical and school-managed Windows devices were outside
+these checks.
+
+The [Windows Store candidate](https://github.com/codepetca/zero/actions/runs/47418067233)
+passed hosted installation and first run with a separately test-signed copy.
+Partner Center accepted the original x64 MSIX in submission 32
+(`1152921505702600254`) with publication set to start after certification.
 
 ## Zero 0.5.99 desktop release — 2026-12-04
 
