@@ -1,3 +1,15 @@
+# Game Jam closing date card — 2026-12-04
+
+The countdown card displays **Jam concluded** and the local closing date
+after the final deadline. During an optional late window it displays
+**Regular submissions closed** and the regular deadline date.
+
+Chrome and WebKit verified both live transitions, a deadline that falls on
+the previous date in the jam's timezone, a jam without a late cutoff,
+cancellation and widths down to 320px. All 67 Jam UI tests and production
+build 1688 passed. GPT-6.1 Terra at medium reasoning found no actionable
+issue in diff `c4c179bc`.
+
 # Single Game Jam countdown — 2026-12-04
 
 The countdown tracks kickoff and then the regular submission deadline.

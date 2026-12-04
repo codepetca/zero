@@ -207,10 +207,11 @@ shows Game Jams and App Jams, with search and a type filter. **How jams work**
 opens in the content pane for everyone. Signed-in accounts with hosting access
 also see **Create a jam**. The Game Jam page pairs the current entry action
 with one countdown. It counts down to kickoff, then to the regular submission
-deadline, and disappears when that deadline passes. Its title uses the matching
-calendar icon. On desktop, the countdown sits above a separate calendar card to
-the right of the Jam details. The
-calendar uses Sunday-first weeks in the jam's timezone. It shows only weeks
+deadline. The card then shows the closing date in the jam's timezone, with
+**Regular submissions closed** during a late window and **Jam concluded** at the
+final cutoff. On desktop, the card sits above a separate calendar card to the
+right of the jam details. The calendar uses Sunday-first weeks in the jam's
+timezone. It shows only weeks
 with milestones. Two visible months share one weekday header, with the year
 in the upper-left corner, month names on the left and a different fill for
 the second month. A single month keeps

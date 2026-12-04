@@ -643,6 +643,16 @@ function Countdown({label,milestone,target,now}:{
   </dl>;
 }
 
+function JamSubmissionStatus({concluded,deadline,timezone}:{
+  concluded:boolean;deadline:string;timezone:string;
+}) {
+  const date=new Intl.DateTimeFormat('en-US',{timeZone:timezone,month:'short',day:'numeric'}).format(new Date(deadline));
+  return <dl className="jam-countdown">
+    <dt><Icon name={countdownMilestoneIcons.submissionsCloseAt}/><span>{concluded?'Jam concluded':'Regular submissions closed'}</span></dt>
+    <dd><time dateTime={deadline}>{date}</time></dd>
+  </dl>;
+}
+
 function JamHero({id,event,now,detail,showPlay,organizer,winner=false}:{
   id:string;event:Event;now:number|null;detail:Detail;showPlay:boolean;organizer:boolean;winner?:boolean;
 }) {
@@ -673,6 +683,8 @@ function JamHero({id,event,now,detail,showPlay,organizer,winner=false}:{
   const waitingForStart=time<state.starts;
   const countdownTarget=waitingForStart?state.starts:state.originalCloses;
   const showCountdown=state.active&&Number.isFinite(countdownTarget)&&time<countdownTarget;
+  const closedDeadline=state.submissionsClosed?submissionDeadline(event.schedule)
+    :time>=state.originalCloses?event.schedule.submissionsCloseAt:null;
   return <header className={`jam-hero jam-game-hero jam-art ${jamStyleClass(event)}`}>
     <div className="jam-game-hero-copy">
       <div className="jam-hero-heading">
@@ -695,8 +707,10 @@ function JamHero({id,event,now,detail,showPlay,organizer,winner=false}:{
         : <>On the Zero Start Page, choose <strong>Open Game Jams</strong> and {left?'Continue rejoining':'Continue joining'}.</>}</p>}
     </div>
     <div className="jam-game-hero-schedule">
-      {showCountdown&&<Countdown label={waitingForStart?'Jam starts in':'Submissions close in'}
-        milestone={waitingForStart?'startsAt':'submissionsCloseAt'} target={countdownTarget} now={time}/>}
+      {showCountdown
+        ? <Countdown label={waitingForStart?'Jam starts in':'Submissions close in'}
+          milestone={waitingForStart?'startsAt':'submissionsCloseAt'} target={countdownTarget} now={time}/>
+        : state.active&&closedDeadline&&<JamSubmissionStatus concluded={state.submissionsClosed} deadline={closedDeadline} timezone={event.timezone}/>}
       <JamCalendar schedule={event.schedule} timezone={event.timezone}/>
     </div>
   </header>;
