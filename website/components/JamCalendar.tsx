@@ -6,11 +6,16 @@ import {Icon} from './Icon';
 const DAY = 86_400_000;
 const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
+export const countdownMilestoneIcons = {
+  startsAt: 'flag',
+  submissionsCloseAt: 'clock',
+} as const;
+
 // The first milestone wins the icon. Details always list every milestone in time order.
 const milestones = [
-  ['submissionsCloseAt', 'Submissions close', 'clock'],
+  ['submissionsCloseAt', 'Submissions close', countdownMilestoneIcons.submissionsCloseAt],
   ['testPublishDueAt', 'Test publish due', 'upload'],
-  ['startsAt', 'Jam starts', 'flag'],
+  ['startsAt', 'Jam starts', countdownMilestoneIcons.startsAt],
   ['galleryRevealAt', 'Gallery opens', 'play'],
   ['registrationClosesAt', 'Registration closes', 'square-off'],
   ['registrationOpensAt', 'Registration opens', 'square-arrow-right-enter'],

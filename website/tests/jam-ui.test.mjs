@@ -12,9 +12,11 @@ const clientSource=await readFile(new URL('../components/JamClient.tsx',import.m
 const calendarSource=await readFile(new URL('../components/JamCalendar.tsx',import.meta.url),'utf8');
 const panelSource=await readFile(new URL('../app/hub/jams/[id]/panel/route.ts',import.meta.url),'utf8');
 function compile(source){return ts.transpileModule(source,{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;}
+const calendarExports={};
+vm.runInNewContext(compile(calendarSource),{exports:calendarExports,require:clientRequire});
 function clientRequire(name) {
   if(name==='@/app/hub/hub.module.css')return {default:{}};
-  if(name==='./JamCalendar')return {JamCalendar:function JamCalendar(){return null;}};
+  if(name==='./JamCalendar')return {...calendarExports,JamCalendar:function JamCalendar(){return null;}};
   if(name==='./Icon')return {Icon:()=>null};
   if(name==='./HubProjectCard')return {HubProjectCard:function HubProjectCard(){return null;}};
   return require(name);
@@ -858,7 +860,7 @@ test('signed-in creators see their own unlisted jams with visibility in discover
   assert.doesNotMatch(text(elements(h.render('JamDiscovery'))),/Your jams/);
 });
 
-test('Game Jam organizers get Edit below Play Jams and counts in the countdown',()=>{
+test('Game Jam organizers get Edit below Play Jams and counts beneath Edit',()=>{
   const event={id:'jam-42',type:'game',title:'Jam',summary:'A jam',theme:'Play',rules:'Be kind',eligibility:'Everyone',timezone:'UTC',
     creator:{id:'12',login:'creator'},schedule:{startsAt:'2020-01-02T00:00:00Z',testPublishDueAt:'2020-01-03T00:00:00Z',
       submissionsCloseAt:'2020-01-04T00:00:00Z',galleryRevealAt:'2020-01-05T00:00:00Z',lateSubmissionsCloseAt:'2020-01-07T00:00:00Z'},
@@ -882,12 +884,13 @@ test('Game Jam organizers get Edit below Play Jams and counts in the countdown',
   const summary=main.findIndex(node=>node.props?.className==='jam-hero-summary');
   const actionPosition=main.findIndex(node=>node.props?.className==='jam-centered-action');
   assert.ok(summary>0&&actionPosition===summary+1);
-  const side=elements(owner.find(node=>node.props?.className==='jam-game-hero-schedule'));
+  const active=render({canOpenOrganizer:true,organizerProgress:progress},host,'2020-01-03T00:00:00Z').card;
+  const side=elements(active.find(node=>node.props?.className==='jam-game-hero-schedule'));
   const countdown=side.findIndex(node=>node.type?.name==='Countdown');
   const calendar=side.findIndex(node=>node.type?.name==='JamCalendar');
   assert.ok(countdown>0&&calendar>countdown);
-  assert.ok(!side.some(node=>node.props?.className==='jam-centered-action'));
-  const [play,edit]=main[actionPosition].props.children;
+  assert.ok(!side.some(node=>node.props?.className==='jam-centered-action'||node.type?.name==='OrganizerStats'));
+  const [play,edit,stats]=main[actionPosition].props.children;
   assert.equal(play.props.href,'#jam-gallery');
   assert.equal(edit.type.name,'OrganizerEdit');
   const editLink=edit.type(edit.props);
@@ -895,15 +898,14 @@ test('Game Jam organizers get Edit below Play Jams and counts in the countdown',
   assert.equal(editLink.props.children[0].props.name,'edit');
   assert.equal(editLink.props.children[1],'Edit');
   assert.ok(ownerView.page.some(node=>node.props?.id==='jam-gallery'));
-  const timer=owner.find(node=>node.type?.name==='Countdown');
-  const stats=timer.props.children;
+  assert.equal(side[countdown].props.children,undefined);
   assert.equal(stats.type.name,'OrganizerStats');
   assert.deepEqual(countsIn(stats),
     [['Registered entrants','user',3],['Entrants who published','circle-check',1],['Entrants who met Test publish','clock',1]]);
 
   const ended=render({canOpenOrganizer:true,organizerProgress:progress},host,'2020-01-08T00:00:00Z').card;
   assert.ok(!ended.some(node=>node.type?.name==='Countdown'));
-  assert.deepEqual(countsIn(ended.find(node=>node.props?.className==='jam-countdown').props.children),countsIn(stats));
+  assert.deepEqual(countsIn(ended.find(node=>node.type?.name==='OrganizerStats')),countsIn(stats));
   const maintainer=render({canMaintain:true},{id:'20',login:'maintainer'}).card;
   assert.ok(maintainer.some(node=>node.props?.href==='#jam-gallery'));
   assert.ok(maintainer.some(node=>node.type?.name==='OrganizerEdit'));
@@ -942,14 +944,13 @@ test('jam pages and cards use the chosen look, and creation previews it',()=>{
 });
 
 test('the compact calendar shows only milestone weeks with numbers on ordinary dates',()=>{
-  const exports={};
-  vm.runInNewContext(compile(calendarSource),{exports,require:clientRequire});
+  const {JamCalendar}=calendarExports;
   const schedule={
     startsAt:'2026-12-30T02:00:00Z',submissionsOpenAt:'2026-12-30T02:00:00Z',
     submissionsCloseAt:'2027-01-03T20:00:00Z',galleryRevealAt:'2027-01-06T20:00:00Z',
     lateSubmissionsCloseAt:'2027-02-02T20:00:00Z',
   };
-  const markup=renderToStaticMarkup(createElement(exports.JamCalendar,{schedule,timezone:'America/Toronto'}));
+  const markup=renderToStaticMarkup(createElement(JamCalendar,{schedule,timezone:'America/Toronto'}));
   assert.match(markup,/role="grid" aria-label="December 2026 and January 2027"/);
   assert.equal(markup.match(/<thead>/g).length,1);
   assert.match(markup,/<thead><tr><th class="jam-calendar-month-label jam-calendar-year" aria-hidden="true"><span>2026<\/span><span>2027<\/span><\/th>/);
@@ -961,7 +962,7 @@ test('the compact calendar shows only milestone weeks with numbers on ordinary d
   assert.match(markup,/aria-label="Sunday, Jan 3\. Submissions close, 3:00 PM EST"[^>]+data-milestone="clock"/);
   assert.equal(markup.match(/data-calendar-day=/g).length,14);
   assert.doesNotMatch(markup,/Sunday, Jan 10|Sunday, Dec 20/);
-  const withGap=renderToStaticMarkup(createElement(exports.JamCalendar,{
+  const withGap=renderToStaticMarkup(createElement(JamCalendar,{
     schedule:{...schedule,registrationOpensAt:'2026-10-01T12:00:00Z'},timezone:'America/Toronto',
   }));
   assert.match(withGap,/role="grid" aria-label="October 2026 and December 2026"/);
@@ -971,7 +972,7 @@ test('the compact calendar shows only milestone weeks with numbers on ordinary d
   assert.doesNotMatch(withGap,/November|Friday, Jan 1/);
   assert.equal(withGap.match(/tabindex="0"/g).length,1);
   assert.match(withGap,/aria-label="Next schedule month" aria-disabled="false"/);
-  const single=renderToStaticMarkup(createElement(exports.JamCalendar,{
+  const single=renderToStaticMarkup(createElement(JamCalendar,{
     schedule:{startsAt:'2027-01-03T20:00:00Z'},timezone:'America/Toronto',
   }));
   assert.match(single,/<h2[^>]*>January 2027<\/h2><table role="grid" aria-labelledby=/);
@@ -1076,44 +1077,63 @@ test('an unverified first page of an imported Game Jam still exposes gallery rec
   assert.ok(nodes.some(node=>node.props?.children==='Retry verification for this page'));
 });
 
-test('Game Jam starts and closes countdowns switch at kickoff and the checkpoint respects accepted progress',()=>{
+test('one Game Jam countdown switches at kickoff and shows the local closing date after submissions end',()=>{
   const schedule={startsAt:'2030-01-02T14:00:00Z',testPublishDueAt:'2030-01-02T16:00:00Z',submissionsCloseAt:'2030-01-04T00:00:00Z'};
-  const event={id:'jam-42',type:'game',timezone:'UTC',schedule,revision:'a',
+  const event={id:'jam-42',type:'game',timezone:'America/Toronto',schedule,revision:'a',
     moderation:{status:'active'},registrationOpen:false,submissionsOpen:true,entries:[]};
   const clock={time:Date.parse(schedule.startsAt)-500};
   const registration={id:'12',status:'joined',repository:{fullName:'creator/game'}};
   const data={event,registration,canMaintain:false};
   const h=harness({clock,participateData:data});
-  const countdowns=()=>{
+  const hero=()=>{
     const hero=elements(h.render('JamDetail',{id:event.id})).find(node=>node.type?.name==='JamHero');
-    return elements(hero.type(hero.props)).filter(node=>node.type?.name==='Countdown').map(node=>node.props.label);
+    return elements(hero.type(hero.props));
   };
-  assert.deepEqual(countdowns(),['Jam starts in']);
+  const countdowns=()=>hero().filter(node=>node.type?.name==='Countdown').map(node=>{
+    const {props:{children:[icon,label]}}=elements(node.type(node.props)).find(child=>child.type==='dt');
+    return [label.props.children,icon.props.name];
+  });
+  assert.deepEqual(countdowns(),[['Jam starts in','flag']]);
+  assert.ok(!hero().some(node=>node.type?.name==='JamSubmissionStatus'));
   h.flushEffects();
   assert.equal(clock.next.delay,500);
   clock.time=Date.parse(schedule.startsAt);
   clock.next.callback();
-  assert.deepEqual(countdowns(),['Jam closes in','Test publish due in']);
-  h.setDetail({...data,checkpointProgress:{checkpointMet:true}});
-  assert.deepEqual(countdowns(),['Jam closes in']);
-  h.setDetail(data);
+  assert.deepEqual(countdowns(),[['Submissions close in','clock']]);
   clock.time=Date.parse(schedule.testPublishDueAt);
   clock.next.callback();
-  assert.deepEqual(countdowns(),['Jam closes in']);
+  assert.deepEqual(countdowns(),[['Submissions close in','clock']]);
   clock.time=Date.parse(schedule.submissionsCloseAt);
   clock.next.callback();
   assert.deepEqual(countdowns(),[]);
+  const status=hero().find(node=>node.type?.name==='JamSubmissionStatus');
+  assert.match(renderToStaticMarkup(status),/>Jam concluded<\/span><\/dt><dd><time dateTime="2030-01-04T00:00:00Z">Jan 3<\/time>/);
+  h.setDetail({...data,event:{...event,moderation:{status:'cancelled'}}});
+  assert.ok(!hero().some(node=>node.type?.name==='JamSubmissionStatus'));
 });
 
 test('late submission window keeps linked entrants publishing after gallery reveal without reopening project management',()=>{
   const schedule={startsAt:'2030-01-01T00:00:00Z',registrationClosesAt:'2030-01-01T00:00:00Z',submissionsCloseAt:'2030-01-02T00:00:00Z',galleryRevealAt:'2030-01-03T00:00:00Z',lateSubmissionsCloseAt:'2030-01-04T00:00:00Z'};
   const event={id:'jam-42',type:'game',title:'Jam',timezone:'UTC',schedule,revision:'a',galleryRevealed:true,moderation:{status:'active'},registrationOpen:false,submissionsOpen:true,entries:[]};
   const registration={id:'12',status:'joined',repository:{fullName:'creator/game'}};
-  const clock={time:Date.parse('2030-01-03T12:00:00Z')};
+  const clock={time:Date.parse(schedule.submissionsCloseAt)-500};
   const h=harness({clock,participateData:{event,registration,entry:{participantId:'12',status:'active'},canMaintain:false}});
-  const hero=()=>{const node=elements(h.render('JamDetail',{id:event.id})).find(node=>node.type?.name==='JamHero');return elements(node.type(node.props));};
+  const page=()=>elements(h.render('JamDetail',{id:event.id}));
+  const hero=()=>{const node=page().find(node=>node.type?.name==='JamHero');return elements(node.type(node.props));};
+  assert.equal(hero().find(n=>n.type?.name==='Countdown').props.label,'Submissions close in');
+  h.flushEffects();
+  assert.equal(clock.next.delay,500);
+  clock.time=Date.parse(schedule.submissionsCloseAt);
+  clock.next.callback();
+  assert.ok(!hero().some(n=>n.type?.name==='Countdown'));
+  const regularStatus=hero().find(n=>n.type?.name==='JamSubmissionStatus');
+  assert.match(renderToStaticMarkup(regularStatus),/>Regular submissions closed<\/span><\/dt><dd><time dateTime="2030-01-02T00:00:00Z">Jan 2<\/time>/);
+  assert.equal(clock.next.delay,30_000);
+  clock.time=Date.parse('2030-01-03T12:00:00Z');
+  clock.next.callback();
   assert.equal(hero().find(n=>n.props?.href==='zero-studio://jam/jam-42').props.children[0],'Update in Zero');
-  assert.equal(hero().find(n=>n.type?.name==='Countdown').props.label,'Late submissions close in');
+  assert.ok(!hero().some(n=>n.type?.name==='Countdown'));
+  assert.ok(page().some(n=>n.type==='time'&&n.props.dateTime===schedule.lateSubmissionsCloseAt));
   h.setDetail({event,registration,entry:null,canMaintain:false});
   assert.equal(hero().find(n=>n.props?.href==='zero-studio://jam/jam-42').props.children[0],'Open in Zero');
   h.setDetail({event,registration:{id:'12',status:'joined'},entry:null,canMaintain:false});
@@ -1121,6 +1141,8 @@ test('late submission window keeps linked entrants publishing after gallery reve
   h.setDetail({event,registration,entry:null,canMaintain:false});
   hero();h.flushEffects();clock.time=Date.parse(schedule.lateSubmissionsCloseAt);clock.next.callback();
   assert.equal(hero().some(n=>n.props?.href==='zero-studio://jam/jam-42'),false);
+  const finalStatus=hero().find(n=>n.type?.name==='JamSubmissionStatus');
+  assert.match(renderToStaticMarkup(finalStatus),/>Jam concluded<\/span><\/dt><dd><time dateTime="2030-01-04T00:00:00Z">Jan 4<\/time>/);
 });
 
 test('organizer can edit only the late deadline after other schedule editing closes',async()=>{

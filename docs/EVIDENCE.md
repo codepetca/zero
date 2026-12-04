@@ -1,3 +1,49 @@
+# Game Jam closing date card — 2026-12-04
+
+The countdown card displays **Jam concluded** and the local closing date
+after the final deadline. During an optional late window it displays
+**Regular submissions closed** and the regular deadline date.
+
+Chrome and WebKit verified both live transitions, a deadline that falls on
+the previous date in the jam's timezone, a jam without a late cutoff,
+cancellation and widths down to 320px. All 67 Jam UI tests and production
+build 1688 passed. GPT-6.1 Terra at medium reasoning found no actionable
+issue in diff `c4c179bc`.
+
+# Single Game Jam countdown — 2026-12-04
+
+The countdown tracks kickoff and then the regular submission deadline.
+After that deadline the timer disappears, and the calendar and available
+actions remain. Test publish stays on the calendar, and Theme and rules
+lists the late cutoff when one is configured.
+
+Chrome and WebKit verified both live timer transitions, the late window
+and the layout from 320px to 1440px. All 67 Jam UI tests and production build
+1687 passed. GPT-6.1 Terra at medium reasoning found no actionable issue
+in diff `63772869`.
+
+# Game Jam countdown title icons — 2026-12-04
+
+Countdown titles share the calendar's flag for kickoff, upload icon for
+Test publish and clock for submissions close. The late countdown uses the
+same clock. Timer names remain available to assistive technology.
+
+Chrome and WebKit verified the icons and title layout at 1440px, 1024px,
+801px, 480px and 320px. All 67 Jam UI tests and production build 1686 passed.
+GPT-6.1 Terra at medium reasoning cleared the icon change and final title
+spacing in diffs `2813c364` and `646d2180`.
+
+# Game Jam organizer counts below actions — 2026-12-04
+
+Organizer counts sit beneath **Edit** on the jam background. The right
+column shows the active countdown above the calendar. Counts remain visible
+under **Edit** after the timer ends.
+
+Chrome and WebKit verified transparent counts, placement at 1440px, 801px,
+480px and 320px, expiry and visitor visibility. All 67 Jam UI tests passed.
+GPT-6.1 Terra at medium reasoning found no actionable issue in diff
+`b03f23c6`.
+
 # Game Jam calendar integration — 2026-12-04
 
 GPT-6.1 Sol at medium reasoning reviewed the cumulative calendar, countdown

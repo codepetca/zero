@@ -206,9 +206,12 @@ The ZeroHub sidebar opens **Jams** when discovery is enabled. The directory
 shows Game Jams and App Jams, with search and a type filter. **How jams work**
 opens in the content pane for everyone. Signed-in accounts with hosting access
 also see **Create a jam**. The Game Jam page pairs the current entry action
-with a countdown to kickoff or submissions close. On desktop, the countdown
-sits above a separate calendar card to the right of the Jam details. The
-calendar uses Sunday-first weeks in the jam's timezone. It shows only weeks
+with one countdown. It counts down to kickoff, then to the regular submission
+deadline. The card then shows the closing date in the jam's timezone, with
+**Regular submissions closed** during a late window and **Jam concluded** at the
+final cutoff. On desktop, the card sits above a separate calendar card to the
+right of the jam details. The calendar uses Sunday-first weeks in the jam's
+timezone. It shows only weeks
 with milestones. Two visible months share one weekday header, with the year
 in the upper-left corner, month names on the left and a different fill for
 the second month. A single month keeps
@@ -236,14 +239,13 @@ A Pro creator supplies the public event details without creating a website. New
 Pro jams are automatically approved, and each organizer can have one active jam
 at a time. Game Jam hosts and maintainers open **Organizer tools** with the
 centered pencil **Edit** action below the description and **Play Jams**, when
-available. The countdown card shows the participant count and, for hosts with
-progress data, the published count
-and the optional Test publish count below the timer. These totals stay above
-the calendar after the timer ends.
+available. Below the buttons, organizers see the participant count and, when
+progress data is available, the published count and optional Test publish count.
+The counts sit directly on the jam background and remain visible after the timer ends.
 **Edit schedule** changes upcoming dates in the jam's timezone, on the hour.
 Regular schedule dates lock when they pass. Schedule changes preserve the jam link,
 registrations, and submitted entries. The optional **Test publish** deadline
-adds a second countdown and lets the host track checkpoint completion.
+appears on the calendar and lets the host track checkpoint completion.
 The host can see each registered entrant's first and latest accepted publish.
 The optional **Late submissions due** date lets registered entrants publish from
 their linked projects after the regular deadline, even after the gallery opens.

@@ -109,23 +109,17 @@
 .jam-hero-note { margin:12px 0 0; font-size:14px; color:rgb(255 255 255 / .94); }
 .jam-hero .jam-primary { gap:8px; }
 .jam-centered-action { display:flex; flex-direction:column; align-items:center; gap:8px; margin-top:12px; }
-.jam-countdowns { display:flex; justify-content:center; flex-wrap:wrap; gap:8px 12px; }
-.jam-countdown { display:grid; flex:1 1 min(100%,124px); min-width:0; gap:4px; margin:0; padding:10px 5px; text-align:center; border-radius:10px; background:rgb(13 8 38 / .73); color:white; }
-.jam-countdown > dl { display:grid; gap:4px; margin:0; }
-.jam-countdown[data-warning] { background:#402800; color:#ffdd9a; }
-.jam-countdown dt { font-size:clamp(12px,2vw,14px); font-weight:600; }
+.jam-countdown { display:grid; min-width:0; gap:4px; margin:0; padding:10px 5px; text-align:center; border-radius:10px; background:rgb(13 8 38 / .73); color:white; }
+.jam-countdown dt { display:flex; align-items:center; justify-content:center; gap:4px; font-size:clamp(12px,2vw,13px); font-weight:600; }
+.jam-countdown dt > .icon { flex:none; }
+.jam-countdown dt > span { text-wrap:balance; }
 .jam-countdown dd { margin:0; font-size:clamp(13px,3.8vw,25px); font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:-.035em; }
 .jam-organizer-actions, .jam-organizer-stats { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
 .jam-organizer-edit { gap:6px; }
 .jam-page .jam-hero .jam-organizer-edit { background-color:var(--jam-a); }
 .jam-page .jam-hero .jam-organizer-edit:focus-visible { outline-color:currentColor; }
 .jam-organizer-stats { margin:0; padding:0; list-style:none; font-size:14px; }
-.jam-countdown > .jam-organizer-stats { justify-content:center; }
-.jam-countdown > dl + .jam-organizer-stats {
-  margin:4px 8px 0;
-  padding-block-start:8px;
-  border-block-start:1px solid rgb(255 255 255 / .24);
-}
+.jam-centered-action > .jam-organizer-stats { justify-content:center; }
 .jam-organizer-stats > li { display:inline-flex; gap:4px; align-items:center; }
 .jam-personal, .jam-organizer-panel, .jam-game-rules { margin-block:20px; padding:14px 16px; background:var(--zero-surface); border:1px solid var(--zero-border); border-radius:12px; }
 .jam-personal-heading h2 { margin:0; font-size:18px; }
