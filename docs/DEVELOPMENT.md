@@ -221,8 +221,12 @@ SHA-pinned-fetch commands with session/root/rewrite guards. UI checks cover stal
 choice tokens, unsaved editor buffers, serialization, signed-out local work,
 checkpoint cancellation and Source Control return. An explicit owner-authorized
 live pilot is separate from the injected fixture service; report both accurately.
-Managed recovery metadata is local to .git and stale operation locks require
-native review rather than automatic deletion. PR integration remains deferred.
+Managed recovery metadata is local to .git. On Windows, Zero offers **Recover
+project lock** for an empty Zero operation marker created before a Windows
+restart in an ordinary local project. Recovery preserves a copy and checks for
+a live file handle and interrupted Git work. Use the original action again after
+recovery. Other Git locks and recovery records keep their existing review paths.
+PR integration remains deferred.
 
 Run `git diff --check` before handoff. Record checks actually performed in
 [VERIFICATION.md](VERIFICATION.md); configuration/ZIP checks alone do not prove
