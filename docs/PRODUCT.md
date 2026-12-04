@@ -207,11 +207,13 @@ shows Game Jams and App Jams, with search and a type filter. **How jams work**
 opens in the content pane for everyone. Signed-in accounts with hosting access
 also see **Create a jam**. The Game Jam page pairs the current entry action
 with a countdown to kickoff or submissions close. The main card also shows
-a compact Sunday-first calendar in the jam's timezone. Two visible months
-share one weekday header and continuous weeks, with month labels on the left
-and a different fill for the second month. Each milestone date uses one icon.
+a compact Sunday-first calendar in the jam's timezone. It shows only weeks
+with milestones. Two visible months share one weekday header, with names on
+the left and a different fill for the second month. A single month keeps
+its heading above the grid. Each milestone date uses one icon and other
+visible dates have subdued numbers.
 Hovering, focusing or tapping a square reveals its date and milestones. Today
-is outlined when its month is visible. Theme and rules starts expanded and
+is outlined when its date is visible. Theme and rules starts expanded and
 shows any configured late cutoff. When the gallery opens, visitors can use
 **Play Jams** below any countdown to reach the gallery, whose playable cards
 match Projects. Organizers can scroll directly to the gallery.

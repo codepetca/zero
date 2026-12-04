@@ -1,3 +1,16 @@
+# Game Jam calendar milestone weeks
+
+The calendar shows only weeks with milestones. Ordinary dates have subdued
+numbers and milestone dates show one icon. One month keeps its top heading.
+Multiple milestone months share the weekday header and use left-hand labels.
+
+Chrome and WebKit verified omitted weeks and months, a shared boundary week,
+arrow keys across hidden weeks, milestone details, one and two month labels,
+month paging and 320px reflow. The production build and 994 website tests
+passed with five skips. The first review did not return within its allotted
+time. GPT-6.1 Terra at medium reasoning found no actionable issue in the
+grouping, labels or keyboard logic in diff `4ba21dd6`.
+
 # Organizer counts in the Game Jam countdown
 
 The organizer card centers **Edit** and displays registered, published and

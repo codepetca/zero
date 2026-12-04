@@ -929,7 +929,7 @@ test('jam pages and cards use the chosen look, and creation previews it',()=>{
   assert.match(picker,/checked="" value="ocean"/);assert.match(picker,/checked="" value="waves"/);assert.equal(picker.match(/checked=""/g).length,2);
 });
 
-test('the compact calendar groups coincident event-local milestones and keeps late dates outside the grid',()=>{
+test('the compact calendar shows only milestone weeks with numbers on ordinary dates',()=>{
   const exports={};
   vm.runInNewContext(compile(calendarSource),{exports,require:clientRequire});
   const schedule={
@@ -940,18 +940,19 @@ test('the compact calendar groups coincident event-local milestones and keeps la
   const markup=renderToStaticMarkup(createElement(exports.JamCalendar,{schedule,timezone:'America/Toronto'}));
   assert.match(markup,/role="grid" aria-label="December 2026 and January 2027"/);
   assert.equal(markup.match(/<thead>/g).length,1);
-  assert.match(markup,/>Dec<span>2026<.*>Jan<span>2027</);
+  assert.match(markup,/<div title="December 2026">Dec<\/div><div title="January 2027">Jan<\/div>/);
   const boundary=[...markup.matchAll(/<tr>(.*?)<\/tr>/g)].find(([,row])=>row.includes('Friday, Jan 1'))?.[1];
-  assert.match(boundary,/Thursday, Dec 31[^>]+><\/button>.*Friday, Jan 1[^>]+data-later-month="true"/);
+  assert.match(boundary,/Thursday, Dec 31[^>]+><span class="jam-calendar-day-number" aria-hidden="true">31<\/span><\/button>.*Friday, Jan 1[^>]+data-later-month="true"/);
   assert.doesNotMatch(markup,/February 2027|Late submissions/);
-  assert.match(markup,/aria-label="Tuesday, Dec 29\. Jam starts, 9:00 PM EST\. Submissions open, 9:00 PM EST"[^>]+data-milestone="flag"/);
+  assert.match(markup,/aria-label="Tuesday, Dec 29\. Jam starts, 9:00 PM EST\. Submissions open, 9:00 PM EST"[^>]+data-milestone="flag"><\/button>/);
   assert.match(markup,/aria-label="Sunday, Jan 3\. Submissions close, 3:00 PM EST"[^>]+data-milestone="clock"/);
-  assert.equal(markup.match(/data-calendar-day=/g).length,62);
+  assert.equal(markup.match(/data-calendar-day=/g).length,14);
+  assert.doesNotMatch(markup,/Sunday, Jan 10|Sunday, Dec 20/);
   const withGap=renderToStaticMarkup(createElement(exports.JamCalendar,{
     schedule:{...schedule,registrationOpensAt:'2026-10-01T12:00:00Z'},timezone:'America/Toronto',
   }));
-  assert.match(withGap,/role="grid" aria-label="October 2026 and November 2026"/);
-  assert.match(withGap,/aria-label="Sunday, Nov 1" tabindex="-1"/);
+  assert.match(withGap,/role="grid" aria-label="October 2026 and December 2026"/);
+  assert.doesNotMatch(withGap,/November|Friday, Jan 1/);
   assert.equal(withGap.match(/tabindex="0"/g).length,1);
   assert.match(withGap,/aria-label="Next schedule month" aria-disabled="false"/);
   const single=renderToStaticMarkup(createElement(exports.JamCalendar,{
@@ -959,6 +960,7 @@ test('the compact calendar groups coincident event-local milestones and keeps la
   }));
   assert.match(single,/<h2[^>]*>January 2027<\/h2><table role="grid" aria-labelledby=/);
   assert.doesNotMatch(single,/data-later-month|jam-calendar-month-label/);
+  assert.equal(single.match(/data-calendar-day=/g).length,7);
 });
 
 test('jam discovery states joining and hosting in one line and links Zero Pro to how to get it',()=>{

@@ -34,6 +34,14 @@ function dateNumber(value: number, formatter: Intl.DateTimeFormat) {
   return Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day));
 }
 
+function firstDayOfMonth(day: number) {
+  return new Date(day).setUTCDate(1);
+}
+
+function firstDayOfWeek(day: number) {
+  return day - new Date(day).getUTCDay() * DAY;
+}
+
 function makeCalendar(schedule: Record<string, string>, timezone: string) {
   const dateFormat = dateFormatter(timezone);
   const timeFormat = new Intl.DateTimeFormat('en-US', {
@@ -50,12 +58,8 @@ function makeCalendar(schedule: Record<string, string>, timezone: string) {
     byDay.set(day, group);
   }
   for (const group of byDay.values()) group.events.sort((a, b) => a.timestamp - b.timestamp);
-  if (!byDay.size) return {firstMonth: 0, monthCount: 0, byDay};
-  const first = new Date(Math.min(...byDay.keys()));
-  const last = new Date(Math.max(...byDay.keys()));
-  const monthCount = (last.getUTCFullYear() - first.getUTCFullYear()) * 12
-    + last.getUTCMonth() - first.getUTCMonth() + 1;
-  return {firstMonth: first.setUTCDate(1), monthCount, byDay};
+  const months = [...new Set([...byDay.keys()].map(firstDayOfMonth))].sort((a, b) => a - b);
+  return {months, byDay};
 }
 
 type CalendarEvent = {label: string; iso: string; timestamp: number; time: string};
@@ -66,7 +70,8 @@ export const JamCalendar = memo(function JamCalendar({schedule, timezone}: {
   schedule: Record<string, string>;
   timezone: string;
 }) {
-  const {firstMonth, monthCount, byDay} = useMemo(() => makeCalendar(schedule, timezone), [schedule, timezone]);
+  const {months, byDay} = useMemo(() => makeCalendar(schedule, timezone), [schedule, timezone]);
+  const monthCount = months.length;
   const [page, setPage] = useState(0);
   const [today, setToday] = useState<number | null>(null);
   useEffect(() => {
@@ -83,10 +88,7 @@ export const JamCalendar = memo(function JamCalendar({schedule, timezone}: {
   }, [monthCount, timezone]);
   if (!monthCount) return null;
   const currentPage = Math.min(page, Math.max(0, monthCount - 2));
-  const visibleMonths = Array.from({length: Math.min(2, monthCount)}, (_, index) => {
-    const date = new Date(firstMonth);
-    return date.setUTCMonth(date.getUTCMonth() + currentPage + index);
-  });
+  const visibleMonths = months.slice(currentPage, currentPage + 2);
   const hasPrevious = currentPage > 0;
   const hasNext = currentPage + 2 < monthCount;
 
@@ -109,15 +111,19 @@ function CalendarGrid({months, byDay, today}: {months: number[]; byDay: Calendar
   const region = useRef<HTMLDivElement>(null);
   const [start, laterMonth] = months;
   const combined = laterMonth !== undefined;
-  const lastMonth = new Date(laterMonth ?? start);
-  const end = lastMonth.setUTCMonth(lastMonth.getUTCMonth() + 1);
-  const firstWeek = start - new Date(start).getUTCDay() * DAY;
-  const weeks = Math.ceil((end - firstWeek) / (7 * DAY));
-  const milestoneDates = [...byDay.keys()].filter(day => day >= start && day < end);
-  const firstMilestone = milestoneDates.length ? Math.min(...milestoneDates) : start;
-  const firstFocus = today !== null && today >= start && today < end ? today : firstMilestone;
+  const milestoneDates = [...byDay.keys()].filter(day => months.includes(firstDayOfMonth(day)));
+  const weeks = [...new Set(milestoneDates.map(firstDayOfWeek))].sort((a, b) => a - b);
+  const rows = weeks.map(week => weekdays.map((_, column) => {
+    const date = week + column * DAY;
+    return months.includes(firstDayOfMonth(date)) ? date : null;
+  }));
+  const days = rows.flat().filter(day => day !== null);
+  const monthRows = months.map(month => rows.findIndex(row =>
+    row.some(day => day !== null && firstDayOfMonth(day) === month)));
   const [focusedDay, setFocusedDay] = useState<number | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
+  const activeDay = focusedDay !== null && days.includes(focusedDay) ? focusedDay
+    : today !== null && days.includes(today) ? today : Math.min(...milestoneDates);
 
   useEffect(() => {
     if (!detail) return;
@@ -135,18 +141,39 @@ function CalendarGrid({months, byDay, today}: {months: number[]; byDay: Calendar
     };
   }, [detail]);
 
-  function moveFocus(event: KeyboardEvent<HTMLButtonElement>, day: number, column: number) {
-    const offsets: Record<string, number> = {
-      ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7, Home: -column, End: 6 - column,
-    };
-    const offset = offsets[event.key];
-    if (offset === undefined) return;
+  function moveFocus(event: KeyboardEvent<HTMLButtonElement>, day: number, row: number, column: number) {
+    let target: number | undefined;
+    switch (event.key) {
+      case 'ArrowLeft':
+      case 'ArrowRight':
+        target = days[days.indexOf(day) + (event.key === 'ArrowLeft' ? -1 : 1)];
+        break;
+      case 'ArrowUp':
+      case 'ArrowDown': {
+        const adjacent = rows[row + (event.key === 'ArrowUp' ? -1 : 1)];
+        const available = adjacent?.filter(date => date !== null);
+        if (available?.length) {
+          target = adjacent[column] ?? (adjacent.slice(0, column).some(date => date !== null)
+            ? available[available.length - 1] : available[0]);
+        }
+        break;
+      }
+      case 'Home':
+        target = rows[row].find(date => date !== null) ?? undefined;
+        break;
+      case 'End': {
+        const available = rows[row].filter(date => date !== null);
+        target = available[available.length - 1];
+        break;
+      }
+      default:
+        return;
+    }
     event.preventDefault();
-    const target = Math.max(start, Math.min(end - DAY, day + offset * DAY));
-    region.current?.querySelector<HTMLButtonElement>(`[data-calendar-day="${target}"]`)?.focus();
+    if (target !== undefined) region.current?.querySelector<HTMLButtonElement>(`[data-calendar-day="${target}"]`)?.focus();
   }
 
-  const tooltip = detail && <div className="jam-calendar-tooltip" aria-hidden="true">
+  const tooltip = detail && days.includes(detail.day) && <div className="jam-calendar-tooltip" aria-hidden="true">
     <time dateTime={new Date(detail.day).toISOString().slice(0, 10)}>{dayLabel.format(detail.day)}</time>
     {byDay.get(detail.day)?.events.map(event => <span key={event.label}>
       <strong>{event.label}</strong> <time dateTime={event.iso}>{event.time}</time>
@@ -168,28 +195,27 @@ function CalendarGrid({months, byDay, today}: {months: number[]; byDay: Calendar
             {weekday[0]}
           </th>)}
       </tr></thead>
-      <tbody>{Array.from({length: weeks}, (_, week) => {
-        const firstDay = firstWeek + week * 7 * DAY;
-        const monthLabelDay = months.find(month => month >= firstDay && month < firstDay + 7 * DAY);
-        return <tr key={firstDay}>
+      <tbody>{rows.map((row, week) => {
+        const labels = months.filter((_, index) => monthRows[index] === week);
+        return <tr key={weeks[week]}>
           {combined && <td className="jam-calendar-month-label" aria-hidden="true">
-            {monthLabelDay !== undefined && <>
-              {shortMonthLabel.format(monthLabelDay)}
-              <span>{new Date(monthLabelDay).getUTCFullYear()}</span>
-            </>}
+            {labels.map(month => <div key={month} title={monthLabel.format(month)}>
+              {shortMonthLabel.format(month)}
+              {labels.length === 1 && <span>{new Date(month).getUTCFullYear()}</span>}
+            </div>)}
           </td>}
-          {weekdays.map((weekday, column) => {
-            const day = firstDay + column * DAY;
-            if (day < start || day >= end) return <td key={weekday} aria-hidden="true"/>;
+          {row.map((day, column) => {
+            const weekday = weekdays[column];
+            if (day === null) return <td key={weekday} aria-hidden="true"/>;
             const group = byDay.get(day);
             const label = [dayLabel.format(day), ...(group?.events.map(event => `${event.label}, ${event.time}`) ?? [])].join('. ');
             return <td key={weekday}>
               <button type="button" className="jam-calendar-day" aria-label={label}
-                aria-current={day === today ? 'date' : undefined} tabIndex={day === (focusedDay ?? firstFocus) ? 0 : -1}
+                aria-current={day === today ? 'date' : undefined} tabIndex={day === activeDay ? 0 : -1}
                 data-calendar-day={day} data-weekend={column === 0 || column === 6 || undefined}
                 data-later-month={laterMonth !== undefined && day >= laterMonth || undefined}
                 data-milestone={group?.icon} data-detail={detail?.day === day || undefined}
-                onKeyDown={event => moveFocus(event, day, column)}
+                onKeyDown={event => moveFocus(event, day, week, column)}
                 onPointerEnter={event => {
                   if (event.pointerType === 'mouse') setDetail({day, source: 'hover'});
                 }}
@@ -198,7 +224,8 @@ function CalendarGrid({months, byDay, today}: {months: number[]; byDay: Calendar
                   if (event.currentTarget.matches(':focus-visible')) setDetail({day, source: 'focus'});
                 }}
                 onClick={() => setDetail(current => current?.day === day && current.source === 'tap' ? null : {day, source: 'tap'})}>
-                {group && <Icon name={group.icon}/>}
+                {group ? <Icon name={group.icon}/> :
+                  <span className="jam-calendar-day-number" aria-hidden="true">{new Date(day).getUTCDate()}</span>}
               </button>
               {combined && detail?.day === day && tooltip}
             </td>;

@@ -210,6 +210,7 @@
   color:#fff;
   font-size:.875rem;
 }
+.jam-calendar-day-number { color:#c8bcdd; font-size:.6875rem; font-variant-numeric:tabular-nums; }
 .jam-calendar .jam-calendar-day[data-weekend] {
   border-color:rgb(255 255 255 / .19);
   background-color:color-mix(in srgb,var(--jam-a) 24%,var(--jam-calendar-cell-base,#1b1630));
