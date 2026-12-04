@@ -2,7 +2,11 @@ import {Pool} from 'pg';
 
 const table = 'zero_hub_listings.projects';
 const sequence = "nextval('zero_hub_listings.position')";
-const fields = 'repository_id, repository_url, COALESCE(display_title, title) AS title, author, pages_url, source_commit, run_id, run_created_at, queue_position, listed_order, protected';
+// JSON projection permits legacy reads before the optional adoption migration.
+const adoption = "COALESCE((to_jsonb(projects)->>'repository_title')::boolean, false)";
+const authoredTitle = "COALESCE(to_jsonb(projects)->>'repository_display_title', display_title)";
+const displayTitle = `COALESCE(${authoredTitle}, title)`;
+const fields = `repository_id, repository_url, ${displayTitle} AS title, author, pages_url, source_commit, run_id, run_created_at, queue_position, listed_order, protected, display_title AS legacy_title, ${adoption} AS repository_title`;
 const configuredPools = new Map();
 export const listingPageSize = 8;
 export const listingsEnabled = (env = process.env) => env.ZERO_HUB_LISTINGS_ENABLED === '1' && env.VERCEL_ENV !== 'preview';
@@ -17,7 +21,7 @@ function project(row) {
   return {
     repositoryId:row.repository_id, repositoryUrl:row.repository_url, title:row.title, author:row.author,
     pagesUrl:row.pages_url, commit:row.source_commit, runId:row.run_id,
-    runCreatedAt:row.run_created_at, listed:row.queue_position !== null, protected:row.protected
+    runCreatedAt:row.run_created_at, listed:row.queue_position !== null, protected:row.protected, repositoryTitle:row.repository_title === true
   };
 }
 
@@ -62,16 +66,19 @@ export function createHubListingsStore(pool) {
 
       const values = [...args, incoming.repositoryUrl, incoming.title, incoming.author,
         incoming.pagesUrl, incoming.commit, incoming.runId, incoming.runCreatedAt];
+      const adopted = incoming.repositoryTitle === true;
+      // New columns are required only for explicit adoption. Legacy publishes
+      // remain compatible with the previous display-title schema.
       await client.query(`INSERT INTO ${table}
-        (account_id, repository_id, repository_url, title, author, pages_url, source_commit, run_id, run_created_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        (account_id, repository_id, repository_url, title, author, pages_url, source_commit, run_id, run_created_at${adopted ? ', repository_title, repository_display_title' : ''})
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9${adopted ? ', true, $4' : ''})
         ON CONFLICT (account_id, repository_id) DO UPDATE SET
         repository_url=EXCLUDED.repository_url, title=EXCLUDED.title, author=EXCLUDED.author,
         pages_url=EXCLUDED.pages_url, source_commit=EXCLUDED.source_commit, run_id=EXCLUDED.run_id,
-        run_created_at=EXCLUDED.run_created_at`, values);
+        run_created_at=EXCLUDED.run_created_at${adopted ? ', repository_title=true, repository_display_title=EXCLUDED.repository_display_title, display_title=NULL' : ''}`, values);
       if (saved?.queue_position != null) return {status:'listed'};
 
-      const {rows:active} = await client.query(`SELECT repository_id, COALESCE(display_title, title) AS title, protected FROM ${table}
+      const {rows:active} = await client.query(`SELECT repository_id, ${displayTitle} AS title, protected FROM ${table}
         WHERE account_id=$1 AND queue_position IS NOT NULL ORDER BY queue_position`, [account]);
       const replacement = active.length === limit ? active.find(item => !item.protected) : null;
       // An account above its current allowance can unlist cards before adding.
@@ -88,9 +95,10 @@ export function createHubListingsStore(pool) {
 
   async function rename(account, repositoryId, title, previousTitle) {
     return transaction(account, async client => {
-      const {rows:[saved]} = await client.query(`SELECT COALESCE(display_title, title) AS title FROM ${table}
+      const {rows:[saved]} = await client.query(`SELECT ${displayTitle} AS title, ${adoption} AS repository_title FROM ${table}
         WHERE account_id=$1 AND repository_id=$2`, [account, repositoryId]);
       if (!saved) return 'missing';
+      if (saved.repository_title) return 'repository';
       if (saved.title !== previousTitle) return 'stale';
       await client.query(`UPDATE ${table} SET display_title=$3 WHERE account_id=$1 AND repository_id=$2`, [account, repositoryId, title]);
       return 'updated';
@@ -116,6 +124,12 @@ export function createHubListingsStore(pool) {
       }
       return true;
     });
+  }
+
+  async function savedTitle(account, repositoryId) {
+    const {rows:[row]} = await pool.query(`SELECT ${authoredTitle} AS title FROM ${table}
+      WHERE account_id=$1 AND repository_id=$2`, [account,repositoryId]);
+    return row ? {title:row.title ?? null} : null;
   }
 
   async function owned(account, repositoryId) {
@@ -170,9 +184,10 @@ export function createHubListingsStore(pool) {
 
   // Public thumbnail lookup: only a currently listed app at its listed commit.
   async function listedPublication(repositoryId, commit) {
-    const {rows:[row]} = await pool.query(`SELECT repository_url, pages_url FROM ${table}
+    const {rows:[row]} = await pool.query(`SELECT account_id, repository_id, repository_url, pages_url, source_commit, run_id, listed_order FROM ${table}
       WHERE repository_id=$1 AND source_commit=$2 AND listed_order IS NOT NULL LIMIT 1`, [repositoryId, commit]);
-    return row ? {repositoryUrl:row.repository_url, pagesUrl:row.pages_url} : null;
+    return row ? {accountId:row.account_id, repositoryId:row.repository_id,repositoryUrl:row.repository_url,
+      pagesUrl:row.pages_url,commit:row.source_commit,runId:row.run_id,order:row.listed_order} : null;
   }
 
   // Stable forward scan; the checker persists its cursor and wraps at the end.
@@ -192,7 +207,7 @@ export function createHubListingsStore(pool) {
     return rows.map(row => ({...project(row), accountId:row.account_id, order:row.listed_order}));
   }
 
-  return {savePublication, manage, rename, owned, mine, discover, stillListed, listedPublication, listedForPlay, listHealthCandidates};
+  return {savePublication, manage, rename, savedTitle, owned, mine, discover, stillListed, listedPublication, listedForPlay, listHealthCandidates};
 }
 
 export function configuredListingsStore(env = process.env) {

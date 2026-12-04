@@ -164,7 +164,8 @@ participantCount,participantLimit,participants:[{id,login}],entries:[{participan
 description,demoUrl,instructions,repository:{id,ownerId,fullName,commit},submittedAt}],
 updatedAt}`. `websiteUrl` exists only for archived creator-hosted events.
 The desktop join response can include `projectNames`, keyed by the entrant's
-linked repository IDs. Each value contains the effective `title` and the saved
+linked repository IDs. A repository-backed value includes `titleSource:"repository"`;
+Zero edits that name through Publish Details and publishing. Each value contains the effective `title` and the saved
 override as `previousTitle` (empty for a default). An authenticated entrant can
 PATCH their project's name with `repositoryId`, `projectRevision`, `title`,
 `previousTitle` and `operationId` on the existing desktop `projects` route
@@ -173,7 +174,34 @@ and rejects a stale override or link revision. A Game Jam registration can store
 optional `projectTitles` keyed by its linked repository IDs. The active name
 is projected into private receipts, judging, and public gallery entries when
 otherwise visible. Name edits preserve the accepted build, entry revision,
-submission time, and winner identity.
+submission time, and winner identity. Once an accepted entry has a repository-backed
+name, the old rename route rejects changes and registration overrides cannot
+replace that accepted name. Authenticated desktop destinations optionally expose
+`projectTitle` for an explicit legacy name or an accepted repository name; a raw
+repository-slug default is omitted.
+
+Desktop publishing reads optional `zerohub/project.json` and `zerohub/thumbnail.png`
+from the verified exact commit, independently of desktop request fields. A valid
+schema-1 project manifest supplies `title` (null selects the formatted repository
+default). Missing manifests retain explicit legacy registration/authored names
+for that repository; an old automatic raw-slug title becomes the formatted default.
+Accepted Game Jam records keep optional `publishDetails` beside the unchanged
+publication receipt: `titleSource:"repository"` and/or an exact image identity
+`{repositoryFullName,commitSha,path,sha}`. The image SHA is the Git blob SHA.
+These entry-level fields preserve compatibility with prior manual schema-1 readers;
+publication receipt keys and the global schema remain unchanged. The accepted title
+and cover are fixed for that entry revision. A subsequent publication can replace
+them, while retries recover the same accepted entry without metadata re-reading.
+Missing artwork on a later publication removes that cover.
+
+Gallery cards include a derived numeric `coverPattern` and, when an accepted image
+exists, a same-origin `thumbnailUrl` using the opaque public entry reference.
+GET `/api/jams/thumbnail?ref=...` checks current reveal, participation, withdrawal,
+cross-jam holds and repository identity before and after fetching bounded PNG
+bytes from the accepted GitHub commit. It validates the accepted blob identity,
+never reads mutable Pages artwork, and sends no-store responses so later visibility
+changes are enforced. Images load lazily; gallery enumeration does no GitHub image
+requests. Missing, invalid or unavailable artwork uses the shared generated pattern.
 
 For manifests with `galleryRevealAt`, public event projections expose
 `galleryRevealed` and withhold `entries` until that instant. A participant can

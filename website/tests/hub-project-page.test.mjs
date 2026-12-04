@@ -268,3 +268,20 @@ test('a failed listing check leaves other gallery cards and counts publicly avai
     {...opts,listingDestinationReader:async()=>{controller.abort();throw new Error('cancelled');}});
   assert.equal(cancelled.status,503);
 });
+
+test('custom-domain listing DTO retains its protected cover when canonical Play is unavailable',async()=>{
+  const row={repositoryId:'900',accountId:'7',order:'50',commit,runId:'123',
+    runCreatedAt:new Date('2026-11-01T00:00:00Z'),title:'Custom game',author:'student',
+    repositoryUrl:'https://github.com/student/custom-game',pagesUrl:'https://games.example.com/'};
+  const result=await request(options({
+    env:{NODE_ENV:'test',ZERO_HUB_LISTINGS_ENABLED:'1',ZERO_HUB_GITHUB_CLIENT_ID:app.clientId,
+      ZERO_HUB_GITHUB_CLIENT_SECRET:'fixture-only-secret-value',ZERO_HUB_GITHUB_SESSION_SECRET:'11'.repeat(32)},
+    getStore:()=>({discover:async()=>[row],stillListed:async entries=>entries}),
+    listingDestinationReader:async()=>true,playReader:async()=>undefined
+  }));
+  assert.equal(result.status,200,JSON.stringify(result.body));
+  assert.equal(result.body.listings.length,1);
+  assert.equal(result.body.listings[0].playRef,undefined);
+  assert.equal(result.body.listings[0].pagesUrl,undefined);
+  assert.equal(result.body.listings[0].thumbnail,`/api/hub/listings/thumbnail/900/${commit}`);
+});

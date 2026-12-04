@@ -6,7 +6,7 @@ import styles from '@/app/hub/hub.module.css';
 import {listingSlotsMessage} from '../lib/hub-listings-copy.mjs';
 import {requestListings, updateListing} from '../lib/hub-listings-client.mjs';
 
-type Listing = {repositoryId:string; title:string; pagesUrl:string; listed:boolean; protected:boolean};
+type Listing = {repositoryId:string; title:string; pagesUrl:string; listed:boolean; protected:boolean; repositoryTitle?:boolean};
 type Action = 'protect' | 'unprotect' | 'move' | 'unlist' | 'list' | 'rename';
 type Listings = {account:string; limit:number|null; projects:Listing[]; next:string|null};
 
@@ -89,6 +89,7 @@ function MyListings({account, csrfToken}:{account:string; csrfToken:string}) {
       aria-label={`${label} ${project.title}`} onClick={()=>void manage(project, name)}>{label}</button>;
   }
   function rename(project:Listing) {
+    if (project.repositoryTitle) return <span>Change name in Zero, then publish again.</span>;
     if (editing?.id !== project.repositoryId) return <button className={styles.retry} type="button"
       ref={node=>{if (node) editButtons.current.set(project.repositoryId, node); else editButtons.current.delete(project.repositoryId);}}
       disabled={loading || busy || stale} onClick={()=>{setEditing({id:project.repositoryId,previousTitle:project.title});setTitle(project.title);}}>

@@ -113,7 +113,7 @@ function listingDto(entry, visibility, env, opens, site) {
     playRef,
     ...(Number.isSafeInteger(opens) && opens >= 0 ? {opens} : {}),
     stars:entry.feedback?.stars ?? null, issuesEnabled:entry.feedback?.issuesEnabled ?? null,
-    ...(playRef ? {thumbnail:listingThumbnailPath(entry.repositoryId, entry.commit)} : {}),
+    thumbnail:listingThumbnailPath(entry.repositoryId, entry.commit),
     ...(entry.playUrl ? {pagesUrl:entry.playUrl} : {}),
     ...(site ? {site} : {}),
     ...(winner ? {gameJamWinner:true} : {})};

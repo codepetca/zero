@@ -13,6 +13,7 @@ import {localJamAuthorityRequested} from './jams-default-authority.mjs';
 import {ACTIONS} from '../../jams/requests.mjs';
 import {verifyLinkedProjectPublication} from './hub-listings-verification.mjs';
 import {editorGameJamJoinRequired} from './jams-visibility.mjs';
+import {jamThumbnailPath} from './jam-thumbnail-path.mjs';
 import {jamRepoLightConnection,requestJamReport} from './jam-repolight.mjs';
 
 const actions = new Set(ACTIONS);
@@ -228,10 +229,11 @@ export async function getJamResponse(request, id, inputOptions = {}) {
           galleryPage.total>LIMITS.participants||galleryCards.length!==Math.max(0,Math.min(GAME_GALLERY_PAGE_SIZE,galleryPage.total-page.offset)))
         galleryUnavailable();
       const publicCards=galleryCards.map(card=>{
-        const {participantId,revision,login,title,description,instructions,submittedAt,playable,sourceLabel,winner,hasDemo}=card;
+        const {participantId,revision,login,title,description,instructions,submittedAt,playable,sourceLabel,winner,hasDemo,hasThumbnail,coverPattern}=card;
         const playRef=projectPlayRef('jam',{eventId:id,participantId,revision});
         if(!playRef)galleryUnavailable();
-        return {participantId,login,title,description,instructions,submittedAt,playRef,playable,sourceLabel,
+        return {participantId,login,title,description,instructions,submittedAt,playRef,playable,sourceLabel,coverPattern,
+          ...(hasThumbnail?{thumbnailUrl:jamThumbnailPath(playRef)}:{}),
           ...(winner?{winner:true}:{}),...(hasDemo?{hasDemo:true}:{})};
       });
       const health=await readPlayHealth(publicCards.filter(card=>card.playable).map(card=>card.playRef),

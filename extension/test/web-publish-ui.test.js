@@ -6,7 +6,7 @@ function dirtyDocument({file='/student/src/main/java/Main.java',scheme='file',sa
   document.save=save||async function(){document.isDirty=false;return true;};
   return document;
 }
-function fixture(t,{resolveProject,connectedRepository=()=>'https://github.com/student/game',cancelUpload=false,uploadResult={uploaded:true,head:'a'.repeat(40)},uploadError,beforeBuildReview,onToolingDecision,listPublication,onReportFailure,onReportStage,onReportSuccess,gameJam,onUpload=async()=>{}}={}) {
+function fixture(t,{resolveProject,connectedRepository=()=>'https://github.com/student/game',cancelUpload=false,uploadResult={uploaded:true,head:'a'.repeat(40)},uploadError,beforeBuildReview,onToolingDecision,listPublication,onReportFailure,onReportStage,onReportSuccess,gameJam,reviewPublishDetails,onUpload=async()=>{}}={}) {
   let simulation=false,busy=false,active='/student',reviewed=0,published=0,checks=0,setup=false,upgrade=false,uploaded=0,sha='a'.repeat(40);
   const progress=[],messages=[],states=[],copied=[],opened=[],authCalls=[],choices=[],pickers=[];
   const stored=new Map(),workspaceState={get:key=>stored.get(key),update:async(key,value)=>{if(value===undefined)stored.delete(key);else stored.set(key,JSON.parse(JSON.stringify(value)));}};
@@ -28,7 +28,7 @@ function fixture(t,{resolveProject,connectedRepository=()=>'https://github.com/s
     if(reviewed.sha!==sha)throw Error('The app changed while checking its published version.');
     const live=await publisher.check();if(live.status==='live')onCurrent?.(live);return live;
   };
-  const api=createWebPublishCommands(vscode,{onToolingDecision,onReportFailure,onReportStage,onReportSuccess,project:resolveProject || (async()=>active),connectedRepository,assertProjectNow:expected=>{if(active!==expected)throw Error('The project changed.');},authentication:auth,repositories,workspaceState,beforeBuildReview,listPublication,gameJam:gameJam&&{recover:async()=>null,...gameJam},isSimulation:()=>simulation,isBusy:()=>busy,setBusy:v=>{busy=v;},setState:message=>states.push(message),setProgress:value=>progress.push(value),publisherFactory:()=>publisher,uploadChanges:async(_auth,options)=>{assert.equal(busy,false);assert.equal(options.forPublish,true);assert.equal(options.expectedRoot,active);assert.equal(options.expectedPlan,uploadPlan);assert.equal(options.expectedAccount,'1');await options.assertPublishCurrent();await onUpload(options);uploaded++;setup=false;upgrade=false;if(uploadError)throw uploadError;if(cancelUpload)return;sha=uploadResult.head;return uploadResult;},pollIntervalMs:0,maxChecks:2});
+  const api=createWebPublishCommands(vscode,{onToolingDecision,onReportFailure,onReportStage,onReportSuccess,project:resolveProject || (async()=>active),connectedRepository,assertProjectNow:expected=>{if(active!==expected)throw Error('The project changed.');},authentication:auth,repositories,workspaceState,beforeBuildReview,reviewPublishDetails,listPublication,gameJam:gameJam&&{recover:async()=>null,...gameJam},isSimulation:()=>simulation,isBusy:()=>busy,setBusy:v=>{busy=v;},setState:message=>states.push(message),setProgress:value=>progress.push(value),publisherFactory:()=>publisher,uploadChanges:async(_auth,options)=>{assert.equal(busy,false);assert.equal(options.forPublish,true);assert.equal(options.expectedRoot,active);assert.equal(options.expectedPlan,uploadPlan);assert.equal(options.expectedAccount,'1');await options.assertPublishCurrent();await onUpload(options);uploaded++;setup=false;upgrade=false;if(uploadError)throw uploadError;if(cancelUpload)return;sha=uploadResult.head;return uploadResult;},pollIntervalMs:0,maxChecks:2});
   t.after(()=>api.disposables.forEach(d=>d.dispose()));
   return {api,auth,progress,choices,pickers,vscode,workspaceState,stored,messages,states,copied,opened,calls,authCalls,set simulation(v){simulation=v;},set setup(v){setup=v;},set upgrade(v){upgrade=v;},set active(v){active=v;},set sha(v){sha=v;},get busy(){return busy;},get reviewed(){return reviewed;},get published(){return published;},get checks(){return checks;},get uploaded(){return uploaded;},publisher};
 }
@@ -1305,4 +1305,56 @@ test('browser dispatch failure reports opening and cannot claim recovery',async 
   h.choices.push('Publish app');h.vscode.env.openExternal=async()=>false;
   const result=await h.api.publishAndOpen();assert.equal(result.opened,false);
   assert.deepEqual(reports,[{code:'WEB_PUBLISH_OPEN_FAILED',root:'/student'}]);assert.equal(stages.at(-1),'opening');assert.deepEqual(successes,[]);
+});
+
+
+test('fresh details are reviewed before reuse, and bind the reviewed commit',async t=>{
+  let count=0;
+  const h=fixture(t,{reviewPublishDetails:async(_root,options)=>{count++;assert.equal(typeof options.authorizeDetailsUpload,'function');return {sha:'a'.repeat(40)};}});
+  h.choices.push('Publish app');
+  await h.api.publishAndOpen();
+  await h.api.publishAndOpen();
+  assert.equal(count,2);
+  assert.equal(h.published,1);
+  h.sha='b'.repeat(40);
+  await assert.rejects(h.api.publishAndOpen(),/changed after reviewing publish details/);
+  assert.equal(h.published,1);
+});
+
+test('cancelled details stop publication and recovered Jam receipts skip the form',async t=>{
+  let count=0;
+  const cancelled=fixture(t,{reviewPublishDetails:async()=>{count++;return false;}});
+  const dirty=dirtyDocument({save:()=>assert.fail('cancelling must not save source files')});
+  cancelled.vscode.workspace.textDocuments=[dirty];
+  await cancelled.api.publishAndOpen();
+  assert.equal(count,1);assert.equal(cancelled.reviewed,0);assert.equal(cancelled.published,0);
+  assert.equal(dirty.isDirty,true);
+  const recovered=fixture(t,{reviewPublishDetails:async()=>{count++;return true;},gameJam:{resolve:async()=>linkedJam,recover:async()=>({status:'submitted'})}});
+  assert.equal((await recovered.api.publishAndOpen()).status,'submitted');
+  assert.equal(count,1);
+});
+
+test('an ordinary publish hands off an already-verified Jam build only with listing consent',async t=>{
+  for (const useFastPath of [false,true]) await t.test(useFastPath?'fast reuse':'reviewed reuse',async t=>{
+    let linked=true;
+    const listed=[];
+    const h=fixture(t,{gameJam:{resolve:async()=>linked?linkedJam:ordinaryTarget,submit:async()=>({status:'submitted'})},
+      listPublication:async saved=>{listed.push(saved);return {status:'listed'};}});
+    if(useFastPath)h.publisher.verifyUnchanged=async(_root,saved,options)=>
+      h.publisher.verifyCurrent(await h.publisher.review(),saved,options);
+    h.choices.push('Publish to Jam');
+    assert.equal((await h.api.publishAndOpen()).status,'live');
+    assert.equal(h.published,1);
+    assert.deepEqual(listed,[]);
+    linked=false;
+    assert.equal(await h.api.publishAndOpen(),undefined);
+    assert.deepEqual(listed,[]);
+    h.choices.push('Publish app');
+    assert.equal((await h.api.publishAndOpen()).alreadyCurrent,true);
+    assert.equal(listed[0].sha,'a'.repeat(40));
+    assert.equal(listed[0].resume.runId,42);
+    assert.equal(h.published,1);
+    await h.api.publishAndOpen();
+    assert.equal(listed.length,1);
+  });
 });

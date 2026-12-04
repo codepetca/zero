@@ -408,12 +408,13 @@ function createGameJamJoin({vscode,authentication,projects,projectPicker,reposit
     }
     if(!canManageProjects) {report(`Project changes are closed for ${event.title}.`);return;}
     if(!(projectRevision===''||typeof projectRevision==='string'&&REVISION.test(projectRevision)))throw Error(unavailable);
+    const renameable = linked.filter(repo=>projectNames?.[repo.id] && projectNames[repo.id].titleSource!=='repository');
     const choices=[
       ...linked.map(repository=>({label:projectNames?.[repository.id]?.title||repository.fullName,
         description:repository.id===submittedRepositoryId?'Submitted project':'Open project',
         ...(projectNames?.[repository.id]?{detail:repository.fullName}:{}),action:'open',repository})),
       {label:'Add a project',action:'add'},
-      ...(projectNames&&linked.length?[{label:'Rename game…',action:'rename'}]:[]),
+      ...(renameable.length?[{label:'Rename game…',action:'rename'}]:[]),
       ...(linked.length?[{label:'Remove a project',action:'remove'}]:[]),
       ...(typeof leaveRevision==='string'&&REVISION.test(leaveRevision)?[{label:'Leave Game Jam…',action:'leave'}]:[])
     ];
@@ -421,7 +422,7 @@ function createGameJamJoin({vscode,authentication,projects,projectPicker,reposit
     if(!choice||!active())return;
     authentication.assertCurrentNow(ticket);
     if(choice.action==='open')return openRegisteredProject(ticket,event,choice.repository);
-    if(choice.action==='rename')return renameProject(ticket,event,projectRevision,linked,projectNames);
+    if(choice.action==='rename')return renameProject(ticket,event,projectRevision,renameable,projectNames);
     if(choice.action==='leave') {
       const confirm=await vscode.window.showWarningMessage(`Leave ${event.title}?`,{modal:true,
         detail:'This withdraws your entry and removes you from the participant list. Your GitHub repositories stay available. You can rejoin while registration is open.'},'Leave Game Jam');

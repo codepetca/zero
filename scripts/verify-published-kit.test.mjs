@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
-import {verifyPublishedKit} from './verify-published-kit.mjs';
+import {publishedExtensionSource, verifyPublishedKit} from './verify-published-kit.mjs';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 function fixture(t, {separateBrowserBuilder = false} = {}) {
@@ -25,7 +25,7 @@ function fixture(t, {separateBrowserBuilder = false} = {}) {
   git('init', '-b', 'main');
   git('config', 'user.name', 'Test');
   git('config', 'user.email', 'test@example.invalid');
-  write('extension/source.js', 'reviewed original source');
+  write('extension/src/extension.js', 'reviewed original source');
   if (separateBrowserBuilder) write('teaching/published-builder/src/sharing/contracts.js','archived tutorial source');
   git('add', '.');git('commit', '-m', 'reviewed original');
   const sourceRevision = git('rev-parse', 'HEAD');
@@ -48,14 +48,14 @@ function fixture(t, {separateBrowserBuilder = false} = {}) {
   };
   commitMetadata();
   for (const key of Object.keys(bytes)) write(`dist/${names[key]}`, bytes[key]);
-  write('extension/source.js', 'new reporting source');
+  write('extension/src/extension.js', 'new reporting source');
   git('add', 'extension');git('commit', '-m', 'new PR source');
   const verify = ({sourceRoot, artifactRoot, release, compile, legacyBrowserBuilder}) => {
     assert.equal(compile, false, 'Downloaded kit code must not run');
     assert.equal(legacyBrowserBuilder,!separateBrowserBuilder,'Browser layout must come from the verified source archive');
     assert.equal(release.kitVersion, '1.2.3');
     assert.deepEqual(readFileSync(path.join(artifactRoot, release.assets.kit.filename)),
-      readFileSync(path.join(sourceRoot, 'extension/source.js')), 'Packaged source drift');
+      readFileSync(path.join(sourceRoot, 'extension/src/extension.js')), 'Packaged source drift');
   };
   return {directory, git, write, json, bytes, names, manifest, bundle, commitMetadata, verify, sourceRevision,
     run:()=>verifyPublishedKit({repositoryRoot:directory, artifactRoot:path.join(directory,'dist'), verify})};
@@ -65,7 +65,16 @@ test('published kit verification binds recorded assets to the original commit, n
   const f=fixture(t);
   const result=f.run();
   assert.equal(result.sourceRevision,f.sourceRevision);
-  assert.equal(readFileSync(path.join(f.directory,'extension/source.js'),'utf8'),'new reporting source');
+  assert.equal(readFileSync(path.join(f.directory,'extension/src/extension.js'),'utf8'),'new reporting source');
+});
+
+test('the installed-editor probe compares with the source pinned by the verified published kit',t=>{
+  const f=fixture(t);
+  const source=publishedExtensionSource(f.directory,f.manifest);
+  assert.equal(source.sourceRevision,f.sourceRevision);
+  assert.deepEqual(source.bytes,f.bytes.kit);
+  assert.notDeepEqual(source.bytes,readFileSync(path.join(f.directory,'extension/src/extension.js')));
+  assert.throws(()=>publishedExtensionSource(f.directory,{...f.manifest,kitVersion:'9.9.9'}),/receipt differs/);
 });
 
 test('published kit verification requires the separate asset layout from its archived source marker',t=>{

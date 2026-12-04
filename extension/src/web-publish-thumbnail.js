@@ -6,8 +6,9 @@ const fs=require('node:fs/promises');
 const path=require('node:path');
 const crypto=require('node:crypto');
 const {validateGamePreview}=require('./sharing/game-preview');
+const {THUMBNAIL_PATH:SOURCE}=require('./project-publish-details');
 
-const SOURCE='zerohub/thumbnail.png', PUBLISHED='zero-thumbnail.png';
+const PUBLISHED='zero-thumbnail.png';
 const MAX_BYTES=1024*1024, MIN_SIDE=128, MAX_SIDE=2048;
 const RULES=`a square PNG from ${MIN_SIDE} × ${MIN_SIDE} to ${MAX_SIDE} × ${MAX_SIDE} pixels, at most 1 MB`;
 const gitBlob=bytes=>crypto.createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');

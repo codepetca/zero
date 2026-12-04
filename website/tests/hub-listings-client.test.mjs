@@ -56,3 +56,11 @@ test('a stale project name keeps the edit recoverable until the owner refreshes'
   assert.equal(result.outcome,'conflict');
   assert.match(result.message,/Refresh your apps/);
 });
+
+
+test('an adopted repository title directs a stale browser editor back to Zero',async()=>{
+  const result=await updateListing({csrfToken:'csrf',project:{repositoryId:'21',title:'old'},action:'rename',title:'new',
+    fetcher:async()=>Response.json({code:'repository-title',error:'Change this project name in Zero, then publish again.'},{status:409})});
+  assert.equal(result.outcome,'conflict');
+  assert.equal(result.message,'Change this project name in Zero, then publish again.');
+});

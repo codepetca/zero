@@ -79,7 +79,9 @@ const {openTutorialDocs,openZeroDocs} = require('./tutorial-browser');
 const {createStartPage} = require('./start-page');
 const {createProblemReporter} = require('./problem-reporting');
 const {createWebPublishCommands} = require('./web-publish-ui');
-const {createHubPublishListing} = require('./hub-publish-listing');
+const {suggestedTitle} = require('./project-publish-details');
+const {readPublishDetails,publishDetailsChanges,writePublishDetails,assertRetainedPublishDetails,assertPublishDetailsTree} = require('./publish-details-files');
+const {createHubPublishListing,readSavedHubTitle} = require('./hub-publish-listing');
 const {createAssetCommands} = require('./assets');
 const {createFileCommands} = require('./file-actions');
 const {createRenameCommands} = require('./file-rename');
@@ -1792,7 +1794,7 @@ function activate(context, services = {}) {
       if(native && await fs.realpath(native.rootUri.fsPath)===root)await native.status();
     } catch(error) {output.appendLine(`Source Control refresh: ${error.message}`);}
   }
-  async function uploadProject(uploadAuth = auth, {forPublish=false,expectedRoot,expectedPlan,expectedAccount,expectedPublishTarget,assertPublishCurrent=async()=>{},assertPublishCurrentNow=()=>{}} = {}) {
+  async function uploadProject(uploadAuth = auth, {forPublish=false,expectedRoot,expectedPlan,expectedAccount,expectedPublishTarget,assertPublishCurrent=async()=>{},assertPublishCurrentNow=()=>{},commitMessage,assertCommitTree} = {}) {
       if (isBusy()) return;
       await settleBranchCheck();if(isBusy())return;
       const missing=observedMissing(projectRoot);
@@ -1810,17 +1812,17 @@ function activate(context, services = {}) {
           return;
         }
         const requireSavedUpload=async()=>{if((await dirtyProjectDocuments(vscode,root)).length)throw new Error('Save or undo your project editor changes before uploading. Your edits are kept.');};
-        if(!forPublish)await requireSavedUpload();
+        if(!forPublish || assertCommitTree)await requireSavedUpload();
         const initialTicket = await uploadAuth.capture();
         const publishTargetChanged=()=>Error(`The GitHub account or repository changed. Choose ${expectedPublishTarget.label} again.`);
         if(expectedPublishTarget && String(initialTicket.session.accountId)!==expectedPublishTarget.account)throw publishTargetChanged();
         if(forPublish && (!expectedPlan || initialTicket.session.accountId!==expectedAccount))throw new Error('The publishing files or GitHub account changed. Choose Publish & open app again to review them.');
-        if (forPublish && !(await vscode.workspace.saveAll(false))) throw new Error('Save your files before reviewing the upload.');
+        if (forPublish && !assertCommitTree && !(await vscode.workspace.saveAll(false))) throw new Error('Save your files before reviewing the upload.');
         const assertCurrentProject=async()=>{
           await assertPublishCurrent();
           if(await project()!==root)throw new Error('The student project changed. Review the upload again.');
           if(uploadMode(root)!=='live')throw new Error('Live uploads were disabled. Review the upload again.');
-          if(!forPublish)await requireSavedUpload();
+          if(!forPublish || assertCommitTree)await requireSavedUpload();
         };
         await assertCurrentProject();
         const plan = await github.prepareUpload(root);
@@ -1841,7 +1843,7 @@ function activate(context, services = {}) {
         uploadAccount=ticket.session.accountId;
         if(forPublish && uploadAccount!==expectedAccount)throw new Error('The GitHub account changed. Choose Publish & open app again to review it.');
         uploadProgress = ''; refresh();
-        const message = !plan.changes.length ? (forPublish?'Publish app':'Push saved commits') : await vscode.window.showInputBox({title:'Commit Message', validateInput:value => value.trim() && !value.includes('\0') ? undefined : 'Describe your changes in a short message.'});
+        const message = commitMessage ?? (!plan.changes.length ? (forPublish?'Publish app':'Push saved commits') : await vscode.window.showInputBox({title:'Commit Message', validateInput:value => value.trim() && !value.includes('\0') ? undefined : 'Describe your changes in a short message.'}));
         if (!message) return;
         uploadProgress = 'Committing & pushing…'; refresh();
         if (await project() !== root) throw new Error('The student project changed. Review the upload again.');
@@ -1849,7 +1851,7 @@ function activate(context, services = {}) {
         const assertProjectNow = () => {assertGitProjectNow(root);assertPublishCurrentNow();};
         const beforeUpload = async () => {await assertProject();await commitProvenance.assertFileRestoreClear(root);return activeAuth.assertCurrent(ticket);};
         const networkRun = await operationTransport(plan.remote,{root,authentication:activeAuth,ticket,permissions:selectedAuth.permissions,identity:selectedAuth.identity,reminderSnapshot,assertProject,assertProjectNow});
-        const result = await github.uploadPrepared(plan,message,{beforeUpload,networkRun,withLocalMutation:commitProvenance.withLocalMutation,onProgress:text=>{state=text;refresh();}});
+        const result = await github.uploadPrepared(plan,message,{beforeUpload,networkRun,withLocalMutation:commitProvenance.withLocalMutation,onProgress:text=>{state=text;refresh();},assertCommitTree});
         confirmed=true;
         await resolveConfirmedSync(root,result.branch,plan.remote,result.head,uploadAccount,'branch',reminderSnapshot);
         const tracking = await updateTracking(root,plan.remote,result.branch,result.head);
@@ -3193,8 +3195,82 @@ function activate(context, services = {}) {
     if (!isBusy()) return actions['zero.runApp']();
   };
   context.subscriptions.push(...browserRun.disposables);
+  async function reviewPublishDetails(root,{jam,webOnly,target,signal,assertCurrent,reviewRepository,authorizeDetailsUpload,upload}) {
+    const changed = () => new Error('The project changed after reviewing its publish details. Choose Publish again.');
+    const plan = await github.prepareUpload(root);
+    if (plan.branch !== 'main') throw new Error('Finish your change with Merge to main before publishing the app.');
+    const repoName = plan.page.slice('https://github.com/'.length);
+    const generatedTitle = suggestedTitle(repoName);
+    const ticket = await auth.capture();
+    const check = async () => {
+      await assertCurrent();
+      auth.assertCurrentNow(ticket);
+      if (target && (target.account !== String(ticket.session.accountId) || target.repository.toLowerCase() !== plan.page.toLowerCase())) throw changed();
+    };
+    await check();
+    const details = await readPublishDetails(root);
+    const savedTitle = !webOnly
+      ? (jam ? jam.projectTitle : await readSavedHubTitle({authentication:auth,ticket,repositoryId:target?.repositoryId,signal,request:services.hubListingRequest}))
+      : undefined;
+    await check();
+    const title = details.title === undefined ? (savedTitle ?? generatedTitle) : (details.title ?? generatedTitle);
+    const selected = await require('./publish-details-ui').showPublishDetails(vscode,
+      {repository:repoName, title, generatedTitle, currentTitle:savedTitle, thumbnail:details.thumbnail, jam, webOnly, signal});
+    if (!selected) return false;
+    await check();
+    const changes = publishDetailsChanges(details,selected,{title,generatedTitle});
+    const identity = ['root','remote','branch','head','repositoryIdentity'];
+    const matches = (other,keys) => keys.every(key => plan[key] === other[key]);
+    const assertReview = async () => {
+      await check();
+      if (!matches(await github.prepareUpload(root),[...identity,'status','fingerprint'])) throw changed();
+    };
+    const assertWriteTarget = async () => {
+      await core.assertRepositoryRoot(root);
+      await github.assertNoUrlRewrites(root,core.git);
+      const [branch, head, fetchUrl, pushUrl] = await Promise.all([
+        core.currentBranch(root,core.git),core.git(root,['rev-parse','--verify','HEAD']),
+        core.git(root,['remote','get-url','--all','origin']),core.git(root,['remote','get-url','--push','--all','origin'])
+      ]);
+      if (branch !== plan.branch || head !== plan.head || core.parseRepositoryUrl(fetchUrl).remote !== plan.remote ||
+          core.parseRepositoryUrl(pushUrl).remote !== plan.remote) throw changed();
+      await check();
+    };
+    await assertReview();
+    await assertRetainedPublishDetails(root,plan.head,details,changes,core.git);
+    if (!changes.length) return {sha:plan.head};
+    if (plan.status || (await dirtyProjectDocuments(vscode,root)).length)
+      throw new Error('Commit and sync your project changes on main first, then choose Publish to save the name or cover.');
+    const review = await reviewRepository();
+    if (review.status !== 'review') throw new Error(review.action?.message ?? review.message ?? 'Review the GitHub Pages setup before saving publish details.');
+    if (review.sha !== plan.head || review.repository !== plan.page || review.account !== ticket.session.accountId ||
+        (target && String(review.repositoryId) !== target.repositoryId)) throw changed();
+    if (!await authorizeDetailsUpload(review)) return false;
+    const paths = changes.map(change => change.path);
+    const ignored = await core.git(root,['check-ignore','--no-index','--',...paths]).catch(error => {
+      if (error.code === 1) return '';
+      throw error;
+    });
+    if (ignored) throw new Error('Allow Git to track your zerohub publish files before choosing Publish again.');
+    await assertReview();
+    if ((await dirtyProjectDocuments(vscode,root)).length) throw changed();
+    await commitProvenance.withLocalMutation(root,binding=>writePublishDetails(root,changes,assertWriteTarget,()=>{
+      signal.throwIfAborted();
+      assertGitProjectNow(root);
+      auth.assertCurrentNow(ticket);
+      binding.assertCurrentNow();
+    }));
+    const next = await github.prepareUpload(root);
+    if (!matches(next,identity) || next.changes.length !== paths.length ||
+        paths.some(filename => !next.changes.some(change => change.path === filename))) throw changed();
+    const result = await upload(review,next,{commitMessage:'Update publish details',
+      assertCommitTree:tree=>assertPublishDetailsTree(root,tree,plan.head,changes,core.git)});
+    if (!result?.uploaded) return false;
+    if (result.localChanged) throw changed();
+    return {sha:result.head};
+  }
   let reportPublishStage='unknown';
-  const webPublish=createWebPublishCommands(vscode,{gameJam,onToolingDecision:handleBrowserToolingDecision,onReportStage:stage=>{reportPublishStage=stage;problemReporter.breadcrumb('publish',stage,'started');},onReportFailure:(error,root)=>problemReporter.failure(error,'publish',reportPublishStage,root),onReportSuccess:(root,stage)=>{void problemReporter.success('publish',root,stage).catch(()=>{});},project,assertProjectNow:assertGitProjectNow,connectedRepository:()=>repository,authentication:auth,repositories,isSimulation:root=>uploadMode(root)!=='live',isBusy,setBusy:value=>{publishingWeb=value;refresh();},setState:text=>{state=text;refresh();},setProgress:value=>{publishProgress=value;refresh();},output,listPublication:createHubPublishListing(auth),workspaceState:context.workspaceState,cacheRoot:webCacheRoot,localBuild:options=>savedBuilder.ensureValidatedExport({...options,explicitAction:true}),validateExport:validateWithSavedProject,beforeBuildReview:(root,{signal})=>updateProject(root,{signal,required:true,automaticRepair:true}),assertBuildInputsAtCommit:savedBuilder.assertBuildInputsAtCommit,uploadChanges:(uploadAuth,options)=>uploadProject(uploadAuth,options)});
+  const webPublish=createWebPublishCommands(vscode,{gameJam,reviewPublishDetails,onToolingDecision:handleBrowserToolingDecision,onReportStage:stage=>{reportPublishStage=stage;problemReporter.breadcrumb('publish',stage,'started');},onReportFailure:(error,root)=>problemReporter.failure(error,'publish',reportPublishStage,root),onReportSuccess:(root,stage)=>{void problemReporter.success('publish',root,stage).catch(()=>{});},project,assertProjectNow:assertGitProjectNow,connectedRepository:()=>repository,authentication:auth,repositories,isSimulation:root=>uploadMode(root)!=='live',isBusy,setBusy:value=>{publishingWeb=value;refresh();},setState:text=>{state=text;refresh();},setProgress:value=>{publishProgress=value;refresh();},output,listPublication:createHubPublishListing(auth,services.hubListingRequest),workspaceState:context.workspaceState,cacheRoot:webCacheRoot,localBuild:options=>savedBuilder.ensureValidatedExport({...options,explicitAction:true}),validateExport:validateWithSavedProject,beforeBuildReview:(root,{signal})=>updateProject(root,{signal,required:true,automaticRepair:true}),assertBuildInputsAtCommit:savedBuilder.assertBuildInputsAtCommit,uploadChanges:(uploadAuth,options)=>uploadProject(uploadAuth,options)});
   Object.assign(actions,webPublish.commands);
   context.subscriptions.push(...webPublish.disposables);
   const sharingHandoff=async(root,action)=>{

@@ -1,6 +1,8 @@
 import {boundedJson, githubApiHeaders} from './hub-github-auth.mjs';
 export {checkGitHubAppUserToken as checkListingToken} from './hub-github-auth.mjs';
 import {canonicalPagesUrl, repositoryParts} from './hub-project-status.mjs';
+import detailsRules from '../../extension/src/project-publish-details.js';
+import {readVerifiedProjectPublishDetails} from './verified-project-publish-details.mjs';
 import pagesChecks from '../../extension/src/web-pages-verification.js';
 
 const {safePagesUrl, publicReadiness, boundedText} = pagesChecks;
@@ -77,7 +79,11 @@ export async function verifyListingPublication(receipt, {account, token, signal,
       typeof repo.name !== 'string' || repo.name !== parts.repo) return null;
   const repositoryUrl = 'https://github.com/' + repo.full_name;
   const publication = await verifyPagesWorkflow({...receipt,repositoryUrl},read,readPublic,signal);
-  return publication ? {...receipt,repositoryUrl,title:repo.name,author:repo.owner.login,...publication} : null;
+  if (!publication) return null;
+  const details = await readVerifiedProjectPublishDetails({repositoryFullName:repo.full_name,commitSha:receipt.commit,includeThumbnail:false,token,signal,fetchImpl});
+  signal.throwIfAborted();
+  return {...receipt,repositoryUrl,title:details.title ?? detailsRules.suggestedTitle(repo.name),
+    repositoryTitle:Object.hasOwn(details,'title'),author:repo.owner.login,...publication,...(details.thumbnail ? {thumbnail:details.thumbnail} : {})};
 }
 
 // The jam authority has already verified current public ownership by numeric ID.
@@ -85,7 +91,10 @@ export async function verifyLinkedProjectPublication(input, repository, {token,s
   const receipt=listingReceipt({...input,repositoryUrl:'https://github.com/'+repository.fullName});
   if(!receipt || repository.id!==receipt.repositoryId)return null;
   const verified=await verifyPagesWorkflow(receipt,projectGitHubReader(receipt.repositoryUrl,{token,signal,fetchImpl}),readPublic,signal,{detectSuperseded:true});
-  return verified&&!verified.superseded?{...verified,commit:receipt.commit,runId:receipt.runId}:verified;
+  if (!verified || verified.superseded) return verified;
+  const details = await readVerifiedProjectPublishDetails({repositoryFullName:repository.fullName,commitSha:receipt.commit,token,signal,fetchImpl});
+  signal.throwIfAborted();
+  return {...verified,commit:receipt.commit,runId:receipt.runId,...details};
 }
 
 // Keep public Play links on GitHub-controlled addresses. The owner still

@@ -3,27 +3,27 @@ import {type ReactNode, useState} from 'react';
 import {HubProjectInfo} from './HubProjectInfo';
 import {Icon} from './Icon';
 import {recordListingPlayOpen,recordPlayOpen} from '@/lib/hub-metrics-client.mjs';
-import {projectPattern, projectPatternSeed} from '@/lib/project-pattern.mjs';
+import {projectPattern, projectPatternSeed, projectPatternFromKey} from '@/lib/project-pattern.mjs';
 import styles from '@/app/hub/hub.module.css';
 
 type Props = {
   projectId?: string; title: string; description: string; author: string; version?: string;
   repositoryHref?: string; image?: string; playHref?: string; fallbackPlayHref?: string; playRef?: string; playInSameTab?: boolean; compact?: boolean; siteUnavailable?: boolean; retryableUnavailable?: boolean;
-  details?: (identity: ReactNode) => ReactNode; feedback?: ReactNode; metric?: ReactNode; children?: ReactNode;
+  coverPattern?: number; details?: (identity: ReactNode) => ReactNode; feedback?: ReactNode; metric?: ReactNode; children?: ReactNode;
 };
 
 // Default card art for projects without a valid image.
-export function ProjectPattern({seed}: {seed: string}) {
-  const {size, cells, foreground, background} = projectPattern(seed);
+export function ProjectPattern({seed,coverPattern}: {seed: string;coverPattern?: number}) {
+  const {size, cells, foreground, background} = projectPatternFromKey(coverPattern) ?? projectPattern(seed);
   return <svg className={styles.pattern} viewBox={`-1 -1 ${size + 2} ${size + 2}`} aria-hidden="true" focusable="false"
     shapeRendering="crispEdges" style={{background}} data-pattern-seed={seed}>
     {cells.map(([x, y]) => <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill={foreground} />)}
   </svg>;
 }
 
-export function HubProjectCard({projectId, title, description, author, version, repositoryHref, image, playHref, fallbackPlayHref, playRef, playInSameTab, compact, siteUnavailable, retryableUnavailable, details, feedback, metric, children}: Props) {
+export function HubProjectCard({projectId, title, description, author, version, repositoryHref, image, playHref, fallbackPlayHref, playRef, playInSameTab, compact, siteUnavailable, retryableUnavailable, coverPattern, details, feedback, metric, children}: Props) {
   const [failedImage, setFailedImage] = useState<string>();
-  const pattern = <ProjectPattern seed={projectPatternSeed(author, repositoryHref?.split('/').filter(Boolean).at(-1) || title)} />;
+  const pattern = <ProjectPattern coverPattern={coverPattern} seed={projectPatternSeed(author, repositoryHref?.split('/').filter(Boolean).at(-1) || title)} />;
   const destination = siteUnavailable ? undefined : playHref || fallbackPlayHref;
   const playTarget = playInSameTab ? undefined : '_blank';
   const playLabel = `${retryableUnavailable ? 'Retry opening' : playHref ? 'Play' : 'Check availability and play'} ${title}${playTarget ? ' (opens in a new tab)' : ''}`;

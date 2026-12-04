@@ -186,14 +186,19 @@ Other cards link to the repository. **Remove from ZeroHub** takes the card out o
 discovery while the app stays on GitHub Pages. App listings operate separately
 from the library catalog and ZeroJams.
 
-A student chooses the card picture by committing `zerohub/thumbnail.png`: a
-square PNG from 128 to 2048 pixels, up to 1 MB. Publish copies a valid committed
-image to the Pages site as `zero-thumbnail.png` and says whether it was used.
-ZeroHub reads it only from the listed app's canonical GitHub Pages address,
-checks it again and serves the checked bytes for that exact commit. Without a
-valid image, the card shows a mirrored block pattern whose shape and color come
-from the GitHub username and repository name. The `zerohub/` folder is the
-student's own; Zero does not write to it.
+The **Publish details** screen in Zero Desktop is shared by project publishing
+and Game Jam submissions. New projects start with a readable display name
+from the repository name, for example `sky-hop` becomes **Sky Hop**. The
+default cover is ZeroHub's mirrored block pattern, seeded by the GitHub username
+and repository name. Students can choose a square PNG from 128 to 2048 pixels,
+up to 1 MB, or choose **Use default image** to return to the generated cover.
+
+When students confirm a change, Zero commits and syncs the changed name or
+screenshot to their repository before publishing. The files are
+`zerohub/project.json` and `zerohub/thumbnail.png`.
+Students finish and sync their other work first. The published app and its
+discovery card use the verified publication. Existing ZeroHub names remain
+available until the student adopts a repository name through publishing.
 
 ## ZeroJams
 
@@ -252,10 +257,9 @@ create a public GitHub project or choose an existing standalone public Zero
 repository. Zero opens the project or offers **Clone & open**.
 
 Returning students can choose **Manage projects** in Zero through the regular
-submission deadline, including after registration closes. **Rename game** sets
-the display name for a linked project and updates an existing submission's
-title without another publish. The name is scoped to that jam. Students can
-also add and remove their projects while staying registered. Removing a deleted project
+submission deadline, including after registration closes. Older entries can
+still use their jam-specific name. Students can add and remove their projects
+while staying registered. Removing a deleted project
 uses its recorded identity and works without access to the old repository.
 Removing the project that is currently submitted also withdraws its entry.
 **Leave Game Jam** removes the student from the participant list and withdraws
@@ -269,9 +273,11 @@ submission window even if they missed Test publish. Discovery holds for previous
 until the gallery reveal. After submissions close, membership and entries
 retain the final competition state.
 
-A linked project shows **Publish
-to Jam** in Run options. Zero publishes or finds the current GitHub Pages
-build, verifies it and submits it before the deadline. The editor confirms
+A linked project shows **Publish to Jam** in Run options. In **Publish details**,
+students can set their game name and cover. Zero publishes or finds the current
+GitHub Pages build, verifies it and submits it before the deadline. The
+accepted gallery title and screenshot come from the verified submission.
+The editor confirms
 when ZeroJams accepts the entry. If a repository is linked to multiple
 available jams, the student chooses the destination before confirming
 publication. A pending submission can be checked again from the same action

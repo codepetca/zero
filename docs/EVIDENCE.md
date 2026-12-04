@@ -21,6 +21,59 @@ A second targeted review cleared the heading contrast adjustment. Reviewed
 final source and test diff `682a863d`. Browser and build evidence is
 recorded in [verification](VERIFICATION.md#compact-game-jam-calendar-in-the-main-card--2026-12-03).
 
+# Repository-backed publish details — 2026-12-03
+
+Zero Desktop shows the same name and cover controls before a fresh project
+publish or Game Jam submission. A clean project can keep its formatted
+repository name and generated pixel cover, or commit and sync a custom name or
+PNG. The form can restore the generated cover. Pending attempts keep their
+original deployment and submission receipts.
+
+Local evidence includes exact Git commit trees and a simulated push, the
+webview tested in Chrome for both destinations with a simulated editor host,
+and the Zero 0.5.91 Coin Game built and played with its original browser tools.
+The browser tools comparison reported no
+differences from the reviewed baseline or feature base. A disposable
+PostgreSQL 14 instance verified the pre-migration reader, additive migration,
+title adoption, and rollback writer guards. Production migrations, live
+GitHub publishing and installed-editor acceptance remain separate.
+
+The integrated focused suite passed 362 checks, with two environment skips.
+The listings database test also passed in the disposable PostgreSQL run.
+The full browser suite passed 471 checks with one environment skip. The full
+Jam suite passed 761 checks with six environment skips after updating the
+replacement-repository fixture to expect the formatted name. Configuration
+checks and the website typecheck passed.
+Independent initial reviews by GPT-6.2 Astra and Sol at high reasoning covered
+security and compatibility. Two targeted high-reasoning Astra passes checked
+the fixes. Source `afb7702886a8` cleared that review. The last pass confirmed
+that a concurrent editor save survives the Git checks. All seven file tests
+passed on that source. The rollout order is recorded in the
+[website guide](../website/README.md). Classroom-scale cover load has not been
+measured.
+
+A fresh GPT-6.2 Astra review at high reasoning found three issues, fixed in
+`a651ada53`: retained local-only details could differ from the published commit,
+an adopted ZeroHub title could disappear from the form, and switching tabs
+could discard an in-progress draft. The first re-review caught that Git can
+check out a committed LF manifest with CRLF line endings. The targeted re-review
+of `b8ff5ca00` cleared all findings. On that revision, 232 focused tests and
+22 PostgreSQL listing tests passed, with one environment skip in the focused
+suite. Website typecheck and the browser-tools baseline check passed. Real Git
+exercised Windows-style line endings on macOS, and the editor API test checked
+retention while the webview is hidden.
+
+The [Windows CI run](https://github.com/codepetca/zero/actions/runs/47189918700)
+passed the browser-repair suite after the fixture began accepting the Publish
+details panel. The installed-editor test then exposed a source mismatch in the
+probe. The workflow installs the immutable published kit while PRs exercise
+newer checkout source. The probe now checks the installed extension against the
+published kit's verified revision and continues to check a newly built kit
+against the checkout. GPT-6.1 Sol at medium reasoning reviewed the CI fix
+through `5f357625e` and found no actionable issues. All 11 published-kit tests
+passed. A local comparison verified the exact 0.5.98 release assets and
+confirmed that the extension in the VSIX matches the pinned Git source.
+
 # Game Jam organizer controls in the card — 2026-12-03
 
 The Game Jam card places the pencil **Edit** link and available organizer

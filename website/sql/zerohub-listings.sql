@@ -10,6 +10,9 @@ CREATE TABLE zero_hub_listings.projects (
   repository_url text NOT NULL,
   title text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 100),
   display_title text CHECK (char_length(display_title) BETWEEN 1 AND 100),
+  repository_title boolean NOT NULL DEFAULT false,
+  repository_display_title text CHECK (char_length(repository_display_title) BETWEEN 1 AND 100),
+  CHECK (repository_title = (repository_display_title IS NOT NULL)),
   author text NOT NULL,
   pages_url text NOT NULL,
   source_commit text NOT NULL CHECK (source_commit ~ '^[0-9a-f]{40}$'),
@@ -30,4 +33,23 @@ CREATE INDEX unlisted_projects
   ON zero_hub_listings.projects (account_id, repository_id DESC) WHERE queue_position IS NULL;
 CREATE UNIQUE INDEX discovery_order
   ON zero_hub_listings.projects (listed_order DESC) WHERE listed_order IS NOT NULL;
+CREATE FUNCTION zero_hub_listings.protect_repository_title() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.repository_title AND NEW.display_title IS NOT NULL THEN
+    RAISE EXCEPTION 'Change this project name in Zero, then publish again.';
+  END IF;
+  IF TG_OP = 'UPDATE' AND OLD.repository_title AND NOT NEW.repository_title THEN
+    RAISE EXCEPTION 'Repository title adoption cannot be reverted by listing management.';
+  END IF;
+  IF NEW.repository_title THEN
+    -- Keep rollback binaries' COALESCE(display_title,title) readers accurate,
+    -- even when their legacy publisher sends the raw repository name.
+    NEW.title := NEW.repository_display_title;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER protect_repository_title BEFORE INSERT OR UPDATE ON zero_hub_listings.projects
+FOR EACH ROW EXECUTE FUNCTION zero_hub_listings.protect_repository_title();
 COMMIT;
