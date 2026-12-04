@@ -858,7 +858,7 @@ test('signed-in creators see their own unlisted jams with visibility in discover
   assert.doesNotMatch(text(elements(h.render('JamDiscovery'))),/Your jams/);
 });
 
-test('Game Jam organizers get Edit and countdown counts while visitors get Play Jams',()=>{
+test('Game Jam organizers get Edit below Play Jams and counts in the countdown',()=>{
   const event={id:'jam-42',type:'game',title:'Jam',summary:'A jam',theme:'Play',rules:'Be kind',eligibility:'Everyone',timezone:'UTC',
     creator:{id:'12',login:'creator'},schedule:{startsAt:'2020-01-02T00:00:00Z',testPublishDueAt:'2020-01-03T00:00:00Z',
       submissionsCloseAt:'2020-01-04T00:00:00Z',galleryRevealAt:'2020-01-05T00:00:00Z',lateSubmissionsCloseAt:'2020-01-07T00:00:00Z'},
@@ -878,18 +878,22 @@ test('Game Jam organizers get Edit and countdown counts while visitors get Play 
   const progress=[{latestAcceptedAt:'2020-01-03T00:00:00Z',checkpointMet:true},{latestAcceptedAt:null,checkpointMet:false}];
   const ownerView=render({canOpenOrganizer:true,organizerProgress:progress});
   const owner=ownerView.card;
+  const main=elements(owner.find(node=>node.props?.className==='jam-game-hero-copy'));
+  const summary=main.findIndex(node=>node.props?.className==='jam-hero-summary');
+  const actionPosition=main.findIndex(node=>node.props?.className==='jam-centered-action');
+  assert.ok(summary>0&&actionPosition===summary+1);
   const side=elements(owner.find(node=>node.props?.className==='jam-game-hero-schedule'));
   const countdown=side.findIndex(node=>node.type?.name==='Countdown');
-  const actionPosition=side.findIndex(node=>node.props?.className==='jam-centered-action');
   const calendar=side.findIndex(node=>node.type?.name==='JamCalendar');
-  assert.ok(countdown>0&&actionPosition>countdown&&calendar>actionPosition);
-  const action=elements(side[actionPosition]);
-  const edit=action.find(node=>node.type?.name==='OrganizerEdit');
+  assert.ok(countdown>0&&calendar>countdown);
+  assert.ok(!side.some(node=>node.props?.className==='jam-centered-action'));
+  const [play,edit]=main[actionPosition].props.children;
+  assert.equal(play.props.href,'#jam-gallery');
+  assert.equal(edit.type.name,'OrganizerEdit');
   const editLink=edit.type(edit.props);
   assert.equal(editLink.props.href,'/hub/jams/jam-42/organizer');
   assert.equal(editLink.props.children[0].props.name,'edit');
   assert.equal(editLink.props.children[1],'Edit');
-  assert.ok(!owner.some(node=>node.props?.href==='#jam-gallery'));
   assert.ok(ownerView.page.some(node=>node.props?.id==='jam-gallery'));
   const timer=owner.find(node=>node.type?.name==='Countdown');
   const stats=timer.props.children;
@@ -901,7 +905,8 @@ test('Game Jam organizers get Edit and countdown counts while visitors get Play 
   assert.ok(!ended.some(node=>node.type?.name==='Countdown'));
   assert.deepEqual(countsIn(ended.find(node=>node.props?.className==='jam-countdown').props.children),countsIn(stats));
   const maintainer=render({canMaintain:true},{id:'20',login:'maintainer'}).card;
-  assert.ok(!maintainer.some(node=>node.props?.href==='#jam-gallery'));
+  assert.ok(maintainer.some(node=>node.props?.href==='#jam-gallery'));
+  assert.ok(maintainer.some(node=>node.type?.name==='OrganizerEdit'));
   assert.deepEqual(countsIn(maintainer.find(node=>node.type?.name==='OrganizerStats')),[['Registered entrants','user',3]]);
   const held=render({canOpenOrganizer:true,event:{...event,schedule:{galleryRevealAt:'2099-01-05T00:00:00Z'}}}).card;
   assert.ok(held.some(node=>node.type?.name==='OrganizerEdit'));
@@ -911,7 +916,8 @@ test('Game Jam organizers get Edit and countdown counts while visitors get Play 
   assert.ok(pending.page.some(node=>node.props?.id==='jam-gallery'));
   for(const {card} of [render({},{id:'10',login:'student'}),render({canOpenOrganizer:true},null)]){
     assert.ok(!card.some(node=>['OrganizerEdit','OrganizerStats'].includes(node.type?.name)));
-    assert.ok(elements(card.find(node=>node.props?.className==='jam-centered-action')).some(node=>node.props?.href==='#jam-gallery'));
+    const main=elements(card.find(node=>node.props?.className==='jam-game-hero-copy'));
+    assert.ok(elements(main.find(node=>node.props?.className==='jam-centered-action')).some(node=>node.props?.href==='#jam-gallery'));
   }
 });
 

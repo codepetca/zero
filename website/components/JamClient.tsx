@@ -674,7 +674,6 @@ function JamHero({id,event,now,detail,showPlay,organizer,winner=false}:{
   const showTest=state.active&&time>=state.starts&&time<checkpoint&&!detail.checkpointProgress?.checkpointMet;
   const showCountdown=state.active&&!state.submissionsClosed&&Number.isFinite(state.closes);
   const waitingForStart=time<state.starts;
-  const canPlay=!organizer&&showPlay;
   const stats=organizer?<OrganizerStats detail={detail}/>:null;
   return <header className={`jam-hero jam-game-hero jam-art ${jamStyleClass(event)}`}>
     <div className="jam-game-hero-copy">
@@ -683,6 +682,10 @@ function JamHero({id,event,now,detail,showPlay,organizer,winner=false}:{
         {(accountStatus||eventStatus)&&<div className="jam-hero-pills">{accountStatus&&<span className="jam-chip">{accountStatus}</span>}{eventStatus&&<span className="jam-chip">{eventStatus}</span>}</div>}
       </div>
       <p className="jam-hero-summary">{event.summary}</p>
+      {(showPlay||organizer)&&<div className="jam-centered-action">
+        {showPlay&&<a className="jam-button jam-primary" href="#jam-gallery">Play Jams</a>}
+        {organizer&&<OrganizerEdit id={id}/>}
+      </div>}
       {note&&<p className="jam-hero-note">{note}</p>}
       {(appLink||event.websiteUrl)&&<div className="jam-actions">
         {appLink&&<a className="jam-button jam-primary" href={appLink}>{action}<Icon name="arrow-right"/></a>}
@@ -698,9 +701,6 @@ function JamHero({id,event,now,detail,showPlay,organizer,winner=false}:{
           ? <Countdown label={waitingForStart?'Jam starts in':time>=state.originalCloses&&event.schedule.lateSubmissionsCloseAt?'Late submissions close in':'Jam closes in'} target={waitingForStart?state.starts:time<state.originalCloses?state.originalCloses:state.closes} now={time}>{stats}</Countdown>
           : <div className="jam-countdown">{stats}</div>}
         {showCountdown&&showTest&&<Countdown label="Test publish due in" target={checkpoint} now={time} warning/>}
-      </div>}
-      {(organizer||canPlay)&&<div className="jam-centered-action">
-        {organizer?<OrganizerEdit id={id}/>:<a className="jam-button jam-primary" href="#jam-gallery">Play Jams</a>}
       </div>}
       <JamCalendar schedule={event.schedule} timezone={event.timezone}/>
     </div>

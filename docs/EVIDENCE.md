@@ -1,3 +1,15 @@
+# Centered Game Jam actions — 2026-12-04
+
+**Play Jams** is centered below the description when the gallery is available.
+Organizers see **Edit** beneath it, or on its own before release. The countdown
+and calendar sit together in the right column on desktop and below the details
+on phones.
+
+Chrome and WebKit verified organizer and visitor layouts at 1440px, 801px,
+480px and 320px, including organizer access before the gallery opens. All 67
+Jam UI tests and the production build passed. GPT-6.1 Terra at medium
+reasoning found no actionable issue in diff `9225a945`.
+
 # Right-side Game Jam schedule — 2026-12-04
 
 The desktop card has a wider right column with the countdown, centered **Edit**
