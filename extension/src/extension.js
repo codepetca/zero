@@ -432,6 +432,7 @@ function activate(context, services = {}) {
     ...(firstUse.enabled ? {assertBinding:firstUse.assertBinding} : {}),
     ...(sharedGitHubGrant ? {requestWorkOSGrant:firstUse.requestGitHubGrant,disconnectWorkOS:firstUse.disconnectUnderLock} : {}),
     onDiagnostic:message=>output.appendLine(message),
+    onConnectionLockRepair:()=>problemReporter.lockFailure('ZERO_CONNECTION_LOCK_REPAIR_REQUIRED'),
   }) : null);
   const auth = createAuthentication(ownedProviderApi(appProvider,firstUse.enabled?firstUse:undefined), () => {
     // Clear only feedback owned by authentication. Native runtime updates may
@@ -2228,6 +2229,7 @@ function activate(context, services = {}) {
         if (choice!=='Recover project lock') return;
         const status=await recoverWindowsProjectLock(root,()=>assertGitProject(root));
         await assertGitProject(root);
+        if (status==='recovered') problemReporter.lockFailure('ZERO_PROJECT_LOCK_RECOVERY_REQUIRED');
         const messages={
           absent:'The project is already unlocked. Try your action again.',
           recovered:'Project unlocked. Try your action again.',
@@ -3808,6 +3810,7 @@ function activate(context, services = {}) {
       const starterMismatch = ['zero.newProject','zero.continueGameJamJoin'].includes(id) && error.code==='ZERO_STARTER_INCOMPATIBLE';
       if(starterMismatch && state==='Checking the GitHub starter…')state='';
       if(operation && operation!=='publish')problemReporter.failure(error,operation,stage,operation==='sync'?syncRoot:projectRoot);
+      else problemReporter.projectLockCleanup(error);
       if(!inline && starterMismatch && startPage.showStarterMismatch()){
         output.appendLine(error.message);
         return;

@@ -18,13 +18,13 @@ const metadata={id:123,client_id:configuration.clientId,slug:configuration.slug,
 const response=value=>new Response(JSON.stringify(value),{status:200});
 async function fixture(t,{saved=record(),overrides={},config=configuration,clock,assertBinding}={}){
  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'zero-provider-'));t.after(()=>fs.rm(directory,{recursive:true,force:true}));
- const events=new Emitter(),data=new Map(saved?[[SECRET_KEY,JSON.stringify(saved)]]:[]),calls=[],diagnostics=[];
+ const events=new Emitter(),data=new Map(saved?[[SECRET_KEY,JSON.stringify(saved)]]:[]),calls=[],diagnostics=[],lockReports=[];
  const context={globalStorageUri:{scheme:'file',fsPath:directory},secrets:{onDidChange:events.event,get:async k=>data.get(k),store:async(k,v)=>{data.set(k,v);events.fire({key:k});},delete:async k=>{data.delete(k);events.fire({key:k});}}};
  let cancelListener,time=1000000;const progress=[];
  const vscode={EventEmitter:Emitter,ProgressLocation:{Notification:15},Uri:{parse:value=>value},env:{openExternal:async()=>{assert.fail('Saved-session tests must not open a browser');}},window:{withProgress:async(_options,callback)=>callback({report:value=>progress.push(value)}, {onCancellationRequested:listener=>{cancelListener=listener;return{dispose(){}};},isCancellationRequested:false})}};
  const fetchImpl=async(url,options)=>{calls.push([url,options]);if(overrides.fetch)return overrides.fetch(url,options);if(url.includes('/apps/'))return response(metadata);if(url.endsWith('/user'))return response({id:42,login:'learner',type:'User'});if(url.endsWith('/access_token')){assert.equal(new URLSearchParams(options.body).get('grant_type'),'refresh_token');return response(pair);}assert.fail('Unexpected request '+url);};
- const create=()=>createGitHubAppProvider({vscode,context,configuration:config,fetchImpl,now:clock||(()=>time),...(assertBinding?{assertBinding}:{}),onDiagnostic:value=>diagnostics.push(value)});
- const provider=create();t.after(()=>provider.dispose());return{provider,create,vscode,context,data,calls,events,progress,diagnostics,fetchImpl,advance:ms=>{time+=ms;},cancel:()=>cancelListener?.()};
+ const create=()=>createGitHubAppProvider({vscode,context,configuration:config,fetchImpl,now:clock||(()=>time),...(assertBinding?{assertBinding}:{}),onDiagnostic:value=>diagnostics.push(value),onConnectionLockRepair:(...args)=>lockReports.push(args)});
+ const provider=create();t.after(()=>provider.dispose());return{provider,create,vscode,context,data,calls,events,progress,diagnostics,lockReports,fetchImpl,advance:ms=>{time+=ms;},cancel:()=>cancelListener?.()};
 }
 test('unconfigured activation leaves local work available and never acquires other provider sessions',async t=>{
  const f=await fixture(t,{config:null});assert.deepEqual(await f.provider.getSessions([]),[]);await assert.rejects(f.provider.createSession([]),error=>error.code==='unconfigured');assert.equal(f.calls.length,0);
@@ -175,6 +175,16 @@ test('lock repair diagnostic reaches Zero Output callback even when authenticati
  await fs.writeFile(path.join(f.context.globalStorageUri.fsPath,'github-app-refresh.recovery.lock'),'');
  const auth=integratedAuthentication(f,t);
  await auth.refresh();assert.equal(auth.signedIn,false);assert.ok(f.diagnostics.length>0);assert.match(f.diagnostics[0],/https:\/\/github.com\/codepetca\/zero\/blob\/main\/docs\/ZERO-AUTH-RECOVERY.md/);assert.ok(f.diagnostics[0].includes(f.context.globalStorageUri.fsPath));
+ assert.deepEqual(f.lockReports,[[]],'Reporting receives a signal with no storage or account details');
+});
+
+test('an active connection lock remains ordinary contention',async t=>{
+ let time=1000000;const f=await fixture(t,{clock:()=>time+=10000});
+ await fs.writeFile(path.join(f.context.globalStorageUri.fsPath,'github-app-refresh.lock'),JSON.stringify({
+  nonce:'fixture',pid:process.pid,host:os.hostname(),startedAt:time
+ }));
+ await assert.rejects(f.provider.getSessions([]),{code:'connection-busy'});
+ assert.deepEqual(f.lockReports,[]);
 });
 
 test('staged optional permissions support rollout without accepting stronger or unknown grants',async t=>{

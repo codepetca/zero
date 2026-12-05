@@ -4,7 +4,7 @@ const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:pa
 const core=require('../src/core'),github=require('../src/github'),fileStatus=require('../src/student-file-status');
 const {appSessions}=require('./fixtures/app-sessions'),{textInputs}=require('./fixtures/text-input');
 const disposable=()=>({dispose(){}});
-async function fixture(t,{trackFiles=false,signedOut=false,readProjectStatus,recoverProjectLock}={}) {
+async function fixture(t,{trackFiles=false,signedOut=false,readProjectStatus,recoverProjectLock,reporting=false}={}) {
  const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'zero-commit-guards-')));
  let dispose=()=>{};
  t.after(async()=>{
@@ -22,6 +22,13 @@ async function fixture(t,{trackFiles=false,signedOut=false,readProjectStatus,rec
  github.syncExistingHead=async(p,options)=>{await options.beforeUpload();if(pushThroughTransport)await options.networkRun(root,['push',remote,`${p.head}:refs/heads/main`]);syncs++;await afterSync();return {uploaded:true,head:p.head,branch:'main'};};
  const session={id:'session',account:{id:'1',label:'student'},accessToken:'test',scopes:[]};
  const vscode={authentication:{registerAuthenticationProvider:disposable,getSession:async()=>signedOut?undefined:session,onDidChangeSessions:fn=>{authEvent=fn;return disposable();}},workspace:{isTrusted:true,workspaceFolders:[{uri:{scheme:'file',fsPath:root}}],textDocuments:[],registerTextDocumentContentProvider:disposable,onDidCloseTextDocument:disposable,onDidChangeWorkspaceFolders:disposable,onDidChangeConfiguration:disposable,getConfiguration:()=>({get:(_,fallback)=>fallback}),saveAll:async()=>{saves++;return true;},createFileSystemWatcher:()=>({onDidCreate:disposable,onDidChange:disposable,onDidDelete:disposable,dispose(){}})},window:{createOutputChannel:()=>({appendLine:text=>logs.push(text),clear(){},show(){},dispose(){}}),registerWebviewViewProvider:(_,provider)=>{webviewProvider=provider;return disposable();},registerTreeDataProvider:disposable,showInputBox:async()=>{inputs++;await afterInput();return inputResult;},showQuickPick:async()=>undefined,showWarningMessage:async(text,options,...buttons)=>{warnings.push({text,options,buttons});await afterWarning();return warningChoice;},showInformationMessage:async()=>undefined,showErrorMessage:async text=>errors.push(text)},tasks:{onDidStartTask:disposable,onDidEndTask:disposable,onDidEndTaskProcess:disposable,registerTaskProvider:disposable},commands:{registerCommand:(id,fn)=>{commands.set(id,fn);return disposable();},executeCommand:async()=>{}},Uri:{file:fsPath=>({fsPath,scheme:'file'})},EventEmitter:class{event(){}fire(){}dispose(){}}};
+ const problemReports=[];
+ let problemReporter;
+ if(reporting){
+  vscode.env={isTelemetryEnabled:true};
+  vscode.workspace.getConfiguration=()=>({get:(key,fallback)=>key==='automaticPublicProblemReports'?true:fallback,
+   inspect:key=>key==='automaticPublicProblemReports'?{globalValue:true}:undefined});
+ }
  const documentEvents={};
  for(const method of ['onDidChangeTextDocument','onDidSaveTextDocument'])vscode.workspace[method]=listener=>{
    documentEvents[method]=listener;return disposable();
@@ -29,7 +36,18 @@ async function fixture(t,{trackFiles=false,signedOut=false,readProjectStatus,rec
  if(trackFiles)vscode.window.createTreeView=()=>disposable();
  // Git identity setup has separate onboarding coverage; this fake repository
  // isolates commit/reminder guards from background identity diagnostics.
- const oldLoad=Module._load;delete require.cache[require.resolve('../src/extension')];Module._load=function(id,...args){if(id==='./windows-project-lock-recovery'&&recoverProjectLock)return {recoverWindowsProjectLock:recoverProjectLock};if(id==='./project-git-identity')return {configureGitIdentity:async()=>false};if(id==='./student-explorer'&&trackFiles)return {createStudentExplorer:()=>({commands:{},isPreview:()=>true,refreshStatus(){fileRefreshes++;if(failFilesRefresh)throw Error('injected Files refresh failure');},dispose(){}})};if(id==='./transport')return {createTransport:(_remote,authenticate,options)=>async(root,args,binding)=>{if(args[0]==='ls-remote'){await authenticate();options.assertCurrentNow();if(remoteCheck==='offline')throw Object.assign(Error('Network unavailable'),{kind:'network'});return remoteCheck==='missing'?'':`${oldHead}\t${args[3]}`;}binding.assertCurrentNow();transportEvents.push({root,args,binding,locked:await fs.readFile(path.join(root,'.git','zero-commit-provenance.lock'),'utf8'),receiptPresent:await fs.stat(path.join(root,'.git','zero-commit-provenance.json')).then(()=>true,()=>false)});return '';}};if(id==='./git-tracking')return {updateRemoteTracking:async()=>({updated:true})};if(id==='./web-publish-upload-auth')return {selectUploadAuthentication:async({authentication,initialTicket})=>{authSelections++;return {ticket:initialTicket,authentication,permissions:{contents:'write'},dispose(){}};}};return id==='vscode'?textInputs(vscode):oldLoad.call(this,id,...args);};
+ const oldLoad=Module._load;delete require.cache[require.resolve('../src/extension')];Module._load=function(id,...args){
+  if(id==='./problem-reporting'&&reporting){
+   const actual=oldLoad.call(this,id,...args);
+   return {...actual,createProblemReporter:(editor,context,options)=>problemReporter=actual.createProblemReporter(editor,context,{
+    ...options,send:async(_url,request)=>{
+     const report=JSON.parse(request.body);
+     problemReports.push(report);
+     return {status:202,json:async()=>({status:'delivered',receipt:report.reportId})};
+    }
+   })};
+  }
+  if(id==='./windows-project-lock-recovery'&&recoverProjectLock)return {recoverWindowsProjectLock:recoverProjectLock};if(id==='./project-git-identity')return {configureGitIdentity:async()=>false};if(id==='./student-explorer'&&trackFiles)return {createStudentExplorer:()=>({commands:{},isPreview:()=>true,refreshStatus(){fileRefreshes++;if(failFilesRefresh)throw Error('injected Files refresh failure');},dispose(){}})};if(id==='./transport')return {createTransport:(_remote,authenticate,options)=>async(root,args,binding)=>{if(args[0]==='ls-remote'){await authenticate();options.assertCurrentNow();if(remoteCheck==='offline')throw Object.assign(Error('Network unavailable'),{kind:'network'});return remoteCheck==='missing'?'':`${oldHead}\t${args[3]}`;}binding.assertCurrentNow();transportEvents.push({root,args,binding,locked:await fs.readFile(path.join(root,'.git','zero-commit-provenance.lock'),'utf8'),receiptPresent:await fs.stat(path.join(root,'.git','zero-commit-provenance.json')).then(()=>true,()=>false)});return '';}};if(id==='./git-tracking')return {updateRemoteTracking:async()=>({updated:true})};if(id==='./web-publish-upload-auth')return {selectUploadAuthentication:async({authentication,initialTicket})=>{authSelections++;return {ticket:initialTicket,authentication,permissions:{contents:'write'},dispose(){}};}};return id==='vscode'?textInputs(vscode):oldLoad.call(this,id,...args);};
  const originalReader=fileStatus.readStudentFileStatus;
  if(readProjectStatus)fileStatus.readStudentFileStatus=readProjectStatus;
  let extension;try{extension=require('../src/extension');}finally{Module._load=oldLoad;fileStatus.readStudentFileStatus=originalReader;}
@@ -45,7 +63,7 @@ async function fixture(t,{trackFiles=false,signedOut=false,readProjectStatus,rec
  const webview={html:'',onDidReceiveMessage:disposable};webviewProvider.resolveWebviewView({webview,onDidDispose:disposable});
  const deadline=Date.now()+3000;while(!webview.html.includes('Current branch: main')){assert.ok(Date.now()<deadline,'project should become ready');await new Promise(resolve=>setImmediate(resolve));}
  const dirty=()=>({isDirty:true,version:2,uri:{scheme:'file',fsPath:path.join(root,'a')}});
- return {root,commands,errors,logs,stored,writes,warnings,gitCalls,transportEvents,vscode,webview,dirty,documentEvents,changeAccount(){session.id='other-session';session.account={id:'2',label:'other'};authEvent();},get remote(){return remote;},set remote(value){remote=value;},set branch(value){branch=value;},set remoteCheck(value){remoteCheck=value;},set pushThroughTransport(value){pushThroughTransport=value;},set afterReview(value){afterReview=value;},set failClear(value){failClear=value;},set failLocalAdd(value){failLocalAdd=value;},set warningChoice(value){warningChoice=value;},set failReview(value){failReview=value;},set afterWarning(value){afterWarning=value;},get saves(){return saves;},get inputs(){return inputs;},set inputResult(value){inputResult=value;},editAgain(){edited=true;},get authSelections(){return authSelections;},get fileRefreshes(){return fileRefreshes;},set failFilesRefresh(value){failFilesRefresh=value;},get commits(){return commits;},get syncs(){return syncs;},get prepared(){return prepared;},set afterInput(value){afterInput=value;},set afterPrepare(value){afterPrepare=value;},set afterProgress(value){afterProgress=value;},set afterCommit(value){afterCommit=value;},set afterSync(value){afterSync=value;}};
+ return {root,commands,errors,logs,problemReports,flushReports:()=>problemReporter.flush(),stored,writes,warnings,gitCalls,transportEvents,vscode,webview,dirty,documentEvents,changeAccount(){session.id='other-session';session.account={id:'2',label:'other'};authEvent();},get remote(){return remote;},set remote(value){remote=value;},set branch(value){branch=value;},set remoteCheck(value){remoteCheck=value;},set pushThroughTransport(value){pushThroughTransport=value;},set afterReview(value){afterReview=value;},set failClear(value){failClear=value;},set failLocalAdd(value){failLocalAdd=value;},set warningChoice(value){warningChoice=value;},set failReview(value){failReview=value;},set afterWarning(value){afterWarning=value;},get saves(){return saves;},get inputs(){return inputs;},set inputResult(value){inputResult=value;},editAgain(){edited=true;},get authSelections(){return authSelections;},get fileRefreshes(){return fileRefreshes;},set failFilesRefresh(value){failFilesRefresh=value;},get commits(){return commits;},get syncs(){return syncs;},get prepared(){return prepared;},set afterInput(value){afterInput=value;},set afterPrepare(value){afterPrepare=value;},set afterProgress(value){afterProgress=value;},set afterCommit(value){afterCommit=value;},set afterSync(value){afterSync=value;}};
 }
 test('Commit controls stay steady during editor changes and disk status checks',async t=>{
  let changes=new Map(),reads=0,readGate;
@@ -197,13 +215,15 @@ test('the local student commit records verified provenance without syncing',asyn
  assert.equal(f.commits,1);assert.equal(f.syncs,0);assert.equal(receipt.root,f.root);assert.equal(receipt.branch,'main');assert.equal(receipt.head,'b'.repeat(40));assert.equal(receipt.parent,'a'.repeat(40));assert.equal(receipt.pushStarted,false);
 });
 test('an existing provenance lock blocks the commit without stealing the lock',async t=>{
- const f=await fixture(t),lock=path.join(f.root,'.git','zero-commit-provenance.lock');await fs.writeFile(lock,'active');
+ const f=await fixture(t,{reporting:true}),lock=path.join(f.root,'.git','zero-commit-provenance.lock');await fs.writeFile(lock,'active');
  await f.commands.get('zero.commitChanges')('My changes');assert.equal(f.commits,0);assert.equal(f.syncs,0);assert.equal(await fs.readFile(lock,'utf8'),'active');assert.match(f.logs.at(-1),/Close other Zero windows/);
+ await f.flushReports();assert.deepEqual(f.problemReports,[]);
 });
 test('Windows shows lock recovery beside the error and waits for student confirmation',{skip:process.platform!=='win32'},async t=>{
  const calls=[];
- const f=await fixture(t,{recoverProjectLock:async(root,guard)=>{
-  await guard();calls.push(root);return 'recovered';
+ let result='busy';
+ const f=await fixture(t,{reporting:true,recoverProjectLock:async(root,guard)=>{
+  await guard();calls.push(root);return result;
  }});
  const lock=path.join(f.root,'.git','zero-commit-provenance.lock');
  await fs.writeFile(lock,'');
@@ -216,13 +236,18 @@ test('Windows shows lock recovery beside the error and waits for student confirm
  assert.equal((await fs.stat(lock)).size,0);
  f.warningChoice='Recover project lock';
  await f.commands.get('zero.recoverProjectLock')();
- assert.deepEqual(calls,[f.root]);
+ await f.flushReports();assert.deepEqual(f.problemReports,[]);
+ result='recovered';
+ await f.commands.get('zero.recoverProjectLock')();
+ assert.deepEqual(calls,[f.root,f.root]);
+ await f.flushReports();
+ assert.deepEqual(f.problemReports.map(report=>report.code),['ZERO_PROJECT_LOCK_RECOVERY_REQUIRED']);
  assert.match(f.webview.html,/Project unlocked. Try your action again/);
  assert.doesNotMatch(f.webview.html,/data-command="zero.recoverProjectLock"/);
  assert.equal(f.commits,0);
 });
-test('Windows shows lock recovery after a saved commit when cleanup fails',{skip:process.platform!=='win32'},async t=>{
- const f=await fixture(t);
+test('a saved commit with failed lock cleanup reports the incident without project details',async t=>{
+ const f=await fixture(t,{reporting:true});
  const lock=path.join(f.root,'.git','zero-commit-provenance.lock');
  const unlink=fs.unlink;
  t.mock.method(fs,'unlink',file=>{
@@ -231,9 +256,14 @@ test('Windows shows lock recovery after a saved commit when cleanup fails',{skip
  });
  await f.commands.get('zero.commitChanges')('My changes');
  assert.equal(f.commits,1);
- assert.match(f.webview.html,/Commit saved locally. Recover the project lock to continue/);
- assert.match(f.webview.html,/data-command="zero.recoverProjectLock"/);
- assert.ok(f.logs.some(line=>line.includes('Windows could not remove the marker')));
+ if(process.platform==='win32'){
+  assert.match(f.webview.html,/Commit saved locally. Recover the project lock to continue/);
+  assert.match(f.webview.html,/data-command="zero.recoverProjectLock"/);
+  assert.ok(f.logs.some(line=>line.includes('Windows could not remove the marker')));
+ }
+ await f.flushReports();
+ assert.deepEqual(f.problemReports.map(report=>report.code),['ZERO_PROJECT_LOCK_RECOVERY_REQUIRED']);
+ assert.doesNotMatch(JSON.stringify(f.problemReports),/zero-commit-guards-|Windows could not remove the marker|student\/app/);
  assert.equal((await fs.stat(lock)).size,0);
 });
 test('student sync uses the common lock and bound transport after invalidating the receipt',async t=>{

@@ -34,7 +34,7 @@ async function accountFor(record, fetchImpl, signal) {
   }
   return {id:String(user.id), label:user.login};
 }
-function createGitHubAppProvider({vscode, context, configuration, fetchImpl = globalThis.fetch, now = Date.now, onDiagnostic = () => {}, browserOptions = {}, assertBinding = async()=>{}, requestWorkOSGrant, disconnectWorkOS, trackSignIn}) {
+function createGitHubAppProvider({vscode, context, configuration, fetchImpl = globalThis.fetch, now = Date.now, onDiagnostic = () => {}, onConnectionLockRepair = () => {}, browserOptions = {}, assertBinding = async()=>{}, requestWorkOSGrant, disconnectWorkOS, trackSignIn}) {
   const emitter = new vscode.EventEmitter();
   let disposed = false, cached, signInPromise, verifiedConfiguration, pendingRemovals = 0;
   let identityRevision = 0;
@@ -44,9 +44,15 @@ function createGitHubAppProvider({vscode, context, configuration, fetchImpl = gl
   // Delay local-path validation until connection use; an unconfigured build and
   // offline Run must activate normally on every supported extension host.
   let lock;
-  const withLock = (callback, signal) => {
+  const withLock = async (callback, signal) => {
     lock ||= createCredentialLock({globalStorageUri:context.globalStorageUri, now});
-    return lock(callback, signal);
+    try { return await lock(callback, signal); }
+    catch (error) {
+      if (error?.code === 'connection-lock-repair-required' && !disposed) {
+        try { onConnectionLockRepair(); } catch {} // Reporting must not replace the connection error.
+      }
+      throw error;
+    }
   };
   function invalidate(force = false) {
     identityRevision++;
