@@ -1,3 +1,20 @@
+# Automatic reports for lock incidents — 2026-12-05
+
+Zero reports failed project lock cleanup, confirmed abandoned Windows project
+locks, and GitHub connection locks that require repair. Ordinary lock contention
+does not send an automatic report. The two report codes use fixed technical
+context, no project record or breadcrumbs, and the existing consent and VS Code
+telemetry checks. The intake rejects lock payloads that carry extra context.
+
+The local run passed 487 editor tests and 25 reporting service and triage tests,
+including isolated PostgreSQL coverage. The editor suites recorded 18 skips. A
+mocked Windows editor test separately exercised a busy lock and successful
+recovery on macOS. The saved browser tools match the reviewed baseline.
+GPT-6.1 Terra at high reasoning reviewed `ff4c7b406..c873d8e26` and found no
+actionable issues. This change has not been tested on native Windows or rolled
+out to production. Publish the updated reporting service before distributing
+an editor build with the new report codes.
+
 # Windows project lock recovery — 2026-12-04
 
 Zero closes the lock handle when setup fails and retries short Windows delete
