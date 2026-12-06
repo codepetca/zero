@@ -32,7 +32,9 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           node design/prepare.mjs
           node --test extension/test/project-operation-lock.test.js
-          node --test --test-name-pattern="Windows shows lock recovery" extension/test/commit-project-guards-ui.test.js
+          node --test --test-name-pattern="Windows shows lock recovery|failed lock cleanup|existing provenance lock" extension/test/commit-project-guards-ui.test.js
+          node --test --test-name-pattern="connection lock|lock repair diagnostic" extension/test/github-app-provider.test.js
+          node --test --test-name-pattern="lock reports" extension/test/problem-reporting.test.js
       - name: Restore pinned build tools
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
