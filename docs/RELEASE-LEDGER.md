@@ -1,18 +1,47 @@
 # Zero release ledger
 
-Last reconciled 2026-12-04 (America/Toronto). This is a dated working record,
+Last reconciled 2026-12-06 (America/Toronto). This is a dated working record,
 not proof of current live status. Before reporting or releasing, check the live
 service, exact source revision and applicable release gates. Do not infer
 permission to publish from this ledger.
 
 | Surface | Last verified state | What's next |
 | --- | --- | --- |
-| GitHub manual kit | [Zero 0.5.100](https://github.com/codepetca/zero/releases/tag/v0.5.100) is public. Its three downloads match preparation run 47418067789. | Preserve the published kit, starter, and VSIX. |
-| Website | [PR #494](https://github.com/codepetca/zero/pull/494) records both 0.5.100 Portable ZIPs. The signed Mac appcast carries 0.5.99 at build 98. | Verify the deployed appcast and [downloads](https://zero.codepet.ca/downloads) against the public assets. |
+| GitHub manual kit | [Zero 0.5.101](https://github.com/codepetca/zero/releases/tag/v0.5.101) is public. All three downloads match preparation run 47655090035. | Preserve the published kit, starter, and VSIX. |
+| Website | [PR #498](https://github.com/codepetca/zero/pull/498) records both 0.5.101 Portable ZIPs. The signed Mac appcast carries 0.5.99 at build 98. | Verify the deployed appcast and [downloads](https://zero.codepet.ca/downloads) against the public assets. |
 | Mac installer | [0.5.99](https://github.com/codepetca/zero/releases/tag/setup-v0.5.99) is public. Its signed, stapled DMG and both Git source archives match the sealed files. | Preserve the published DMG and source archives. |
-| Windows Store | Zero Studio 1.5.100.0 x64 is public in the Canadian and U.S. catalogs. A clean Windows runner installed the Store-signed package and verified its executable against the submitted candidate. [Public install](https://github.com/codepetca/zero/actions/runs/47428781703) | Verify the live desktop update manifest reports the 0.5.100 release. |
-| Windows Portable | The [0.5.100 Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.100) and [staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.100) are public and match the kit from run 47418067789. | The school stages its preferred ZIP under its existing device policy. |
+| Windows Store | Zero Studio 1.5.101.0 x64 is public. A clean Windows runner installed the Store-signed package, matched the executable to the submitted candidate, and completed first-run setup with Git. [Public install](https://github.com/codepetca/zero/actions/runs/47658606605) | Verify the live desktop update manifest reports 0.5.101. |
+| Windows Portable | The [0.5.101 Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.101) and [school staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.101) are public. Both match the sealed candidates. | The school stages its preferred ZIP under its existing device policy. |
 | Windows standalone download | [0.5.77 unsigned preview](https://github.com/codepetca/zero/releases/tag/windows-preview-v0.5.77) and its [matching manual kit](https://github.com/codepetca/zero/releases/tag/windows-manual-v0.5.77) are public. | Hosted setup and JavaFX passed. Physical and school-managed Windows devices remain untested. |
+
+## Zero 0.5.101 Windows release — 2026-12-06
+
+[PR #496](https://github.com/codepetca/zero/pull/496) added opt-in reporting
+for failed project lock cleanup, verified abandoned project locks, and GitHub
+connection locks that require repair. The two codes contain fixed technical
+context. Ordinary contention stays silent. The production reporting endpoint
+served the reviewed intake revision before the editor rollout.
+
+[PR #497](https://github.com/codepetca/zero/pull/497) prepared the release.
+[Hosted Windows checks](https://github.com/codepetca/zero/actions/runs/47654897834)
+passed for recovery, cleanup, connection repair, ordinary contention, and the
+reporting consent and payload rules. The
+[Store candidate](https://github.com/codepetca/zero/actions/runs/47655098095)
+passed installation and first run on hosted Windows using a separately
+test-signed copy. The project browser tools match 0.5.100.
+
+[Preparation run 47655090035](https://github.com/codepetca/zero/actions/runs/47655090035)
+sealed the 0.5.101 kit and Portable ZIPs at `78d57eb6a`. The packaged VSIX
+matched the reviewed runtime files. The
+[exact Windows Portable trial](https://github.com/codepetca/zero/actions/runs/47655116781)
+passed cold and warm startup with the Complete ZIP. Physical and school-managed
+Windows devices were outside these checks.
+
+Microsoft accepted submission 33. The
+[public Store install](https://github.com/codepetca/zero/actions/runs/47658606605)
+verified the Store signature and package identity for Zero Studio 1.5.101.0 x64.
+The installed executable matched the submitted candidate and first-run setup
+with Git passed.
 
 ## Zero 0.5.100 Windows release — 2026-12-04
 
