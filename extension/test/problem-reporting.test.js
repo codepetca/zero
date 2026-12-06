@@ -37,6 +37,55 @@ test('classification rejects expected and untrusted generic failures',()=>{
   assert.equal(classify(Object.assign(new Error('student runtime'),{code:'STARTUP_FAILED'})),undefined);
   assert.equal(classify(Object.assign(new TypeError('cancel'),{name:'AbortError'})),undefined);
 });
+test('lock reports use only editor context and obey both consent settings', async t => {
+  const fs = require('node:fs/promises'), os = require('node:os'), path = require('node:path');
+  const project = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'private-lock-project-'));
+  t.after(() => fs.rm(project, {recursive:true, force:true}));
+  await fs.writeFile(path.join(project, 'zero-core.json'), JSON.stringify({schema:1, coordinate:{version:'12.34.56'}}));
+  const sent = [];
+  const f = fixture({enabled:false, project, send:async (_, options) => {
+    assert.equal(options.credentials, 'omit');
+    sent.push(JSON.parse(options.body));
+    return response();
+  }});
+  t.after(() => f.reporter.dispose());
+  const error = code => Object.assign(new Error(`private ${project} https://github.com/fixture-user/fixture-repo`), {code, recoveryPath:project});
+  const connection = 'ZERO_CONNECTION_LOCK_REPAIR_REQUIRED';
+  const projectLock = 'ZERO_PROJECT_LOCK_RECOVERY_REQUIRED';
+  f.reporter.lockFailure(connection);
+  f.reporter.failure(error('ZERO_PROJECT_LOCK_CLEANUP'), 'publish', 'uploading', project);
+  await f.reporter.flush();
+  assert.equal(sent.length, 0);
+
+  f.setEnabled(true);
+  f.reporter.breadcrumb('publish', 'uploading', 'started');
+  f.reporter.failure(error('ZERO_PROJECT_LOCKED'), 'publish', 'uploading', project);
+  f.reporter.failure(error('connection-busy'), 'sign-in', 'sign-in', project);
+  await f.reporter.flush();
+  assert.equal(sent.length, 0);
+
+  const cleanup = Object.assign(error('EIO'), {projectLockCleanupError:error('EPERM')});
+  f.reporter.failure(cleanup, 'publish', 'uploading', project);
+  f.reporter.projectLockCleanup(cleanup); // The same error may reach another command boundary.
+  f.reporter.lockFailure(connection);
+  await f.reporter.flush();
+  assert.deepEqual(sent.map(({code, operation, stage}) => [code, operation, stage]), [
+    [projectLock, 'project-lock', 'git'], [connection, 'sign-in', 'sign-in']
+  ]);
+  for (const report of sent) {
+    assert.deepEqual(validateProblemReport(report), report);
+    assert.equal(report.source, 'automatic');
+    assert.equal(report.outcome, 'failed');
+    assert.deepEqual(report.breadcrumbs, []);
+    assert.equal(report.environment.frameworkVersion, 'unknown');
+    assert.doesNotMatch(JSON.stringify(report), /private-lock-project|fixture-user|fixture-repo|12\.34\.56/);
+  }
+  f.setTelemetry(false);
+  f.reporter.lockFailure(connection);
+  f.reporter.failure(error('ZERO_PROJECT_LOCK_CLEANUP'), 'commit', 'git', project);
+  await f.reporter.flush();
+  assert.equal(sent.length, 2);
+});
 test('disabled and telemetry opt-out do not transmit; automatic payload is bounded and contains no error text',async()=>{
   const sent=[];const f=fixture({enabled:false,send:async(_,options)=>{sent.push(JSON.parse(options.body));return response();}});
   f.reporter.failure(bad(),'run-browser','checking');await tick();assert.equal(sent.length,0);

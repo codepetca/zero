@@ -6,7 +6,7 @@ const REPORT_SCHEMA_VERSION = 2;
 const MAX_REPORT_BYTES = 8192;
 const OPERATIONS = Object.freeze([
   'run-native', 'run-browser', 'publish', 'sync', 'commit', 'branch-create', 'merge',
-  'project-create', 'project-clone', 'project-open', 'sign-in', 'manual'
+  'project-create', 'project-clone', 'project-open', 'project-lock', 'sign-in', 'manual'
 ]);
 const STAGES = Object.freeze([
   'unknown', 'checking', 'preparing', 'native-compile', 'web-compile',
@@ -20,6 +20,8 @@ const REPORT_CODES = Object.freeze({
   ZERO_BUILDER_OPERATION_FAILED: 'The browser builder could not complete the operation.',
   ZERO_MERGE_HISTORY_UNREADABLE: 'Git could not read history required for a merge.',
   ZERO_NATIVE_PROCESS_FAILED: 'The native app task ended with an error before Zero could identify the cause.',
+  ZERO_PROJECT_LOCK_RECOVERY_REQUIRED: 'Zero found a project operation lock that needed recovery.',
+  ZERO_CONNECTION_LOCK_REPAIR_REQUIRED: 'The Zero GitHub connection lock required repair.',
   ZERO_INTERNAL_TYPE_ERROR: 'An unexpected type error occurred in Zero.',
   ZERO_INTERNAL_REFERENCE_ERROR: 'An unexpected reference error occurred in Zero.',
   ZERO_INTERNAL_RANGE_ERROR: 'An unexpected range error occurred in Zero.',
@@ -34,6 +36,10 @@ const REPORT_CODES = Object.freeze({
   PROMISE_REJECTED: 'An app browser operation failed.',
   SHUTDOWN_FAILED: 'The app failed during shutdown.',
   MANUAL_REPORT: 'The user reported a problem.'
+});
+const LOCK_REPORT_CONTEXTS = Object.freeze({
+  ZERO_PROJECT_LOCK_RECOVERY_REQUIRED: Object.freeze({operation:'project-lock', stage:'git'}),
+  ZERO_CONNECTION_LOCK_REPAIR_REQUIRED: Object.freeze({operation:'sign-in', stage:'sign-in'})
 });
 // Expected tooling guidance and broad failures originating in student code
 // remain available through manual reports without automatically opening issues.
@@ -50,7 +56,7 @@ function classify(error) {
   if (!error || typeof error !== 'object' || error.name === 'AbortError' || error.name === 'CancellationError') return;
   const code = error.code;
   const networkCodes = ['ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN', 'ETIMEDOUT', 'ENETUNREACH'];
-  if (MANUAL_ONLY_CODES.has(code) || ['ABORT_ERR', 'ERR_NETWORK', ...networkCodes].includes(code) ||
+  if (Object.hasOwn(LOCK_REPORT_CONTEXTS, code) || MANUAL_ONLY_CODES.has(code) || ['ABORT_ERR', 'ERR_NETWORK', ...networkCodes].includes(code) ||
       networkCodes.includes(error.cause?.code)) return;
   if (typeof code === 'string' && Object.hasOwn(REPORT_CODES, code) &&
       !MANUAL_ONLY_CODES.has(code) && code !== 'ZERO_OPERATION_FAILED') return code;
@@ -100,6 +106,12 @@ function validateProblemReport(value) {
   if (!Object.hasOwn(REPORT_CODES, value.code) || !['failed', 'recovered'].includes(value.outcome)) return null;
   if (value.source === 'automatic' && MANUAL_ONLY_CODES.has(value.code)) return null;
   if (!validateEnvironment(value.environment) || !Array.isArray(value.breadcrumbs) || value.breadcrumbs.length > 8) return null;
+  if (value.operation === 'project-lock' && value.code !== 'ZERO_PROJECT_LOCK_RECOVERY_REQUIRED') return null;
+  if (Object.hasOwn(LOCK_REPORT_CONTEXTS, value.code)) {
+    const {operation, stage} = LOCK_REPORT_CONTEXTS[value.code];
+    if (value.source !== 'automatic' || value.outcome !== 'failed' || value.operation !== operation || value.stage !== stage ||
+        value.breadcrumbs.length !== 0 || ['javaVersion', 'frameworkVersion', 'browserBuilderVersion'].some(key => value.environment[key] !== 'unknown')) return null;
+  }
   for (const item of value.breadcrumbs) {
     if (!exactKeys(item, ['operation', 'stage', 'outcome']) || !OPERATIONS.includes(item.operation) || !STAGES.includes(item.stage) ||
       !['started', 'succeeded', 'failed', 'cancelled'].includes(item.outcome)) return null;
@@ -113,6 +125,6 @@ function validateProblemReport(value) {
 
 module.exports = {
   REPORT_SCHEMA_VERSION, MAX_REPORT_BYTES, OPERATIONS, STAGES, REPORT_CODES,
-  MANUAL_ONLY_CODES, ENVIRONMENT_KEYS, validateProblemReport, classify,
+  MANUAL_ONLY_CODES, LOCK_REPORT_CONTEXTS, ENVIRONMENT_KEYS, validateProblemReport, classify,
   preserveSanitizedGitProblem, sanitizedGitProblemCode
 };

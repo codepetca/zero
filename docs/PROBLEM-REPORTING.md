@@ -131,6 +131,22 @@ failures handled by a sidebar recovery message. Unexpected internal errors are
 eligible for automatic reporting. Connection failures and expected Git recovery
 conditions provide context for **Report a problem**.
 
+Two lock incidents use automatic editor-only reports after the existing consent
+and VS Code telemetry checks:
+
+- `ZERO_PROJECT_LOCK_RECOVERY_REQUIRED` records failed project lock cleanup or
+  an abandoned lock that **Recover project lock** verified and moved on Windows.
+  An existing lock by itself can mean another Zero action is active.
+- `ZERO_CONNECTION_LOCK_REPAIR_REQUIRED` records a GitHub connection lock that
+  the credential store determined requires repair. Ordinary waits for another
+  Zero window do not qualify.
+
+These reports use fixed operations and stages, editor and OS context, an empty
+breadcrumb list, and `unknown` for Java, project framework and browser builder
+versions. Zero builds the payload without reading the project, and the service
+rejects lock reports with those extra details. Counts describe reported
+incidents and may include repeated attempts from the same installation.
+
 The sidebar shows the current error and an action when one is available.
 It offers **Show Problems** for diagnostic locations and **Repair and continue**
 when enabling browser checks needs a repair. Run in Browser, Export, and Publish repair eligible missing tools automatically. The sidebar menu offers **Show Output** and **Report a problem**. The Start Page displays the installed Zero version.

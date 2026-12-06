@@ -162,6 +162,48 @@ test('merge history reports retain only bounded manual context through intake an
   assert.doesNotMatch(body, /private local path|example\/zero-fixture/);
 });
 
+test('lock reports reject project context through intake and render separate public issues', async () => {
+  const receipt = randomUUID();
+  const accepted = [];
+  const options = {env,
+    storeFactory:() => ({open:async () => ({
+      accept:async report => {
+        accepted.push(report);
+        return {receipt,fingerprint:problemFingerprint(report)};
+      },
+      close() {}
+    })}),
+    githubFactory:() => ({deliver:async () => 'delivered'})
+  };
+  for (const [code, operation, stage] of [
+    ['ZERO_PROJECT_LOCK_RECOVERY_REQUIRED', 'project-lock', 'git'],
+    ['ZERO_CONNECTION_LOCK_REPAIR_REQUIRED', 'sign-in', 'sign-in']
+  ]) {
+    const incoming = {...base(), code, operation, stage};
+    Object.assign(incoming.environment, {javaVersion:'unknown', frameworkVersion:'unknown', browserBuilderVersion:'unknown'});
+    for (const patch of [
+      {account:'fixture-account', repositoryUrl:'https://github.com/fixture/project'},
+      {environment:{...incoming.environment, frameworkVersion:'12.34.56'}},
+      {environment:{...incoming.environment, browserBuilderVersion:'12.34.56'}},
+      {environment:{...incoming.environment, javaVersion:'21'}},
+      {breadcrumbs:[{operation:'publish', stage:'uploading', outcome:'started'}]},
+      {operation:'publish'}, {stage:'checking'}, {outcome:'recovered'}, {source:'manual'}
+    ]) assert.equal((await receiveProblemReport(request({...incoming,...patch}), options)).status, 400);
+    const response = await receiveProblemReport(request(incoming), options);
+    assert.equal(response.status, 202);
+    assert.deepEqual(await response.json(), {receipt,status:'delivered'});
+    assert.deepEqual(accepted.at(-1), incoming);
+    const fingerprint = problemFingerprint(incoming);
+    assert.equal(problemFingerprint({...incoming, reportId:randomUUID()}), fingerprint);
+    const body = problemIssueBody({fingerprint,reports:1,failures:1,recoveries:0,sample:incoming});
+    assert.ok(body.includes(`Code: ${code}\n`));
+    assert.doesNotMatch(body, /fixture-account|fixture\/project|12\.34\.56/);
+  }
+  assert.equal((await receiveProblemReport(request({...base(), operation:'project-lock'}), options)).status, 400);
+  assert.equal(accepted.length, 2);
+  assert.notEqual(problemFingerprint(accepted[0]), problemFingerprint(accepted[1]));
+});
+
 test('slow bodies, cancelled callers and stalled providers respect response deadlines without provider leakage', async () => {
   const stream = new ReadableStream({start(controller) { controller.enqueue(new Uint8Array([123])); }});
   const slow = new Request('https://zero.example/api/problem-reports', {method:'POST', headers:{'Content-Type':'application/json'}, body:stream, duplex:'half'});

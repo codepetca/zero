@@ -7,7 +7,7 @@ const {constants, existsSync} = require('node:fs');
 const path = require('node:path');
 const {createCredentialLock} = require('./github-app/credential-store');
 const {
-  REPORT_SCHEMA_VERSION, OPERATIONS, STAGES, REPORT_CODES, classify,
+  REPORT_SCHEMA_VERSION, OPERATIONS, STAGES, REPORT_CODES, LOCK_REPORT_CONTEXTS, classify,
   sanitizedGitProblemCode, validateProblemReport
 } = require('./problem-report-contract');
 
@@ -140,6 +140,7 @@ function createProblemReporter(vscode, context, {
   const failures = new Map();
   const queueScopes = new Map();
   const observedErrors = new WeakMap();
+  const observedProjectLockErrors = new WeakSet();
 
   const publicConsent = () => {
     const config = vscode.workspace.getConfiguration('zero');
@@ -202,8 +203,7 @@ function createProblemReporter(vscode, context, {
       if (automaticCrumbs.length > 8) automaticCrumbs.shift();
     }
   }
-  async function makeReport(source, operation, stage, code, root) {
-    const details = await projectEnvironment(vscode, context, env, root);
+  function buildReport(source, operation, stage, code, details, breadcrumbs) {
     return validateProblemReport({
       schemaVersion: REPORT_SCHEMA_VERSION,
       reportId: crypto.randomUUID(),
@@ -211,8 +211,12 @@ function createProblemReporter(vscode, context, {
       source, operation, stage, code,
       outcome: 'failed',
       environment: details,
-      breadcrumbs: (source === 'automatic' ? automaticCrumbs : crumbs).slice()
+      breadcrumbs
     });
+  }
+  async function makeReport(source, operation, stage, code, root) {
+    const details = await projectEnvironment(vscode, context, env, root);
+    return buildReport(source, operation, stage, code, details, (source === 'automatic' ? automaticCrumbs : crumbs).slice());
   }
   async function transmit(report, controller) {
     let timeout;
@@ -304,12 +308,31 @@ function createProblemReporter(vscode, context, {
   function recordManual(operation, stage, code, scope) {
     if (!OPERATIONS.includes(operation)) return;
     const safeStage = STAGES.includes(stage) ? stage : 'unknown';
-    const safeCode = typeof code === 'string' && Object.hasOwn(REPORT_CODES, code) ? code : 'MANUAL_REPORT';
+    const safeCode = typeof code === 'string' && Object.hasOwn(REPORT_CODES, code) &&
+      !Object.hasOwn(LOCK_REPORT_CONTEXTS, code) ? code : 'MANUAL_REPORT';
     latest = {operation, stage:safeStage, code:safeCode, scope};
     breadcrumb(operation, safeStage, 'failed');
   }
+  function lockFailure(code) {
+    if (!enabled() || !Object.hasOwn(LOCK_REPORT_CONTEXTS, code)) return;
+    const {operation, stage} = LOCK_REPORT_CONTEXTS[code];
+    // Lock reports are editor incidents. They never resolve a project or
+    // include the surrounding operation history.
+    const report = buildReport('automatic', operation, stage, code, environment(vscode, context, env), []);
+    if (report) enqueue(report, undefined);
+  }
+  function projectLockCleanup(error) {
+    if (!error || typeof error !== 'object' ||
+        (error.code !== 'ZERO_PROJECT_LOCK_CLEANUP' && !error.projectLockCleanupError)) return false;
+    if (!observedProjectLockErrors.has(error)) {
+      observedProjectLockErrors.add(error);
+      lockFailure('ZERO_PROJECT_LOCK_RECOVERY_REQUIRED');
+    }
+    return true;
+  }
   function failure(error, operation, stage = 'unknown', scope) {
     if (!OPERATIONS.includes(operation) || !STAGES.includes(stage)) return;
+    const isLockCleanup = projectLockCleanup(error);
     if (error && typeof error === 'object') {
       const prior = observedErrors.get(error);
       if (prior?.operation === operation && prior.scope === scope) return;
@@ -318,7 +341,7 @@ function createProblemReporter(vscode, context, {
     const gitCode = operation === 'sync' ? sanitizedGitProblemCode(error) : undefined;
     const code = gitCode ?? classify(error);
     recordManual(operation, stage, error?.code || code, scope);
-    if (!enabled()) return;
+    if (isLockCleanup || !enabled()) return;
     if (!code) return;
     const generation = consentGeneration;
     void makeReport('automatic', operation, stage, code, scope).then(report => {
@@ -487,7 +510,7 @@ function createProblemReporter(vscode, context, {
   else clear();
 
   return {
-    breadcrumb, recordManual, failure, success, manual, flush, needsFirstRunChoice, saveFirstRunChoice,
+    breadcrumb, recordManual, failure, lockFailure, projectLockCleanup, success, manual, flush, needsFirstRunChoice, saveFirstRunChoice,
     dispose() {
       disposed = true;
       clearTimeout(timer);
