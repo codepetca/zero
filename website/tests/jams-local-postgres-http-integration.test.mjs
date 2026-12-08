@@ -213,7 +213,9 @@ test('default local authority shares a real PostgreSQL registry across authentic
   const deletion=await response.json();
   assert.equal(deletion.status,'deleted');
   assert.deepEqual(await (await remove('creator')).json(),deletion);
-  assert.equal((await jam()).status,404);
+  response=await jam();assert.equal(response.status,404);assert.equal((await response.json()).error,'Jam not found.');
+  response=await getJamResponse(new Request(config.origin+`/api/jams/${id}?view=organizer`,{headers:{Cookie:organizerCookie}}),id,options);
+  assert.equal(response.status,404);assert.equal((await response.json()).error,'Jam deleted');
   const directory=await (await browse()).json();
   assert.deepEqual(directory.events,[]);
   assert.deepEqual(directory.hosted,[]);

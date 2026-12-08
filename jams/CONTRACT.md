@@ -96,6 +96,10 @@ Return methods:
   `canEditSchedule: true` while its gallery opening is still in the future and
   `canEditLateSubmissions: true` even after reveal when both schedule editing and
   late deadline editing are enabled.
+  With deletion enabled, Zero-hosted Game and App Jam creators also get
+  `canDeleteJam: true`. Deleted jams are absent from directory and gallery
+  results. Detail reads return 404. The creator gets a deletion confirmation
+  without the prior jam details.
 - `readWinnerSelection(id,actor)` -> `{winnerSelection:{currentRevision,entries}}`.
   Only the host of an active Zero-hosted Game Jam can read this view after the
   submission deadline. Entries expose the participant ID, exact submission
@@ -103,12 +107,19 @@ Return methods:
 - `propose({actor,operationId,manifest})` -> `{eventId,operationId,...}`.
 - `mutate({id,actor,operationId,action,revision?,reason?,participantId?,source?,title?,description?,demoUrl?,instructions?,schedule?})`
   -> `{eventId,operationId,...}`. Actions: `approve`, `request-changes`, `reject`,
-  `suspend`, `resume`, `cancel`, `withdraw-entry`, `join`, `leave`, `submit`, `withdraw`, `pick-winner`, `edit-schedule`.
+  `suspend`, `resume`, `cancel`, `withdraw-entry`, `join`, `leave`, `submit`, `withdraw`, `pick-winner`, `edit-schedule`, `delete-jam`.
   Approve/request-changes/reject require exact latest proposal `revision` and
   maintainer identity; no self-approval. Event moderation requires a public reason.
   A creator may cancel their own automatically approved jam even after Pro
   revocation; suspension and resumption remain maintainer-only. Cancellation preserves
   existing project holds until scheduled reveal.
+  `delete-jam` takes no fields beyond the jam ID, actor, operation ID and action.
+  When enabled, only the creator of a Zero-hosted jam can delete it, including
+  after cancellation or Pro revocation. The terminal `status: 'deleted'` receipt
+  uses one extra safety slot with a 1,024-byte allowance. The receipt is
+  independent of the ordinary moderation slots. Pending joins and submissions
+  cannot commit after deletion. Exact prior receipts remain recoverable.
+  Existing project holds expire at the scheduled reveal.
   `edit-schedule` requires the current accepted event revision and a nonempty
   patch of UTC schedule fields. The organizer of an active, automatically
   approved Game Jam can change a field only when its old and new times are both

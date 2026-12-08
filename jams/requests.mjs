@@ -93,7 +93,7 @@ export function requestPayload(scope,input) {
 // Newly valid forms may already have an exact-representation invalidJSON fence.
 // This alias is recovery-only: never use it to deduplicate distinct payloads.
 export function legacyRequestDigest(scope,payload) {
-  if(!(scope==='proposals'&&Object.hasOwn(payload||{},'manifest')||payload?.action==='pick-winner'||payload?.action==='edit-schedule'||payload?.action==='join'&&(Object.hasOwn(payload,'repositoryUrl')||Object.hasOwn(payload,'demoUrl'))||
+  if(!(scope==='proposals'&&Object.hasOwn(payload||{},'manifest')||payload?.action==='pick-winner'||payload?.action==='edit-schedule'||payload?.action==='delete-jam'||payload?.action==='join'&&(Object.hasOwn(payload,'repositoryUrl')||Object.hasOwn(payload,'demoUrl'))||
     payload?.action==='submit'&&!Object.hasOwn(payload,'source')&&!Object.hasOwn(payload,'publication')||PARTICIPATION.has(payload?.action)&&Object.hasOwn(payload,'participationRevision')))return;
   try{requestPayload(scope,payload);}catch(error){if(error instanceof JamError)return;throw error;}
   return digest({invalidJSON:JSON.stringify(payload)});

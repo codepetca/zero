@@ -3,7 +3,7 @@ import publishRules from '../extension/src/project-publish-details.js';
 import {projectVisibility} from './project-visibility.mjs';
 import {submissionDeadline} from './schedule.mjs';
 import {canPickGameJamWinner, eligibleGameJamEntry, gameJamWinningEntry, onTimePages} from './winner.mjs';
-import {JamError, LIMITS, PRO_AUTO_APPROVAL, ID, SHA, ACCOUNT, SAFETY_SLOT_BYTES, safetySlots, operationCounts, stateBudget, actorIdentity, digest, httpsUrl, fail, keys, manifestData, hostedManifestData, repositoryData, participantRepositoryData, registrationRepositories, pagesVerificationData, publicationReceiptData, publicationDetailsData, repositoryUrl, validateState, validateSettlements} from './schema.mjs';
+import {JamError, LIMITS, PRO_AUTO_APPROVAL, ID, SHA, ACCOUNT, DELETION_RECORD_BYTES, SAFETY_SLOT_BYTES, safetySlots, operationCounts, stateBudget, actorIdentity, digest, httpsUrl, fail, keys, manifestData, hostedManifestData, repositoryData, participantRepositoryData, registrationRepositories, pagesVerificationData, publicationReceiptData, publicationDetailsData, repositoryUrl, validateState, validateSettlements} from './schema.mjs';
 export {JamError} from './schema.mjs';
 
 // Trusted in-process provenance, deliberately absent from JSON and object spreads.
@@ -20,6 +20,10 @@ function taggedProjection(result,revision) {
 import {requestPayload,requestDigest,legacyRequestDigest,REVIEW,MODERATION,SAFETY,GAME_PROJECT_ACTIONS} from './requests.mjs';
 const isDeleted = state => state?.moderation.status==='deleted';
 const ownsHostedJam = (state,actor) => state?.hosting==='zero'&&actor?.id===state.creator.id;
+function requireExistingJam(state,actor) {
+  if(!state)fail(404,'Jam not found.');
+  if(isDeleted(state))fail(404,ownsHostedJam(state,actor)?'Jam deleted':'Jam not found.');
+}
 const operationKey = (actor,id) => `${actor.id}:${id}`;
 const DISCOVERY_TIMEOUT_MS=18_000;
 const discoveryUnavailable=()=>fail(503,'Project visibility is unavailable.');
@@ -360,6 +364,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
       const previous=scope==='proposals'?await proposalResult(snapshot,actor,op,payloadDigest):recover(state,actor,op,payloadDigest);
       if(rejected&&previous)fail(503,'Official request history is inconsistent.');
       if(rejected||previous)return rejected||previous;
+      if(isDeleted(state))fail(404,'Jam not found.');
       const activeReceipt=publicationPayload&&activePublicationReceipt(state,actor,publicationPayload);
       if(activeReceipt)return {...activeReceipt,operationId:op,alreadySubmitted:true};
       if(recoverOnly)fail(503,'Earlier request history is unavailable. Retry with the same operation ID.');
@@ -368,21 +373,23 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
       if(scope==='proposals')await assertCreationAccess(actor.id);
       if(scope==='proposals'&&state?.operations[operationKey(actor,op)])recover(state,actor,op,payloadDigest);
       const time=currentTime(now),stamp=new Date(time).toISOString();
-      if(isDeleted(state)||!state&&!create)fail(404,'Jam not found.');
+      if(!state&&!create)fail(404,'Jam not found.');
       if(!state&&create)await assertCreationRate(snapshot,actor,time);
       if(!state&&(await ids(snapshot)).length>=bound.events)fail(429,'The jam pilot is at event capacity.');
       const next=state?structuredClone(state):{...initial(id,actor,null,stamp),hosting:'zero'};
       const counts=operationCounts(next);
       if(pool==='safety') {
         const limit=safetySlots(bound);
-        if(!maintainers.has(actor.id)) {
+        if(safetyAction==='delete-jam') {
+          if(!ownsHostedJam(next,actor))fail(403,'Only the creator of a Zero-hosted jam can delete it.');
+        } else if(!maintainers.has(actor.id)) {
           if(safetyAction==='withdraw-entry') {
             if(!canHostRemoveEntry(next,actor,time))fail(403,'Hosts can remove entries from their own jam once its gallery opens.');
             // Leave room for a maintainer to suspend and cancel the event.
             if(counts.safety>=limit-2)fail(429,'A Zero maintainer must handle further entry removals for this jam.');
-          } else if(!(safetyAction==='cancel'&&canCancelOwnJam(next,actor))&&safetyAction!=='delete-jam')fail(403,'A Zero maintainer must perform this action.');
+          } else if(!(safetyAction==='cancel'&&canCancelOwnJam(next,actor)))fail(403,'A Zero maintainer must perform this action.');
         }
-        if(counts.safety>=limit)fail(429,'Reserved safety moderation capacity is exhausted. Operator intervention is required.');
+        if(safetyAction!=='delete-jam'&&counts.safety>=limit)fail(429,'Reserved safety moderation capacity is exhausted. Operator intervention is required.');
       } else {
         if(counts.ordinary>=bound.operations)fail(429,'This jam has reached its ordinary operation capacity.');
         const recentWrites=Object.values(next.operations).filter(operation=>operation.pool==='ordinary'&&operation.actorId===actor.id&&Number.isSafeInteger(operation.acceptedAt)&&operation.acceptedAt>time-bound.writeWindowMs).length;
@@ -396,7 +403,8 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
       if(updateEventTimestamp)next.updatedAt=stamp;
       next.operations[operationKey(actor,op)]={actorId:actor.id,acceptedAt:time,payloadDigest,result,pool};
       const nextBytes=Buffer.byteLength(JSON.stringify(next));
-      if(pool==='safety'&&nextBytes-previousBytes>SAFETY_SLOT_BYTES)fail(413,'This safety action exceeds its reserved record capacity.');
+      const safetyBytes=safetyAction==='delete-jam'?DELETION_RECORD_BYTES:SAFETY_SLOT_BYTES;
+      if(pool==='safety'&&nextBytes-previousBytes>safetyBytes)fail(413,'This safety action exceeds its reserved record capacity.');
       if(nextBytes>stateBudget(next,bound))fail(413,'This jam has reached its ordinary record capacity; safety moderation space is reserved.');
       validateState(next,id,bound);
       // This is the last admission check. An external entitlement store cannot
@@ -504,9 +512,9 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
       sourceLabel:playable?'Project source':'Exact source',...(hasDemo?{hasDemo:true}:{}),
       ...(winner?.revision===entry.revision && winner?.participantId===participantId?{winner:true}:{})};
   }
-  async function pageDiscovery(scope,eventId,{offset,revision,validUntil,notBefore},cardsView) {
+  async function pageDiscovery(scope,eventId,actor,{offset,revision,validUntil,notBefore},cardsView) {
     const initial=await discovery(scope),state=initial.states.get(eventId);
-    if(isDeleted(state))fail(404,'Jam not found.');
+    requireExistingJam(state,actor);
     if(revision!==undefined&&revision!==initial.revision||notBefore!==undefined&&initial.time<notBefore)
       fail(409,'The gallery changed. Restart loading its pages.');
     // Time can change global holds without a Git write, including those recorded
@@ -716,12 +724,13 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
   async function readScoped(id,actor,scope,page,{overview=false,editor=false,cardsView=false}={}) {
     if(actor)actor=actorIdentity(actor);
     if(typeof id!=='string'||!ID.test(id))fail(400,'Invalid jam ID.');
-    const discoveryResult=await (page?pageDiscovery(scope,id,page,cardsView):publicDiscovery(scope,{eventId:id,directory:overview}));
+    const discoveryResult=await (page?pageDiscovery(scope,id,actor,page,cardsView):publicDiscovery(scope,{eventId:id,directory:overview}));
     const {states,time,visibility,pagesEligible,pagesUnverified,revision,pageMetadata}=discoveryResult;
     const entryParticipants=overview?new Set():discoveryResult.entryParticipants;
     const state=states.get(id),canMaintain=!!actor&&maintainers.has(actor.id);
     const authorized=state&&!!actor&&(state.creator.id===actor.id||canMaintain);
-    if(!state||isDeleted(state)||!state.accepted&&!authorized)fail(404,'Jam not found.');
+    requireExistingJam(state,actor);
+    if(!state.accepted&&!authorized)fail(404,'Jam not found.');
     const registration=actor&&state.registrations[actor.id]||null;
     const entryHistory=actor&&state.entries[actor.id];
     const latestEntry=entryHistory?.at(-1);
@@ -952,7 +961,6 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     }
     return commitLoop(id,actor,op,payloadDigest,(next,time,stamp)=>{
       if(action==='delete-jam') {
-        if(!ownsHostedJam(next,actor))fail(403,'Only the creator of a Zero-hosted jam can delete it.');
         // Preserve operation receipts and the original schedule's repository holds.
         next.moderation={status:'deleted',reason:'',updatedAt:stamp};
         next.history.push({action,actorId:actor.id,at:stamp});

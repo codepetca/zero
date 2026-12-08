@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {ID,LIMITS,SHA,fail,validateState,validateSettlements} from './schema.mjs';
+import {DELETION_RECORD_BYTES,ID,LIMITS,SHA,fail,validateState,validateSettlements} from './schema.mjs';
 import {decodeGitHubBlob} from './github-source.mjs';
 import {credential,githubRequest} from './github-transport.mjs';
 import {JAM_REGISTRY_REPOSITORY,JAM_REGISTRY_BRANCH} from './github-store.mjs';
@@ -123,7 +123,7 @@ export function createAtomicGitHubJamStore({token,fetchImpl=fetch,timeoutMs=8000
       const entry=base.files.get(id);if(!entry)return {state:null};
       let pending=reads.get(id);
       if(!pending){
-        pending=jsonBlob(entry,LIMITS.stateBytes+1,signal).then(state=>validateState(state,id,LIMITS,{enforceReserve:false}));
+        pending=jsonBlob(entry,LIMITS.stateBytes+DELETION_RECORD_BYTES+1,signal).then(state=>validateState(state,id,LIMITS,{enforceReserve:false}));
         void pending.catch(()=>{});
         // Cancellable reads own their in-flight request. Only their completed
         // value may be reused by another reader of this pinned snapshot.
@@ -187,7 +187,7 @@ export function createAtomicGitHubJamStore({token,fetchImpl=fetch,timeoutMs=8000
       if(base.root.has(V2))fail(503,'The jam registry migration requires operator inspection.');
       const files=await eventFiles(legacy),changes=[];
       for(const [id,entry]of files){
-        const bytes=await blob(entry,LIMITS.stateBytes+1);
+        const bytes=await blob(entry,LIMITS.stateBytes+DELETION_RECORD_BYTES+1);
         let state;try{state=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{unavailable();}
         validateState(state,id,LIMITS,{enforceReserve:false});
         changes.push([`${EVENTS}/${id}.json`,bytes]);

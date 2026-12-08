@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {projectVisibility} from '../project-visibility.mjs';
 import {createJamService} from '../service.mjs';
+import {digest, operationCounts} from '../schema.mjs';
 import {fixture, creator, maintainer, participant, hostedManifest, approved, verifiedPages} from './fixtures.mjs';
 
 const status = code => error => error.status === code;
@@ -43,6 +44,9 @@ test('a revoked creator can delete a cancelled Zero-hosted jam without releasing
     () => service.readRepoLightEntries(id, creator)]) {
     await assert.rejects(read(), status(404));
   }
+  await assert.rejects(service.readOverview(id, creator), {status:404,message:'Jam deleted'});
+  await assert.rejects(service.readGalleryCards(id, creator, {offset:0}), {status:404,message:'Jam deleted'});
+  await assert.rejects(service.readOverview(id, participant), {status:404,message:'Jam not found.'});
   assert.deepEqual((await service.listSummaries(creator)).hosted.map(jam => jam.id), [unrelated.eventId]);
   assert.deepEqual((await service.listSummaries()).events.map(jam => jam.id), [unrelated.eventId]);
   await assert.rejects(service.mutate({...join, operationId:'join-after-delete'}), status(404));
@@ -110,4 +114,40 @@ test('a join verified before deletion cannot commit after it', async () => {
   }
   await assert.rejects(pending, status(404));
   assert.deepEqual((await f.store.read(id)).state.registrations, {});
+});
+
+test('the terminal deletion receipt fits after all ordinary moderation slots are used', async () => {
+  const {service, store} = fixture({jamDeletionEnabled:true, limits:{participants:1}});
+  const {eventId:id} = await propose(service);
+  const moderation = (actor, action, operationId) => service.mutate({id, actor, action, operationId, reason:'Fixture moderation'});
+  for (let attempt=0; attempt<2; attempt++) {
+    await moderation(maintainer, 'suspend', `fixture-suspend-${attempt}`);
+    await moderation(maintainer, 'resume', `fixture-resume-${attempt}`);
+  }
+  await moderation(creator, 'cancel', 'fixture-cancel');
+  const before = (await store.read(id)).state;
+  assert.equal(operationCounts(before).safety, 3);
+  const request = deleteRequest(id);
+  assert.equal((await service.mutate(request)).status, 'deleted');
+  const after = (await store.read(id)).state;
+  assert.equal(operationCounts(after).safety, 4);
+  assert.deepEqual(after.history.slice(0, -1), before.history);
+  assert.deepEqual(await service.mutate(request), {eventId:id, operationId:request.operationId, status:'deleted'});
+});
+
+test('a deletion closed by an earlier reader keeps its original not-applied receipt', async () => {
+  const {service, store} = fixture({jamDeletionEnabled:true});
+  const {eventId:id} = await propose(service);
+  const request = deleteRequest(id);
+  const payload = {action:request.action};
+  const snapshot = await store.snapshot();
+  snapshot.settlements.operations[`${id}:${creator.id}:${request.operationId}`] = {
+    scope:id, actorId:creator.id, operationId:request.operationId,
+    payloadDigest:digest({invalidJSON:JSON.stringify(payload)}), settledAt:Date.parse('2030-01-02T12:00:00Z')
+  };
+  assert.equal(await store.compareAndSwap(null, snapshot.revision, null, {settlements:snapshot.settlements}), true);
+  const result = await service.mutate(request);
+  assert.equal(result.settlement, 'not-applied');
+  assert.deepEqual(await service.settle({actor:creator, scope:id, operationId:request.operationId, payload}), result);
+  assert.equal((await service.readOverview(id, creator)).event.moderation.status, 'active');
 });

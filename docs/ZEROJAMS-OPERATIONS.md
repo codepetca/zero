@@ -117,7 +117,8 @@ Deploy deletion-aware readers and writers before enabling the server-only
 `ZERO_JAMS_DELETE_ENABLED=1` switch. The creator of a Zero-hosted jam can
 delete it from its organizer controls even if the jam is cancelled or their Pro
 grant was revoked. The action writes a terminal `deleted` status and a safety
-operation receipt together in the existing registry. The record stays internal
+receipt together in the existing registry. One terminal deletion can use up to
+1,024 additional bytes even when moderation slots are full. The record stays internal
 to preserve request recovery, rate limits, and project holds until their
 original reveal. GitHub and Pages need no write permissions. Disable the switch
 to stop new deletions. After the first deletion, roll back only to a compatible

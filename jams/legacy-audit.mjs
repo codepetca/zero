@@ -1,8 +1,8 @@
-import {ID, LIMITS, SHA, validateState} from './schema.mjs';
+import {DELETION_RECORD_BYTES, ID, LIMITS, SHA, validateState} from './schema.mjs';
 import {projectVisibility} from './project-visibility.mjs';
 
 export const LEGACY_AUDIT_LIMITS = Object.freeze({
-  events: LIMITS.events, eventBytes: LIMITS.stateBytes,
+  events: LIMITS.events, eventBytes: LIMITS.stateBytes + DELETION_RECORD_BYTES,
   snapshotBytes: 16 * 1024 * 1024, nodes: 100_000, depth: 32
 });
 

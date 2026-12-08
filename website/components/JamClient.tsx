@@ -425,10 +425,10 @@ function DeleteJam({event,onDeleted}:{event:Event;onDeleted:()=>void}) {
     </form>
   </details>;
 }
-function MissingJam({deleted=false}:{deleted?:boolean}) {
+function MissingJam({deleted=false,message='Jam not found'}:{deleted?:boolean;message?:string}) {
   const title=useRef<HTMLHeadingElement>(null);
   useEffect(()=>{if(deleted)title.current?.focus();},[deleted]);
-  return <><h1 ref={title} tabIndex={-1}>{deleted?'Jam deleted':'Jam not found'}</h1>
+  return <><h1 ref={title} tabIndex={-1}>{deleted?'Jam deleted':message}</h1>
     <p><Link href="/hub/jams">Browse jams</Link></p></>;
 }
 function Moderation({id,event,onChanged}:{id:string;event:Event;onChanged:()=>Promise<void>}) {
@@ -799,7 +799,7 @@ export function JamOrganizer({id}:{id:string}) {
   const [confirmedIdentity,setConfirmedIdentity]=useState('');
   const cancellationConfirmed=confirmedIdentity===identity;
   const [deletedIdentity,setDeletedIdentity]=useState('');
-  if(deletedIdentity===identity||user&&notFound)return <MissingJam deleted={deletedIdentity===identity}/>;
+  if(deletedIdentity===identity||user&&notFound)return <MissingJam deleted={deletedIdentity===identity} message={notFound?error:undefined}/>;
   return <>
     <p><Link href={path}>← Back to jam</Link></p>
     <h1>Organizer tools</h1>
@@ -989,7 +989,7 @@ export function JamDetail({id}:{id:string}) {
     ? <p role="status">Most recent confirmed moderation: submission withdrawn.</p> : null;
   const cancellationReceipt=cancelConfirmed&&event?.moderation.status!=='cancelled'
     ? <p role="status">Cancellation confirmed by Zero.</p> : null;
-  if(deletedIdentity===identity||notFound)return <MissingJam deleted={deletedIdentity===identity}/>;
+  if(deletedIdentity===identity||notFound)return <MissingJam deleted={deletedIdentity===identity} message={notFound?error:undefined}/>;
   if(!data||!event)return <><h1>Jam details</h1>{cursor&&<button type="button" onClick={()=>setPage({id,cursor:null,previous:[]})}>Start gallery again</button>}
     {moderationReceipt}{cancellationReceipt}
     <Retry error={error} loading={loading} refresh={refresh}/>
@@ -1054,7 +1054,7 @@ function JamParticipateForm({id,pagesInstallLink}:{id:string,pagesInstallLink:st
   const joined=data?.registration?.status==='joined',activeEntry=data?.entry?.status==='active';
   const removalNotice=user&&participantRemovalNotice(data?.entry);
   const now=useJamClock(data?.event.schedule,()=>{if(data?.event?.type==='game')void refresh();});
-  if(notFound)return <MissingJam/>;
+  if(notFound)return <MissingJam message={error}/>;
   if(data?.event?.type==='game')return <>
     <h1>{data.event.title}</h1>
     <Retry error={error} loading={loading} refresh={refresh}/>

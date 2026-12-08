@@ -12,9 +12,13 @@ export const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
 export const LIMITS = Object.freeze({events:100, participants:200, operations:1000, safetyOperations:202, proposals:50, entryHistory:30, retries:8, stateBytes:2_000_000, actorWrites:10, writeWindowMs:60000, actorCreations:3, activeJams:5, settlements:1000, actorSettlements:50, settlementBytes:512000});
 export const PRO_AUTO_APPROVAL='pro-license-v1';
 export const SAFETY_SLOT_BYTES=4096;
+export const DELETION_RECORD_BYTES=1024;
 export const safetySlots=limit=>Math.min(limit.safetyOperations,limit.participants+2);
 export const operationCounts=state=>Object.values(state.operations).reduce((counts,operation)=>{counts[operation.pool]=(counts[operation.pool]||0)+1;return counts;},{ordinary:0,safety:0});
-export const stateBudget=(state,limit)=>limit.stateBytes-(safetySlots(limit)-operationCounts(state).safety)*SAFETY_SLOT_BYTES;
+const deletionSlots=state=>Number(state.moderation.status==='deleted');
+const stateBytesLimit=(state,limit)=>limit.stateBytes+deletionSlots(state)*DELETION_RECORD_BYTES;
+export const stateBudget=(state,limit)=>stateBytesLimit(state,limit)-
+  (safetySlots(limit)+deletionSlots(state)-operationCounts(state).safety)*SAFETY_SLOT_BYTES;
 export const canonical = value => Array.isArray(value) ? `[${value.map(canonical).join(',')}]`
   : value && typeof value === 'object' ? `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`
   : JSON.stringify(value);
@@ -96,9 +100,10 @@ export function validateState(state, id, limit = LIMITS, {enforceReserve=true} =
     if (state.schema !== 1 || state.id !== id || !ID.test(id) || (hosted? !HOSTED_ID.test(id)||state.repositoryId!==null : Object.hasOwn(state,'hosting')||HOSTED_ID.test(id)||state.repositoryId!==id.slice(4))) throw Error();
     actorIdentity(state.creator);
     if (!Array.isArray(state.proposals) || !state.proposals.length || state.proposals.length > limit.proposals || !object(state.registrations) || !object(state.entries) || !object(state.operations) || !Array.isArray(state.history) || !['active','suspended','cancelled','deleted'].includes(state.moderation?.status)) throw Error();
-    if (state.moderation.status==='deleted'&&!hosted) throw Error();
+    const deleted=deletionSlots(state);
+    if (deleted&&!hosted) throw Error();
     const counts=operationCounts(state);
-    if (Object.keys(state.registrations).length > limit.participants || counts.ordinary > limit.operations || counts.safety > safetySlots(limit) || Buffer.byteLength(JSON.stringify(state)) > (enforceReserve?stateBudget(state,limit):limit.stateBytes)) throw Error();
+    if (Object.keys(state.registrations).length > limit.participants || counts.ordinary > limit.operations || counts.safety > safetySlots(limit)+deleted || Buffer.byteLength(JSON.stringify(state)) > (enforceReserve?stateBudget(state,limit):stateBytesLimit(state,limit))) throw Error();
     for (const proposal of state.proposals) {
       if (!/^[a-f0-9]{64}$/.test(proposal.revision) || !['submitted','changes-requested','approved','rejected'].includes(proposal.status)) throw Error();
       if(Object.hasOwn(proposal,'approvalMode')&&(proposal.approvalMode!==PRO_AUTO_APPROVAL||!hosted||proposal.status!=='approved'||proposal.reviewedBy!==null||proposal.reviewedAt!==proposal.proposedAt))throw Error();
@@ -196,10 +201,18 @@ export function validateState(state, id, limit = LIMITS, {enforceReserve=true} =
         if(entry.status!=='withdrawn'||!ACCOUNT.test(entry.moderatedBy)||text(entry.reason,256)!==entry.reason||!history.some(previous=>previous.revision===entry.previousRevision&&previous.status==='active'))throw Error();
       }
     }
+    let deletions=0;
     for(const [key,operation]of Object.entries(state.operations)) {
       keys(operation,['actorId','acceptedAt','payloadDigest','result','pool']);
       if(!['ordinary','safety'].includes(operation.pool)||!ACCOUNT.test(operation.actorId)||!key.startsWith(operation.actorId+':')||!Number.isSafeInteger(operation.acceptedAt)||! /^[a-f0-9]{64}$/.test(operation.payloadDigest)||operation.result?.eventId!==id||operation.result.operationId!==key.slice(operation.actorId.length+1))throw Error();
+      if(operation.result.status==='deleted') {
+        if(operation.pool!=='safety'||operation.actorId!==state.creator.id||
+            operation.payloadDigest!==digest({action:'delete-jam'})||
+            operation.acceptedAt!==Date.parse(state.moderation.updatedAt))throw Error();
+        deletions++;
+      }
     }
+    if(deletions!==deleted)throw Error();
     for (const decision of state.history.filter(record => record?.action === 'pick-winner')) {
       keys(decision,['action','actorId','participantId','revision','at']);
       const entry = state.entries[decision.participantId]?.find(item => item.revision === decision.revision && item.status === 'active');
