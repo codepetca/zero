@@ -1,4 +1,5 @@
 import {Pool} from 'pg';
+import {createProjectDirectoryStore} from './hub-project-directory.mjs';
 
 const table = 'zero_hub_listings.projects';
 const sequence = "nextval('zero_hub_listings.position')";
@@ -10,6 +11,9 @@ const fields = `repository_id, repository_url, ${displayTitle} AS title, author,
 const configuredPools = new Map();
 export const listingPageSize = 8;
 export const listingsEnabled = (env = process.env) => env.ZERO_HUB_LISTINGS_ENABLED === '1' && env.VERCEL_ENV !== 'preview';
+
+export const projectDirectoryEnabled = (env = process.env) =>
+  listingsEnabled(env) && env.ZERO_HUB_PROJECT_DIRECTORY_ENABLED === '1';
 
 export function listingLimit(accountId, env = process.env) {
   const ids = (env.ZERO_HUB_LISTINGS_PRO_GITHUB_IDS || '').split(',').map(id => id.trim());
@@ -207,7 +211,7 @@ export function createHubListingsStore(pool) {
     return rows.map(row => ({...project(row), accountId:row.account_id, order:row.listed_order}));
   }
 
-  return {savePublication, manage, rename, savedTitle, owned, mine, discover, stillListed, listedPublication, listedForPlay, listHealthCandidates};
+  return {savePublication, manage, rename, savedTitle, owned, mine, discover, stillListed, listedPublication, listedForPlay, listHealthCandidates, projectDirectory:createProjectDirectoryStore(pool)};
 }
 
 export function configuredListingsStore(env = process.env) {

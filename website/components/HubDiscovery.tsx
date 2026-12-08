@@ -21,6 +21,8 @@ type PublishedProject = {playRef?:string;id:string; title:string; author:string;
 type GalleryAllowance = {maintained:string[];releases:string[]};
 type PlayResult = {state:'observed';url?:string;site:ProjectFeedback['site']}|{state:'hidden'|'quarantined'};
 const PROJECT_REFRESH_INTERVAL = 60_000;
+const DIRECTORY_REFRESH_INTERVAL = 40_000;
+const PROJECT_REQUEST_ERROR = 'The shared catalog is unavailable. Try again shortly.';
 const numericIdentity=(value:unknown)=>typeof value==='string'&&/^[1-9][0-9]{0,19}$/.test(value);
 const sourceIdentity=(value:unknown)=>typeof value==='string'&&/^[a-f0-9]{40}$/.test(value);
 const webIdentity=(web:MaintainedProject['web'])=>web===undefined?null:[web.provider,web.url,web.commit,web.runId];
@@ -36,13 +38,14 @@ function gameIdentity(release:Release) {
   return JSON.stringify([release.id,release.kind,release.version,release.status,release.repository.id,release.repository.ownerId,release.repository.url,
     release.source.commit,release.source.folder,webIdentity(release.web)]);
 }
-type Discovery = {schema:1;maintained:MaintainedProject[];catalog:Catalog|null;catalogError?:string;presentation:Presentation[];listings?:PublishedProject[];order?:string[];next?:string|null};
+type Discovery = {schema:1;maintained:MaintainedProject[];catalog:Catalog|null;catalogError?:string;presentation:Presentation[];listings?:PublishedProject[];order?:string[];next?:string|null;verifiedUntil?:number};
 
 const validPlayRef=(value:unknown):value is string=>typeof value==='string'&&!!parseProjectPlayRef(value);
 const listingThumbnail=(value:unknown):value is string=>typeof value==='string'&&/^\/api\/hub\/listings\/thumbnail\/[1-9][0-9]{0,19}\/[a-f0-9]{40}$/.test(value);
 const playLinkFor=(ref:string)=>`/hub/play?${new URLSearchParams({ref})}`;
 
 function validProjectPage(data:Discovery) {
+  if (data.verifiedUntil!==undefined && (!Number.isSafeInteger(data.verifiedUntil) || data.verifiedUntil<=0)) return false;
   if ([...data.maintained,...(data.catalog?.releases??[])].some(item=>item?.playRef!==undefined&&!validPlayRef(item.playRef))) return false;
   if (!Array.isArray(data.listings) || !(data.next===null || typeof data.next==='string' && /^[A-Za-z0-9_-]{1,2048}$/.test(data.next)) ||
       data.maintained.length+(data.catalog?.releases.length ?? 0)+data.listings.length>24) return false;
@@ -128,8 +131,8 @@ export function HubProjectsFallback() {
   </section>;
 }
 
-export function HubDiscovery({enforceJamVisibility=true, showListings=false, libraryOwnerId, paginatedProjects=false, initialProjects}: {
-  enforceJamVisibility?:boolean;showListings?:boolean;libraryOwnerId?:string;paginatedProjects?:boolean;initialProjects?:unknown;
+export function HubDiscovery({enforceJamVisibility=true, showListings=false, libraryOwnerId, paginatedProjects=false, projectDirectory=false, initialProjectCheck=false, initialProjects}: {
+  enforceJamVisibility?:boolean;showListings?:boolean;libraryOwnerId?:string;paginatedProjects?:boolean;projectDirectory?:boolean;initialProjectCheck?:boolean;initialProjects?:unknown;
 }) {
   const query = useSearchParams();
   const requestedKind = query.get('kind') || (query.has('id') || query.has('version') ? 'library' : 'game');
@@ -139,6 +142,7 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
   const id = query.get('id') || '', version = query.get('version') || '';
   const browseProjects = kind==='game' && !id && !version;
   const projectPage = paginatedProjects && browseProjects;
+  const useDirectory = projectPage && projectDirectory;
   const gridClassName = [styles.cards, kind==='game' && styles.projectCards, browseProjects && styles.compactProjectCards].filter(Boolean).join(' ');
   const validateEarlyProjects = browseProjects && enforceJamVisibility;
   const [search, setSearch] = useState('');
@@ -166,8 +170,9 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
   const [initialCatalog] = useState(()=>{
     if (!projectPage || initialProjects===undefined || isHistoryRestore()) return null;
     try { return {key:catalogKey,refresh,discovery:checkedDiscovery(initialProjects,validateEarlyProjects,true),error:''}; }
-    catch { return {key:catalogKey,refresh,discovery:null,error:'The shared catalog is unavailable. Try again shortly.'}; }
+    catch { return {key:catalogKey,refresh,discovery:null,error:PROJECT_REQUEST_ERROR}; }
   });
+  const directoryQueryLoaded = useRef<string>(undefined);
   const [catalogResult,setCatalogResult] = useState<{key:string;refresh:number;discovery:Discovery|null;error:string;restart?:boolean}|null>(initialCatalog);
   const [playResult,setPlayResult] = useState<{key:string;items:Record<string,{refresh:number; result:PlayResult}>}|null>(null);
   const playItems = playResult?.key===catalogKey ? playResult.items : {};
@@ -193,25 +198,59 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
   const projects = projectPage ? discovery?.maintained ?? [] :
     selectMaintainedProjects(discovery?.maintained || [], {kind, search, id, version}) as MaintainedProject[];
   useEffect(() => {
-    if (initialCatalog?.key===catalogKey && refresh===0) return;
-    const controller = new AbortController(); let active = true;
+    const renderedOnServer = initialCatalog?.key===catalogKey && refresh===0;
+    if (renderedOnServer && (!useDirectory || initialCatalog.error)) return;
+    const controller = new AbortController();
+    let active = true;
     let timeout:ReturnType<typeof setTimeout>|undefined;
-    const load=()=>{
+    const load=async()=>{
       timeout=setTimeout(() => controller.abort(), 22000);
-      void fetch(pageUrl||(practiceOnly?'/api/hub/discovery?practice=1':'/api/hub/discovery'), {cache:'no-store', redirect:'error', signal:controller.signal}).then(async response => {
+      const loadPage=(url:string)=>fetch(url,{cache:'no-store',redirect:'error',signal:controller.signal});
+      const acceptPage=async(response:Response)=>{
         if (pageUrl && response.status===409) {
           if (active) setCatalogResult({key:catalogKey,refresh,discovery:null,error:'Projects changed. Return to the first page.',restart:true});
+          return false;
+        }
+        if (!response.ok) throw new Error(PROJECT_REQUEST_ERROR);
+        const data = checkedDiscovery(await response.json(),validateEarlyProjects,!!pageUrl);
+        if (active) {
+          if (useDirectory) directoryQueryLoaded.current=catalogKey;
+          setCatalogResult({key:catalogKey,refresh,discovery:data,error:''});
+        }
+        return true;
+      };
+      try {
+        if (!useDirectory) {
+          await acceptPage(await loadPage(pageUrl||(practiceOnly?'/api/hub/discovery?practice=1':'/api/hub/discovery')));
           return;
         }
-        if (!response.ok) throw new Error('The shared catalog is unavailable. Try again shortly.');
-        const data = checkedDiscovery(await response.json(),validateEarlyProjects,!!pageUrl);
-        if (active) setCatalogResult({key:catalogKey,refresh,discovery:data,error:''});
-      }).catch(() => {if (active) setCatalogResult({key:catalogKey,refresh,discovery:null,error:'The shared catalog is unavailable. Try again shortly.'});}).finally(() => clearTimeout(timeout));
+        const pendingOnServer = initialProjectCheck && catalogGeneration.current.value===0;
+        if (!renderedOnServer && !pendingOnServer && directoryQueryLoaded.current!==catalogKey) {
+          const stored = await loadPage(pageUrl);
+          if (stored.status!==202 && !await acceptPage(stored)) return;
+        }
+        await acceptPage(await loadPage(`${pageUrl}&check=1`));
+      } catch {
+        if (active) setCatalogResult({key:catalogKey,refresh,discovery:null,error:PROJECT_REQUEST_ERROR});
+      } finally { clearTimeout(timeout); }
     };
-    const debounce=searchDelay?setTimeout(load,searchDelay):undefined;
-    if(!searchDelay)load();
+    const debounce=searchDelay?setTimeout(()=>{void load();},searchDelay):undefined;
+    if(!searchDelay)void load();
     return () => {active = false; clearTimeout(debounce); clearTimeout(timeout); controller.abort();};
-  }, [refresh, practiceOnly, catalogKey, searchDelay, validateEarlyProjects, pageUrl, initialCatalog]);
+  }, [refresh, practiceOnly, catalogKey, searchDelay, validateEarlyProjects, pageUrl, initialCatalog, initialProjectCheck, useDirectory]);
+
+  const verifiedUntil=discovery?.verifiedUntil;
+  useEffect(()=>{
+    if (verifiedUntil===undefined) return;
+    const expire=()=>{
+      if (Date.now()<verifiedUntil) return;
+      setCatalogResult(previous=>previous?.key===catalogKey && previous.discovery?.verifiedUntil===verifiedUntil
+        ? {...previous,discovery:null,error:PROJECT_REQUEST_ERROR} : previous);
+    };
+    const timer=setTimeout(expire,Math.max(0,verifiedUntil-Date.now()));
+    document.addEventListener('visibilitychange',expire);
+    return()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',expire);};
+  },[catalogKey,verifiedUntil]);
   let releases:Release[] = [], selectionError = '';
   if (catalog) try {
     if (!['game','library','practice'].includes(requestedKind)) throw new Error('Choose projects, libraries or tutorial practice.');
@@ -281,12 +320,12 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
     let timer:ReturnType<typeof setTimeout>|undefined;
     const schedule=()=>{
       clearTimeout(timer);
-      if(document.visibilityState==='visible')timer=setTimeout(()=>setProjectRefresh(value=>value+1),PROJECT_REFRESH_INTERVAL);
+      if(document.visibilityState==='visible')timer=setTimeout(()=>setProjectRefresh(value=>value+1),useDirectory?DIRECTORY_REFRESH_INTERVAL:PROJECT_REFRESH_INTERVAL);
     };
     schedule();
     document.addEventListener('visibilitychange',schedule);
     return()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',schedule);};
-  },[projectPage,catalogKey,catalogRefresh,refresh,restartPage]);
+  },[projectPage,catalogKey,catalogRefresh,refresh,restartPage,useDirectory]);
   useEffect(()=>{
     if (!playRefs || catalogRefresh===undefined) return;
     const controller=new AbortController();

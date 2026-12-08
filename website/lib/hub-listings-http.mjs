@@ -51,7 +51,7 @@ export async function bindProjectListingEntries(candidates,{
       } catch (error) {
         // One unverified repository must not remove the confirmed gallery.
         signal?.throwIfAborted();
-        onUnavailable?.(listingFailureCode(error));
+        onUnavailable?.(listingFailureCode(error),entry);
         return null;
       }
     }));

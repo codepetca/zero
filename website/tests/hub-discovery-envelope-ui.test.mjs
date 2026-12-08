@@ -298,3 +298,28 @@ test('exact game release links retain their new-tab Play behavior',async()=>{
   assert.equal(card.playInSameTab,false);
   h.unmount();
 });
+
+test('the verified Projects page renders before refresh and replaces cards from its result',async()=>{
+  const h=harness([],true,true);
+  const page=maintained=>({...envelope(maintained),listings:[],next:null,verifiedUntil:Date.now()+90_000});
+  const render=()=>h.render({paginatedProjects:true,projectDirectory:true,initialProjects:page([project])});
+  const initial=render();
+  assert.deepEqual(h.cards(initial).map(card=>card.title),['Maintained']);
+  const check=h.calls.find(call=>call.url==='/api/hub/projects/discover?q=&check=1');
+  assert.ok(check);
+  assert.ok(!h.calls.some(call=>call.url==='/api/hub/projects/discover?q='));
+  reply(check,page([]));
+  await tick();
+  assert.deepEqual(h.cards(render()),[]);
+  h.advance(40_000);
+  h.search(render())('needle');
+  render();
+  h.advance(300);
+  const stored=h.calls.find(call=>call.url==='/api/hub/projects/discover?q=needle');
+  assert.ok(stored,'a new search still reads the directory first after an active refresh');
+  reply(stored,page([{...project,title:'Needle project'}]));
+  await tick();
+  assert.deepEqual(h.cards(render()).map(card=>card.title),['Needle project']);
+  assert.ok(h.calls.some(call=>call.url==='/api/hub/projects/discover?q=needle&check=1'));
+  h.unmount();
+});
