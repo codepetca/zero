@@ -8,7 +8,7 @@ import {configuredListingsStore, listingsEnabled} from './hub-listings-store.mjs
 import {observeListingPlay} from './hub-listings-verification.mjs';
 import {projectPlayRef} from './hub-play-reference.mjs';
 import {parseHubPlayQuery} from './hub-play-selector.mjs';
-import {bindHubProjectDestination, canonicalPagesUrl, hubTargetVisible, hubVisibilityDecision, repositoryParts} from './hub-project-status.mjs';
+import {bindHubProjectDestination, canonicalPagesUrl, hubTargetVisible, hubVisibilityDecision, hubProjectStatusService, repositoryParts} from './hub-project-status.mjs';
 import {createHubRequestDeadline} from './hub-request-deadline.mjs';
 import {assertJamVisibilityTime, readJamHubVisibility} from './jam-hub-visibility.mjs';
 import {readCatalog} from './sharing-catalog.mjs';
@@ -16,6 +16,7 @@ import {playLink, selectReleases} from './sharing-client.mjs';
 import {createJamRuntime} from './jams-runtime.mjs';
 import {createJamPagesRuntimeReader} from './jam-pages-runtime.mjs';
 import {configuredPlayHealthStore} from './play-health-store.mjs';
+import {problemLink} from './hub-feedback-client.mjs';
 import {jamsPreviewAvailable} from './jams-visibility.mjs';
 
 const missing = () => json({error:'Project unavailable.'}, 404);
@@ -71,10 +72,12 @@ export async function hubPlayResponse(request, {env=process.env, visibilityReade
   destinationReader, listingDestinationReader, getStore=configuredListingsStore, projectRecords=projects,
   catalogReader=readCatalog, observationReader, decisionNow=Date.now, responseBudgetMs=14_000,
   jamServiceReader=()=>createJamRuntime({env}), jamPagesReader=createJamPagesRuntimeReader({env}),
-  healthStore=optionalHealthStore(env)}={}) {
+  healthStore=optionalHealthStore(env), projectFeedbackReader=hubProjectStatusService.statusTarget}={}) {
   const parsed = parseHubPlayQuery(new URL(request.url).searchParams);
   if (!parsed) return json({error:'Invalid Play request.'},400);
   const {lane,id,runId,ref,action} = parsed;
+  const source = lane !== 'jam' && !!action;
+  const reporting = source && action === 'report';
   const jamEnabled = () => jamsPreviewAvailable(env) && env.ZERO_JAMS_ENABLED === '1';
   if (lane === 'jam' && !jamEnabled()) return missing();
   const background = request.headers.get('X-ZeroHub-Background') === '1';
@@ -98,7 +101,7 @@ export async function hubPlayResponse(request, {env=process.env, visibilityReade
       finally { authorityPending=false; }
     };
     first = await deadline.run(readVisibility);
-    let record, url, target, jamPagesVerified = true;
+    let record, url, target, reportIssues, jamPagesVerified = true;
     // Reread catalog membership for a release after any outstanding site probe.
     const readRelease = async signal => {
       const catalog = await catalogReader({env,signal});
@@ -146,9 +149,12 @@ export async function hubPlayResponse(request, {env=process.env, visibilityReade
       listingReader = listingDestinationReader ?? listingRepositoryReader(env);
       if (!store || !listingReader) return unavailable();
       const entries = await deadline.run(()=>store.listedForPlay(id,runId));
-      record = entries.find(item=>item.repositoryId === id && projectPlayRef(lane,item) === ref);
-      if (!record || !await deadline.run(signal=>listingReader(record,{signal}))) return missing();
-      url = record.pagesUrl;
+      record = entries.find(item=>item.repositoryId === id && projectPlayRef(lane,item,{source}) === ref);
+      if (!record) return missing();
+      const binding = await deadline.run(signal=>listingReader(record,{signal,...(reporting ? {includeFeedback:true} : {})}));
+      if (!binding) return missing();
+      reportIssues = binding.issuesEnabled;
+      url = source ? record.repositoryUrl : record.pagesUrl;
     } else {
       if (lane === 'maintained') {
         record = projectRecords.find(item=>item.id === id);
@@ -162,12 +168,21 @@ export async function hubPlayResponse(request, {env=process.env, visibilityReade
             repositoryUrl:record.repository.url, playUrl:url};
         }
       }
-      if (!target || !url) return missing();
+      if (!target || !source && !url) return missing();
       target = await bind(target);
       if (!target) return missing();
       // Maintained records may acquire their immutable owner ID during binding.
       if (lane === 'maintained') record = {...record, ownerId:target.ownerId};
-      if (projectPlayRef(lane,record) !== ref) return missing();
+      if (projectPlayRef(lane,record,{source}) !== ref) return missing();
+      if (source) url = target.repositoryUrl;
+      if (reporting) {
+        try {
+          const feedback=await deadline.run(signal=>projectFeedbackReader(target,undefined,{
+            env,visibility:first,visibilityReader:readVisibility,destinationReader,decisionNow,signal,metadataOnly:true
+          }));
+          reportIssues = feedback?.issuesEnabled;
+        } catch { deadline.check(); }
+      }
     }
     // Reviewed noncanonical URLs are browser destinations. Only the canonical
     // GitHub-controlled address is eligible for a server-side health request.
@@ -187,7 +202,7 @@ export async function hubPlayResponse(request, {env=process.env, visibilityReade
       }
       if (lane === 'release') {
         const current = await deadline.run(readRelease);
-        if (!current || projectPlayRef(lane,current) !== ref) return missing();
+        if (!current || projectPlayRef(lane,current,{source}) !== ref) return missing();
       }
       if (!await bind(target)) return missing();
     }
@@ -220,11 +235,14 @@ export async function hubPlayResponse(request, {env=process.env, visibilityReade
       if (!current || projectPlayRef('jam',current) !== ref || JSON.stringify(current) !== JSON.stringify(record)) return missing();
       if (!jamEnabled()) return missing();
     }
+    if (reporting) url = problemLink({title:record.title,repositoryHref:url,
+      playHref:lane === 'listing' ? record.pagesUrl : target.playUrl,
+      sourceCommit:record.sourceCommit ?? record.source?.commit,version:record.version},reportIssues);
     const available = observation.siteStatus === 'reachable' || observation.siteStatus === 'not-checked';
     const freshForMs = observation.expires === undefined ? 30_000 : Math.max(0,Math.floor(observation.expires - performance.now()));
     if (available && freshForMs === 0) return unavailable();
     const result = {url:available ? url : null, siteStatus:observation.siteStatus, freshForMs,
-      ...(available && lane === 'listing' ? {thumbnail:listingThumbnailPath(record.repositoryId,record.commit)} : {}),
+      ...(available && !source && lane === 'listing' ? {thumbnail:listingThumbnailPath(record.repositoryId,record.commit)} : {}),
       ...(available && lane !== 'listing' && lane !== 'jam' ? {projectId:id} : {})};
     deadline.check();
     try { assertJamVisibilityTime(final,decisionNow,env); }

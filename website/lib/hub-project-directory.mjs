@@ -11,6 +11,13 @@ export function projectDirectoryKey(lane, id, source) {
 
 export class ProjectDirectoryPending extends Error {}
 
+let directoryRequests = 0;
+export function claimProjectDirectoryRequest() {
+  if (directoryRequests >= 12) return null;
+  directoryRequests++;
+  return ()=>{ directoryRequests--; };
+}
+
 // Projection rows are purpose-bound evidence. The caller still checks current
 // listing membership and Jam visibility, and Play has its own live checks.
 export function createProjectDirectoryStore(pool) {

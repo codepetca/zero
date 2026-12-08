@@ -10,7 +10,7 @@ const compiled=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarge
 const project={id:'maintained',title:'Maintained',description:'A game.',author:'owner',repositoryId:'123',ownerId:'7',sourceCommit:'b'.repeat(40),repositoryUrl:'https://github.com/owner/repo'};
 const release={id:'shared',version:'1',kind:'game',status:'available',title:'Shared',repository:{id:'235',ownerId:'8',url:'https://github.com/other/repo'},source:{commit:'a'.repeat(40)}};
 const status={id:project.id,kind:'game',repositoryUrl:project.repositoryUrl,stars:null,issuesEnabled:null,site:{status:'unknown'}};
-function harness(projects=[project], enforceJamVisibility=true, fakeTimers=false, deferEligibility=false){
+function harness(projects=[project], enforceJamVisibility=true, fakeTimers=false, deferEligibility=false, monotonicTimers=false){
   let baseline;let hooks=[], cursor=0, effects=[], params=new URLSearchParams('kind=game');
   const calls=[], listeners={};
   let time=0, nextTimer=0;const timers=new Map();
@@ -27,7 +27,7 @@ function harness(projects=[project], enforceJamVisibility=true, fakeTimers=false
   for(const [path,name] of [['./HubPublishedProjects','HubPublishedProjects'],['./CodeBlock','CodeBlock'],['./Icon','Icon'],['./HubProjectInfo','HubProjectInfo'],['./HubProjectFeedback','HubProjectFeedback']])modules[path]={[name]:()=>null,...(path.includes('Feedback')?{HubProjectDetails:()=>null}:{})};
   modules['@/lib/hub-play-selector.mjs']={parseProjectPlayRef};
   const exports={};
-  vm.runInNewContext(compiled,{exports,require:name=>{if(!(name in modules))throw Error(name);return modules[name];},fetch:(url,options)=>new Promise((resolve,reject)=>{calls.push({url,options,resolve,reject,onReply:data=>{if(url==='/api/hub/discovery')baseline=data;}});if(url.includes('revalidate=1')&&!deferEligibility)resolve({ok:true,json:async()=>baseline});options.signal?.addEventListener('abort',()=>reject(Error('aborted')),{once:true});}),AbortController,AbortSignal,performance,URL,URLSearchParams,Set,Number,Date,Object,Array,JSON,Promise,setTimeout:timerSet,clearTimeout:timerClear,window,document});
+  vm.runInNewContext(compiled,{exports,require:name=>{if(!(name in modules))throw Error(name);return modules[name];},fetch:(url,options)=>new Promise((resolve,reject)=>{calls.push({url,options,resolve,reject,onReply:data=>{if(url==='/api/hub/discovery')baseline=data;}});if(url.includes('revalidate=1')&&!deferEligibility)resolve({ok:true,json:async()=>baseline});options.signal?.addEventListener('abort',()=>reject(Error('aborted')),{once:true});}),AbortController,AbortSignal,performance:monotonicTimers?{now:()=>time,getEntriesByType:()=>[{name:window.location.href,startTime:0}]}:performance,URL,URLSearchParams,Set,Number,Date:monotonicTimers?class extends Date{static now(){return 0;}}:Date,Object,Array,JSON,Promise,setTimeout:timerSet,clearTimeout:timerClear,window,document});
   const render=(props={})=>{cursor=0;const tree=exports.HubDiscovery({enforceJamVisibility,...props});const pending=effects;effects=[];pending.forEach(fn=>fn());return tree;};
   const cards=tree=>{const found=[];function walk(node){if(!node||typeof node!=='object')return;if(Array.isArray(node)){node.forEach(walk);return;}if(node.type===card)found.push(node.props);walk(node.props?.children);}walk(tree);return found;};
   const search=tree=>{let input;function walk(node){if(!node||typeof node!=='object')return;if(Array.isArray(node)){node.forEach(walk);return;}if(node.type==='input'&&node.props.id==='sharing-search')input=node;walk(node.props?.children);}walk(tree);return value=>input.props.onChange({target:{value}});};
@@ -301,10 +301,13 @@ test('exact game release links retain their new-tab Play behavior',async()=>{
 
 test('the verified Projects page renders before refresh and replaces cards from its result',async()=>{
   const h=harness([],true,true);
-  const page=maintained=>({...envelope(maintained),listings:[],next:null,verifiedUntil:Date.now()+90_000});
+  const sourceRef=`1.maintained.${project.id}.${'a'.repeat(64)}`;
+  const page=maintained=>({...envelope(maintained.map(item=>({...item,sourceRef}))),listings:[],next:null,verifiedForMs:90_000});
   const render=()=>h.render({paginatedProjects:true,projectDirectory:true,initialProjects:page([project])});
   const initial=render();
   assert.deepEqual(h.cards(initial).map(card=>card.title),['Maintained']);
+  assert.equal(h.cards(initial)[0].repositoryHref,`/hub/play?ref=${sourceRef}&action=source`);
+  assert.equal(h.cards(initial)[0].details(null).props.reportHref,`/hub/play?ref=${sourceRef}&action=report`);
   const check=h.calls.find(call=>call.url==='/api/hub/projects/discover?q=&check=1');
   assert.ok(check);
   assert.ok(!h.calls.some(call=>call.url==='/api/hub/projects/discover?q='));
@@ -321,5 +324,19 @@ test('the verified Projects page renders before refresh and replaces cards from 
   await tick();
   assert.deepEqual(h.cards(render()).map(card=>card.title),['Needle project']);
   assert.ok(h.calls.some(call=>call.url==='/api/hub/projects/discover?q=needle&check=1'));
+  h.unmount();
+});
+
+
+test('stored Projects verification expires on the monotonic clock even with a slow wall clock',()=>{
+  const h=harness([],true,true,false,true);
+  const sourceRef=`1.maintained.${project.id}.${'a'.repeat(64)}`;
+  const initialProjects={...envelope([{...project,sourceRef}]),listings:[],next:null,verifiedForMs:5000};
+  const render=()=>h.render({paginatedProjects:true,projectDirectory:true,initialProjects});
+  assert.equal(h.cards(render()).length,1);
+  h.advance(4999);
+  assert.equal(h.cards(render()).length,1);
+  h.advance(1);
+  assert.equal(h.cards(render()).length,0);
   h.unmount();
 });

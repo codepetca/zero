@@ -64,7 +64,7 @@ export function presentationFor(catalog, previewRecords, authorRecords) {
  */
 export async function hubDiscoveryResponse(request, {catalogReader=readCatalog,
   visibilityReader=readJamHubVisibility, destinationReader, pagesBindingReader, env=process.env, projects:projectRecords=projects,
-  previews:previewRecords=previews, authors:authorRecords=authors, responseBudgetMs=18_000, decisionNow=Date.now}={}) {
+  previews:previewRecords=previews, authors:authorRecords=authors, responseBudgetMs=18_000, decisionNow=Date.now, omitMissingDestination=false}={}) {
   const deadline = createHubRequestDeadline({budgetMs:responseBudgetMs, signal:request.signal});
   const empty = {schema:1, maintained:[], catalog:null, catalogError:ERROR, presentation:[]};
   const reply = (body, status=200) => Response.json(body, {status, headers:{'Cache-Control':'no-store'}});
@@ -97,7 +97,7 @@ export async function hubDiscoveryResponse(request, {catalogReader=readCatalog,
           while (next < candidates.length) {
             deadline.check(); const index = next++, {target, original} = candidates[index];
             const bound = await bindHubProjectDestination(target, initial, {signal,
-              visibilityReader:readVisibility, destinationReader, pagesBindingReader, env, decisionNow, check:deadline.check});
+              visibilityReader:readVisibility, destinationReader, pagesBindingReader, env, decisionNow, check:deadline.check, omitMissingDestination});
             if (bound) results[index] = maintainedDto(bound, original, target.playUrl);
           }
         }));

@@ -12,7 +12,7 @@ import {hubTargetVisible, hubVisibilityDecision} from './hub-project-status.mjs'
 import {readJamHubVisibility, assertJamVisibilityTime} from './jam-hub-visibility.mjs';
 import {bindProjectListingEntries, claimPublicHubRequest, observeProjectListingPlay} from './hub-listings-http.mjs';
 import {configuredListingsStore, listingsEnabled, projectDirectoryEnabled} from './hub-listings-store.mjs';
-import {ProjectDirectoryPending, projectDirectoryKey, projectDirectoryRead} from './hub-project-directory.mjs';
+import {claimProjectDirectoryRequest, ProjectDirectoryPending, projectDirectoryKey, projectDirectoryRead} from './hub-project-directory.mjs';
 import {hubConfig, json, seal, unseal} from './hub-github-auth.mjs';
 import {jamsPreviewAvailable} from './jams-visibility.mjs';
 import {createHubRequestDeadline} from './hub-request-deadline.mjs';
@@ -107,12 +107,12 @@ function selectCandidates(projectRecords, catalog, search, dates) {
   return candidates;
 }
 
-function listingDto(entry, visibility, env, opens, site) {
+function listingDto(entry, visibility, env, opens, site, directory) {
   const winner = jamsPreviewAvailable(env) && visibility?.isGameJamWinner?.(entry.repositoryId, entry.accountId);
   const playRef=projectPlayRef('listing',entry);
   return {id:entry.repositoryId,title:entry.title,author:entry.author,repositoryUrl:entry.repositoryUrl,
     identity:hash([entry.repositoryId,entry.accountId,entry.repositoryUrl,entry.pagesUrl,entry.commit,entry.runId]),
-    playRef,
+    playRef,...(directory ? {sourceRef:projectPlayRef('listing',entry,{source:true})} : {}),
     ...(Number.isSafeInteger(opens) && opens >= 0 ? {opens} : {}),
     stars:entry.feedback?.stars ?? null, issuesEnabled:entry.feedback?.issuesEnabled ?? null,
     thumbnail:listingThumbnailPath(entry.repositoryId, entry.commit),
@@ -126,7 +126,7 @@ function listingDto(entry, visibility, env, opens, site) {
 // from the current listing row, including owner edits made since verification.
 function directorySelector({project,release,entry,key}, active) {
   if (entry) return projectDirectoryKey('listing',[entry.accountId,entry.repositoryId],
-    [active,entry.order,entry.repositoryUrl,entry.pagesUrl,entry.commit,entry.runId]);
+    [active,entry.ownerBindings,entry.order,entry.repositoryUrl,entry.pagesUrl,entry.commit,entry.runId]);
   return projectDirectoryKey('catalog-candidate',key,[active,project ?? release]);
 }
 
@@ -150,15 +150,22 @@ export async function hubProjectPageResponse(request, {env=process.env, catalogR
   if (cursor?.restart) return restart();
   const after = cursor?.position;
   const listingBefore = after ? {publishedAt:new Date(after[0]).toISOString(),order:after[1]===2 ? after[2] : null} : null;
-  const releaseAdmission = claimPublicHubRequest();
-  if (!releaseAdmission) return error();
+  const useDirectory = revalidate === null && projectDirectoryEnabled(env) && !!config;
+  const releaseAdmission = useDirectory ? claimProjectDirectoryRequest() : claimPublicHubRequest();
+  if (!releaseAdmission) return useDirectory ? pending() : error();
+  let releaseProvider;
+  function admitProviderChecks() {
+    if (!useDirectory || releaseProvider) return;
+    releaseProvider = claimPublicHubRequest();
+    if (!releaseProvider) throw new ProjectDirectoryPending();
+  }
   const started = performance.now();
   const optionalBudget = ceiling => Math.min(ceiling,Math.max(0,responseBudgetMs-(performance.now()-started)-3500));
   const deadline = createHubRequestDeadline({budgetMs:responseBudgetMs,signal:request.signal});
   try {
     const store = config ? getStore(env) : null;
     const refresh = check === '1';
-    const directory = revalidate === null && projectDirectoryEnabled(env) && store
+    const directory = useDirectory && store
       ? projectDirectoryRead(store.projectDirectory,{refresh,now:decisionNow}) : null;
     let initial;
     const readVisibility = async ({signal}={}) => {
@@ -168,6 +175,7 @@ export async function hubProjectPageResponse(request, {env=process.env, catalogR
       return value;
     };
     async function readCurrentCatalog() {
+      admitProviderChecks();
       const catalogDeadline = createHubRequestDeadline({budgetMs:Math.min(8000,responseBudgetMs),signal:deadline.signal});
       try { return contracts.validateCatalog(await catalogDeadline.run(signal=>catalogReader({env,signal}))); }
       catch { deadline.check(); return null; }
@@ -208,23 +216,33 @@ export async function hubProjectPageResponse(request, {env=process.env, catalogR
     let catalogIndex = 0;
     let scanned = 0;
     const confirmed = [];
-    const listingFailures = new Map();
+    const verificationFailures = new Map();
+    const shownListingIds = new Set();
 
     async function verifyWindow(window) {
+      admitProviderChecks();
       const catalogWindow = window.filter(item=>!item.entry);
       const bound = new Map();
       if (catalogWindow.length) {
-        const response = await deadline.run(signal=>hubDiscoveryResponse(new Request(new URL('/api/hub/discovery',request.url),{signal}),{
-          env,visibilityReader:readVisibility,destinationReader,pagesBindingReader,decisionNow,
-          projects:catalogWindow.flatMap(item=>item.project?[item.project]:[]),previews:[],authors:[],
-          catalogReader:async()=>({...catalog,schema:1,revision:catalog?.revision ?? '0'.repeat(40),
-            releases:catalogWindow.flatMap(item=>item.release?[item.release]:[])})
-        }));
-        if (!response.ok) throw new Error('Project projection unavailable.');
-        const projection = await deadline.run(()=>response.json());
-        if (projection.catalog===null) throw new Error('Project projection unavailable.');
-        for (const project of projection.maintained) bound.set(maintainedKey(project),{project,target:{...project,kind:'game'}});
-        for (const release of projection.catalog.releases) bound.set(releaseKey(release),{release,target:publicRelease(release)});
+        try {
+          const response = await deadline.run(signal=>hubDiscoveryResponse(new Request(new URL('/api/hub/discovery',request.url),{signal}),{
+            env,visibilityReader:readVisibility,destinationReader,pagesBindingReader,decisionNow,
+            omitMissingDestination:!!directory,
+            projects:catalogWindow.flatMap(item=>item.project?[item.project]:[]),previews:[],authors:[],
+            catalogReader:async()=>({...catalog,schema:1,revision:catalog?.revision ?? '0'.repeat(40),
+              releases:catalogWindow.flatMap(item=>item.release?[item.release]:[])})
+          }));
+          if (!response.ok) throw new Error('Project projection unavailable.');
+          const projection = await deadline.run(()=>response.json());
+          if (projection.catalog===null) throw new Error('Project projection unavailable.');
+          for (const project of projection.maintained) bound.set(maintainedKey(project),{project,target:{...project,kind:'game'}});
+          for (const release of projection.catalog.releases) bound.set(releaseKey(release),{release,target:publicRelease(release)});
+        } catch (error) {
+          if (!directory) throw error;
+          deadline.check();
+          // Fence previous positives when the current provider result is uncertain.
+          for (const {key} of catalogWindow) bound.set(key,{unavailable:true,reason:'catalog-binding'});
+        }
       }
       const listingWindow = window.flatMap(item=>item.entry?[item.entry]:[]);
       const linkedListings = new Map();
@@ -251,8 +269,11 @@ export async function hubProjectPageResponse(request, {env=process.env, catalogR
       const limit = Math.min(PROJECT_PAGE_SIZE+1-confirmed.length,SCAN_LIMIT-scanned);
       while (window.length < limit) {
         if (!listingRows.length && !listingsExhausted) {
-          const rows = await deadline.run(()=>store.discover(nextListingCursor,search,excluded,PROJECT_PAGE_SIZE+1,{byPublication:true}));
-          listingRows.push(...rows.map(entry=>({key:listingKey(entry),position:listingPosition(entry),entry,target:publicListing(entry)})));
+          const rows = await deadline.run(()=>store.discover(nextListingCursor,search,excluded,PROJECT_PAGE_SIZE+1,{byPublication:true,ownerBindings:!!directory}));
+          for (const entry of rows) {
+            const target = publicListing(entry);
+            if (hubTargetVisible(target,initial)) listingRows.push({key:listingKey(entry),position:listingPosition(entry),entry,target});
+          }
           listingsExhausted = rows.length < PROJECT_PAGE_SIZE+1;
           const last = rows.at(-1);
           if (last) nextListingCursor = {publishedAt:last.runCreatedAt,order:last.order};
@@ -277,15 +298,16 @@ export async function hubProjectPageResponse(request, {env=process.env, catalogR
         const observation = observations[index];
         if (observation?.unavailable) {
           const {reason} = observation;
-          listingFailures.set(reason,(listingFailures.get(reason) ?? 0)+1);
-        } else if (observation) {
+          verificationFailures.set(reason,(verificationFailures.get(reason) ?? 0)+1);
+        } else if (observation && (!entry || !shownListingIds.has(entry.repositoryId))) {
+          if (entry) shownListingIds.add(entry.repositoryId);
           confirmed.push(entry ? {key,position,entry:{...entry,feedback:observation.feedback},target}
             : {key,position,...observation});
         }
       }
     }
-    if (listingFailures.size && env.VERCEL_ENV==='production')
-      console.warn('ZeroHub listing bindings unavailable',Object.fromEntries(listingFailures));
+    if (verificationFailures.size && env.VERCEL_ENV==='production')
+      console.warn('ZeroHub project bindings unavailable',Object.fromEntries(verificationFailures));
     const moreUnscanned = catalogIndex < eligible.length || listingRows.length > 0 || !listingsExhausted;
     if (store && revalidate==='1') {
       const shown = confirmed.slice(0,PROJECT_PAGE_SIZE).filter(item=>item.entry);
@@ -318,21 +340,24 @@ export async function hubProjectPageResponse(request, {env=process.env, catalogR
         .map(entry=>entry.order) : []);
     const final = await deadline.run(signal=>readVisibility({signal}));
     const visible = confirmed.filter(item=>(!item.entry || currentOrders.has(item.entry.order)) && hubTargetVisible(item.target,final));
-    if ((visible.length<=PROJECT_PAGE_SIZE && moreUnscanned) || (!visible.length && listingFailures.size)) return error();
+    if ((visible.length<=PROJECT_PAGE_SIZE && moreUnscanned) || (!visible.length && verificationFailures.size)) return error();
     const page = visible.slice(0,PROJECT_PAGE_SIZE);
     const next = visible.length>PROJECT_PAGE_SIZE
       ? writeCursor(search,revision,page.at(-1).position,config) : null;
     const projectedCatalog = catalog && {schema:1,revision:catalog.revision,releases:page.flatMap(item=>
-      item.release?[{...item.release,playRef:projectPlayRef('release',item.release)}]:[])};
-    if (directory && directory.expiresAt <= decisionNow()) throw new ProjectDirectoryPending();
+      item.release?[{...item.release,playRef:projectPlayRef('release',item.release),
+        ...(directory ? {sourceRef:projectPlayRef('release',item.release,{source:true})} : {})}]:[])};
+    const verifiedForMs = directory && directory.expiresAt - decisionNow();
+    if (directory && verifiedForMs <= 0) throw new ProjectDirectoryPending();
     const result = {schema:1,maintained:page.flatMap(item=>
-      item.project?[{...item.project,playRef:projectPlayRef('maintained',item.project)}]:[]),
+      item.project?[{...item.project,playRef:projectPlayRef('maintained',item.project),
+        ...(directory ? {sourceRef:projectPlayRef('maintained',item.project,{source:true})} : {})}]:[]),
       catalog:projectedCatalog,presentation:presentationFor(projectedCatalog,previewRecords,authorRecords),
-      listings:page.flatMap(item=>item.entry?[listingDto(item.entry,final,env,opens.get(listingOpenId(item.entry)),health?.get(projectPlayRef('listing',item.entry)))]:[]),
-      order:page.map(item=>item.key),next,...(directory ? {verifiedUntil:directory.expiresAt} : {})};
+      listings:page.flatMap(item=>item.entry?[listingDto(item.entry,final,env,opens.get(listingOpenId(item.entry)),health?.get(projectPlayRef('listing',item.entry)),directory)]:[]),
+      order:page.map(item=>item.key),next,...(directory ? {verifiedForMs} : {})};
     deadline.check();
     assertJamVisibilityTime(final,decisionNow,env);
     return json(result);
   } catch (failure) { return failure instanceof ProjectDirectoryPending ? pending() : error(); }
-  finally { deadline.dispose(); releaseAdmission(); }
+  finally { deadline.dispose(); releaseProvider?.(); releaseAdmission(); }
 }

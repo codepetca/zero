@@ -5,8 +5,9 @@ import {readFile} from 'node:fs/promises';
 import {userInfo} from 'node:os';
 import {Pool} from 'pg';
 import {createProjectDirectoryStore, projectDirectoryKey} from '../lib/hub-project-directory.mjs';
+import {createHubListingsStore} from '../lib/hub-listings-store.mjs';
 
-test('Postgres keeps the newest verification across a late older success',
+test('Postgres fences older successes and invalidates records when listed owners change',
   {skip:process.env.ZERO_TEST_PG_DISPOSABLE!=='1'},async t=>{
     const {ZERO_TEST_PG_SOCKET:host,ZERO_TEST_PG_PORT:port}=process.env;
     assert.match(host||'',/^\/tmp\/zero-jams-integration\.[A-Za-z0-9]+$/);
@@ -37,4 +38,17 @@ test('Postgres keeps the newest verification across a late older success',
     const updated=(await store.read([selector.key])).get(selector.key);
     assert.notEqual(updated.fingerprint,selector.fingerprint);
     assert.deepEqual(updated.value,{feedback:{stars:2}});
+
+    const listings=createHubListingsStore(pool);
+    const incoming={repositoryId:'701',title:'Game',author:'student',repositoryUrl:'https://github.com/student/game',
+      pagesUrl:'https://student.github.io/game/',commit:'a'.repeat(40),runId:'42',runCreatedAt:new Date()};
+    await listings.savePublication('7',1,incoming);
+    const [original]=await listings.discover(null,'',[],25,{byPublication:true,ownerBindings:true});
+    assert.equal(original.ownerBindings,original.order);
+    await listings.savePublication('8',1,{...incoming,author:'new-owner',runId:'43'});
+    assert.deepEqual(await listings.stillListed([original]),[]);
+    const overlapping=await listings.discover(null,'',[],25,{byPublication:true,ownerBindings:true});
+    assert.equal(overlapping.length,2);
+    assert.equal(overlapping[0].ownerBindings,overlapping[1].ownerBindings);
+    assert.notEqual(overlapping[0].ownerBindings,original.ownerBindings);
   });

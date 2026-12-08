@@ -11,4 +11,6 @@ CREATE TABLE zero_hub_listings.project_directory (
   projection jsonb NOT NULL
 );
 CREATE INDEX project_directory_checked_at ON zero_hub_listings.project_directory (checked_at);
+CREATE INDEX project_directory_listed_repository ON zero_hub_listings.projects (repository_id, listed_order)
+  WHERE listed_order IS NOT NULL;
 COMMIT;

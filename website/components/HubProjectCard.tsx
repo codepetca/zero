@@ -8,7 +8,7 @@ import styles from '@/app/hub/hub.module.css';
 
 type Props = {
   projectId?: string; title: string; description: string; author: string; version?: string;
-  repositoryHref?: string; image?: string; playHref?: string; fallbackPlayHref?: string; playRef?: string; playInSameTab?: boolean; compact?: boolean; siteUnavailable?: boolean; retryableUnavailable?: boolean;
+  repositoryHref?: string; repositoryName?:string; image?: string; playHref?: string; fallbackPlayHref?: string; playRef?: string; playInSameTab?: boolean; compact?: boolean; siteUnavailable?: boolean; retryableUnavailable?: boolean;
   coverPattern?: number; details?: (identity: ReactNode) => ReactNode; feedback?: ReactNode; metric?: ReactNode; children?: ReactNode;
 };
 
@@ -21,9 +21,9 @@ export function ProjectPattern({seed,coverPattern}: {seed: string;coverPattern?:
   </svg>;
 }
 
-export function HubProjectCard({projectId, title, description, author, version, repositoryHref, image, playHref, fallbackPlayHref, playRef, playInSameTab, compact, siteUnavailable, retryableUnavailable, coverPattern, details, feedback, metric, children}: Props) {
+export function HubProjectCard({projectId, title, description, author, version, repositoryHref, repositoryName, image, playHref, fallbackPlayHref, playRef, playInSameTab, compact, siteUnavailable, retryableUnavailable, coverPattern, details, feedback, metric, children}: Props) {
   const [failedImage, setFailedImage] = useState<string>();
-  const pattern = <ProjectPattern coverPattern={coverPattern} seed={projectPatternSeed(author, repositoryHref?.split('/').filter(Boolean).at(-1) || title)} />;
+  const pattern = <ProjectPattern coverPattern={coverPattern} seed={projectPatternSeed(author, repositoryName || repositoryHref?.split('/').filter(Boolean).at(-1) || title)} />;
   const destination = siteUnavailable ? undefined : playHref || fallbackPlayHref;
   const playTarget = playInSameTab ? undefined : '_blank';
   const playLabel = `${retryableUnavailable ? 'Retry opening' : playHref ? 'Play' : 'Check availability and play'} ${title}${playTarget ? ' (opens in a new tab)' : ''}`;

@@ -7,6 +7,8 @@ const sequence = "nextval('zero_hub_listings.position')";
 const adoption = "COALESCE((to_jsonb(projects)->>'repository_title')::boolean, false)";
 const authoredTitle = "COALESCE(to_jsonb(projects)->>'repository_display_title', display_title)";
 const displayTitle = `COALESCE(${authoredTitle}, title)`;
+const ownerBindingsSql = `(SELECT string_agg(owner_row.listed_order::text, ',' ORDER BY owner_row.listed_order)
+  FROM ${table} owner_row WHERE owner_row.repository_id=projects.repository_id AND owner_row.listed_order IS NOT NULL) AS owner_bindings`;
 const fields = `repository_id, repository_url, ${displayTitle} AS title, author, pages_url, source_commit, run_id, run_created_at, queue_position, listed_order, protected, display_title AS legacy_title, ${adoption} AS repository_title`;
 const configuredPools = new Map();
 export const listingPageSize = 8;
@@ -156,7 +158,7 @@ export function createHubListingsStore(pool) {
     return {projects:rows.map(project), next:more ? rows.at(-1).repository_id : null};
   }
 
-  async function discover(before, search, excluded, limit = listingPageSize + 1, {byPublication = false} = {}) {
+  async function discover(before, search, excluded, limit = listingPageSize + 1, {byPublication = false, ownerBindings = false} = {}) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 25) throw new Error('Invalid discovery limit');
     const position = byPublication
       ? `($1::timestamptz IS NULL OR run_created_at < $1 OR
@@ -166,23 +168,25 @@ export function createHubListingsStore(pool) {
     const args = byPublication
       ? [before?.publishedAt ?? null, search, excluded, limit, before?.order ?? null]
       : [before, search, excluded, limit];
-    const {rows} = await pool.query(`SELECT account_id, ${fields} FROM ${table} WHERE listed_order IS NOT NULL
+    const {rows} = await pool.query(`SELECT account_id, ${fields}${ownerBindings ? `, ${ownerBindingsSql}` : ''} FROM ${table} WHERE listed_order IS NOT NULL
       AND ${position}
       AND ($2 = '' OR strpos(lower(COALESCE(display_title, '') || ' ' || title || ' ' || author), lower($2)) > 0)
       AND repository_id <> ALL($3::text[])
       ORDER BY ${sort} LIMIT $4`, args);
-    return rows.map(row => ({...project(row), accountId:row.account_id, order:row.listed_order}));
+    return rows.map(row => ({...project(row), accountId:row.account_id, order:row.listed_order, ...(ownerBindings ? {ownerBindings:row.owner_bindings} : {})}));
   }
 
   async function stillListed(entries) {
     if (!entries.length) return [];
-    const {rows} = await pool.query(`SELECT listed_order, repository_url, pages_url, source_commit, run_id FROM ${table}
+    const checkOwners = entries.some(entry=>entry.ownerBindings!==undefined);
+    const {rows} = await pool.query(`SELECT listed_order, repository_url, pages_url, source_commit, run_id${checkOwners ? `, ${ownerBindingsSql}` : ''} FROM ${table}
       WHERE listed_order=ANY($1::bigint[])`, [entries.map(entry => entry.order)]);
     const current = new Map(rows.map(row => [row.listed_order, row]));
     return entries.filter(entry => {
       const row = current.get(entry.order);
       return row?.repository_url === entry.repositoryUrl && row.pages_url === entry.pagesUrl &&
-        row.source_commit === entry.commit && row.run_id === entry.runId;
+        row.source_commit === entry.commit && row.run_id === entry.runId &&
+        (!checkOwners || row.owner_bindings === entry.ownerBindings);
     });
   }
 

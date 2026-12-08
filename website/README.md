@@ -279,8 +279,9 @@ membership before rendering. With an empty directory, the first visit shows
 loading while the browser verifies the requested records. Active tabs refresh
 in the background every 40 seconds. Verification becomes due after 30 seconds
 and expires after 90 seconds. Changes made on GitHub can take until the next
-successful check or expiry to disappear from a card. Play links still use the
-live Play checks. Disabling the directory flag restores the live discovery path.
+successful check or expiry to disappear from a card. Play, source and reporting
+links check the current repository before opening. Disabling the directory flag
+restores the live discovery path.
 
 
 `/docs` presents the complete reference (`/docs/api` redirects there), generated from maintained

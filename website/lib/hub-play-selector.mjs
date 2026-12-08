@@ -20,6 +20,6 @@ export function parseHubPlayQuery(query) {
   const ref = query.get('ref'), parsed = parseProjectPlayRef(ref);
   const action = query.get('action');
   if (!parsed || query.size !== (action ? 2 : 1) ||
-      action && (parsed.lane !== 'jam' || !['source','demo'].includes(action))) return null;
+      action && !(parsed.lane === 'jam' ? ['source','demo'] : ['source','report']).includes(action)) return null;
   return {...parsed,ref,action};
 }
