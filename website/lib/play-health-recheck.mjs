@@ -1,6 +1,7 @@
 import {createHash, randomUUID, timingSafeEqual} from 'node:crypto';
 import {configuredPlayHealthStore} from './play-health-store.mjs';
-import {configuredListingsStore, listingsEnabled} from './hub-listings-store.mjs';
+import {configuredListingsStore, jamProjectListingsEnabled, listingsEnabled} from './hub-listings-store.mjs';
+import {reconcileJamProjectListings} from './jam-project-listings.mjs';
 import {createJamRuntime} from './jams-runtime.mjs';
 import {projectPlayRef} from './hub-play-reference.mjs';
 import {canonicalPagesUrl} from './hub-project-status.mjs';
@@ -9,8 +10,7 @@ import {createHubRequestDeadline} from './hub-request-deadline.mjs';
 
 // Scan only server-owned sources. Cursors bound the work and wrap to include
 // newly published entries; the lease queue prevents concurrent duplicate probes.
-export async function recheckPlayHealth({env=process.env, signal, store=configuredPlayHealthStore(env),
-  listingsFactory=configuredListingsStore, jamFactory=createJamRuntime, play=hubPlayResponse, observationFactory=createPlayObservationReader, now=Date.now}={}) {
+async function recheckHealth({env,signal,store,listingsFactory,jamFactory,play,observationFactory,now}) {
   if (!store) return {status:'disabled'};
   const deadline=createHubRequestDeadline({budgetMs:20_000,signal});
   let attempted=0;
@@ -65,10 +65,20 @@ export async function recheckPlayHealth({env=process.env, signal, store=configur
   finally {deadline.dispose();}
 }
 
+export async function recheckPlayHealth({env=process.env, signal, store=configuredPlayHealthStore(env),
+  listingsFactory=configuredListingsStore, jamFactory=createJamRuntime, play=hubPlayResponse,
+  observationFactory=createPlayObservationReader, reconcileJam=reconcileJamProjectListings, now=Date.now}={}) {
+  const health = recheckHealth({env,signal,store,listingsFactory,jamFactory,play,observationFactory,now});
+  if (!jamProjectListingsEnabled(env)) return health;
+  const [healthResult,jamResult] = await Promise.all([health,reconcileJam({env,signal,listingsFactory,jamFactory})]);
+  return {status:healthResult.status !== 'unavailable' && jamResult.status === 'ok' ? 'ok' : 'unavailable',
+    attempted:healthResult.attempted ?? 0};
+}
+
 const json=(body,status)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 export async function recheckPlayHealthResponse(request,{env=process.env,recheck=recheckPlayHealth}={}) {
   const secret=env.ZERO_PLAY_HEALTH_RECHECK_SECRET;
-  if (env.ZERO_PLAY_HEALTH_ENABLED !== '1' || !/^[A-Za-z0-9_-]{32,256}$/.test(secret||'')) return json({status:'disabled'},503);
+  if ((env.ZERO_PLAY_HEALTH_ENABLED !== '1' && !jamProjectListingsEnabled(env)) || !/^[A-Za-z0-9_-]{32,256}$/.test(secret||'')) return json({status:'disabled'},503);
   const auth=request.headers.get('authorization')||'', token=auth.startsWith('Bearer ')&&auth.length<=263?auth.slice(7):'';
   const digest=value=>createHash('sha256').update(value).digest();
   if (!timingSafeEqual(digest(secret),digest(token))) return json({status:'unauthorized'},401);

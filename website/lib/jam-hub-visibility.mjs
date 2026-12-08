@@ -1,7 +1,7 @@
 import {createProjectVisibilityReader} from '../../jams/project-visibility-reader.mjs';
 import {projectVisibility} from '../../jams/project-visibility.mjs';
 import {validateSettlements} from '../../jams/schema.mjs';
-import {jamsPreviewAvailable} from './jams-visibility.mjs';
+import {jamProjectListingsEnabled, jamsPreviewAvailable} from './jams-visibility.mjs';
 import {createHubRequestDeadline} from './hub-request-deadline.mjs';
 import {readDefaultLocalJamAuthority} from './jams-default-authority.mjs';
 
@@ -57,7 +57,7 @@ export function createJamHubVisibilityReader(options={}) {
       const snapshot=await deadline.run(signal=>reader.snapshot({signal}));
       if(hostedPreview(env)||!isJamHubVisibilityEnforced({env}))unavailable();
       if(injected)validateSettlements(snapshot?.settlements);
-      const visibility=await deadline.run(()=>projectVisibility(snapshot,clock()));
+      const visibility=await deadline.run(()=>projectVisibility(snapshot,clock(),{releaseDeletedEntries:jamProjectListingsEnabled(env)}));
       if(hostedPreview(env)||!isJamHubVisibilityEnforced({env}))unavailable();
       deadline.check();
       return visibility;

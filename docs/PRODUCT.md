@@ -262,9 +262,10 @@ after cancellation or the end of Pro access. After confirmation, the jam
 disappears from Your jams and discovery, and links to the jam and its gallery
 become unavailable. Deletion closes participation, frees its active hosting
 slot and removes any associated winner badge. Participants keep their GitHub
-repositories and published sites. Existing project visibility holds expire at
-the scheduled gallery opening. Zero retains internal records for those holds
-and accepted request receipts. The earlier creator-hosted website preparation and submission
+repositories and published sites. Deletion releases the deleted jam's hold on
+its current verified game submissions. Holds on other projects and releases
+from other jams still follow their own schedules. Zero keeps the internal
+records used for those holds and accepted request receipts. The earlier creator-hosted website preparation and submission
 path is retained in source but temporarily unavailable for new proposals; existing
 records remain readable. The website shows **Register now**, **Rejoin in Zero**,
 or a project action according to the signed-in entrant's state. Students join,
@@ -313,7 +314,14 @@ Once the gallery opens, the host can remove an entry from their own jam with a
 reason visible to the participant. Removing the winner also removes the award
 from the jam gallery and the matching ZeroHub app.
 The gallery reveal lifts the jam's discovery hold on existing ZeroHub listings.
-Entry in a jam is separate from publishing an app to ZeroHub.
+When automatic Game Jam listings are enabled, ZeroHub lists the current
+verified desktop submission under its owner's account after both the gallery
+opening and final submission deadline have passed, or after the jam is deleted.
+The game takes the sole slot on a one-game account, including when the previous
+listing was protected. On accounts with more slots, the regular listing queue
+and protection rules apply. The owner can publish another game or remove the
+Jam game from Projects. A background pass checks for eligible entries, so
+appearance in Projects can follow the Jam action by a scheduled interval.
 
 The owner authorized a 100-participant limit per jam, including departed
 registrations. New Pro jams are automatically approved; maintainers can moderate them. This source limit changes

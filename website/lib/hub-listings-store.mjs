@@ -1,7 +1,10 @@
 import {Pool} from 'pg';
 import {createProjectDirectoryStore} from './hub-project-directory.mjs';
+export {jamProjectListingsEnabled} from './jams-visibility.mjs';
 
 const table = 'zero_hub_listings.projects';
+const jamPromotions = 'zero_hub_listings.jam_promotions';
+const listingActivity = 'zero_hub_listings.listing_activity';
 const sequence = "nextval('zero_hub_listings.position')";
 // JSON projection permits legacy reads before the optional adoption migration.
 const adoption = "COALESCE((to_jsonb(projects)->>'repository_title')::boolean, false)";
@@ -58,44 +61,120 @@ export function createHubListingsStore(pool) {
     }
   }
 
-  async function savePublication(account, limit, incoming, {restore = false} = {}) {
+  async function noteListingActivity(client, account) {
+    await client.query(`INSERT INTO ${listingActivity} (account_id, changed_at)
+      VALUES ($1,clock_timestamp()) ON CONFLICT (account_id) DO UPDATE SET changed_at=EXCLUDED.changed_at`, [account]);
+  }
+
+  async function saveVerifiedPublication(client, account, limit, incoming, {restore=false, jam=false}={}) {
+    const args = [account, incoming.repositoryId];
+    const {rows:[saved]} = await client.query(`SELECT ${fields} FROM ${table} WHERE account_id=$1 AND repository_id=$2`, args);
+    if (restore && !saved) return {status:'missing'};
+    const order = saved ? comparePublication(saved, incoming) : 1;
+    // A retried publish can neither bring back an unlisted card nor evict a
+    // second card. The explicit List action is allowed to retry placement.
+    if (order < 0 || (order === 0 && !restore && !jam)) {
+      return {status:saved.queue_position === null ? 'unlisted' : 'listed', alreadyRecorded:true};
+    }
+
+    const values = [...args, incoming.repositoryUrl, incoming.title, incoming.author,
+      incoming.pagesUrl, incoming.commit, incoming.runId, incoming.runCreatedAt];
+    const adopted = incoming.repositoryTitle === true;
+    // New columns are required only for explicit adoption. Legacy publishes
+    // remain compatible with the previous display-title schema.
+    if (!jam || order > 0) await client.query(`INSERT INTO ${table}
+      (account_id, repository_id, repository_url, title, author, pages_url, source_commit, run_id, run_created_at${adopted ? ', repository_title, repository_display_title' : ''})
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9${adopted ? ', true, $4' : ''})
+      ON CONFLICT (account_id, repository_id) DO UPDATE SET
+      repository_url=EXCLUDED.repository_url, title=EXCLUDED.title, author=EXCLUDED.author,
+      pages_url=EXCLUDED.pages_url, source_commit=EXCLUDED.source_commit, run_id=EXCLUDED.run_id,
+      run_created_at=EXCLUDED.run_created_at${adopted ? ', repository_title=true, repository_display_title=EXCLUDED.repository_display_title, display_title=NULL' : ''}`, values);
+    // A one-slot account switches to the Jam project as a single change.
+    // Keep older records available in My Projects and clear their protections.
+    if (jam && limit === 1) {
+      await client.query(`UPDATE ${table} SET queue_position=NULL, listed_order=NULL, protected=false
+        WHERE account_id=$1 AND repository_id<>$2 AND queue_position IS NOT NULL`, args);
+      if (saved?.protected) {
+        await client.query(`UPDATE ${table} SET protected=false WHERE account_id=$1 AND repository_id=$2`, args);
+      }
+    }
+    if (saved?.queue_position != null) return {status:'listed'};
+
+    const {rows:active} = await client.query(`SELECT repository_id, ${displayTitle} AS title, protected FROM ${table}
+      WHERE account_id=$1 AND queue_position IS NOT NULL ORDER BY queue_position`, [account]);
+    const replacement = active.length === limit ? active.find(item => !item.protected) : null;
+    // An account above its current allowance can unlist cards before adding.
+    if (active.length >= limit && !replacement) return {status:'unlisted', reason:active.length > limit ? 'limit' : 'protected'};
+    if (replacement) {
+      await client.query(`UPDATE ${table} SET queue_position=NULL, listed_order=NULL
+        WHERE account_id=$1 AND repository_id=$2`, [account, replacement.repository_id]);
+    }
+    await client.query(`UPDATE ${table} SET queue_position=position.value, listed_order=position.value
+      FROM (SELECT ${sequence} AS value) position WHERE account_id=$1 AND repository_id=$2`, args);
+    return {status:'listed', ...(replacement ? {replaced:replacement.title} : {})};
+  }
+
+  async function savePublication(account, limit, incoming, {restore=false, trackActivity=false}={}) {
     return transaction(account, async client => {
-      const args = [account, incoming.repositoryId];
-      const {rows:[saved]} = await client.query(`SELECT ${fields} FROM ${table} WHERE account_id=$1 AND repository_id=$2`, args);
-      if (restore && !saved) return {status:'missing'};
-      const order = saved ? comparePublication(saved, incoming) : 1;
-      // A retried publish can neither bring back an unlisted card nor evict a
-      // second card. The explicit List action is allowed to retry placement.
-      if (order < 0 || (order === 0 && !restore)) {
-        return {status:saved.queue_position === null ? 'unlisted' : 'listed', alreadyRecorded:true};
+      const result = await saveVerifiedPublication(client, account, limit, incoming, {restore});
+      if (trackActivity && result.status === 'listed' && !result.alreadyRecorded) {
+        await noteListingActivity(client, account);
       }
+      return result;
+    });
+  }
 
-      const values = [...args, incoming.repositoryUrl, incoming.title, incoming.author,
-        incoming.pagesUrl, incoming.commit, incoming.runId, incoming.runCreatedAt];
-      const adopted = incoming.repositoryTitle === true;
-      // New columns are required only for explicit adoption. Legacy publishes
-      // remain compatible with the previous display-title schema.
-      await client.query(`INSERT INTO ${table}
-        (account_id, repository_id, repository_url, title, author, pages_url, source_commit, run_id, run_created_at${adopted ? ', repository_title, repository_display_title' : ''})
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9${adopted ? ', true, $4' : ''})
-        ON CONFLICT (account_id, repository_id) DO UPDATE SET
-        repository_url=EXCLUDED.repository_url, title=EXCLUDED.title, author=EXCLUDED.author,
-        pages_url=EXCLUDED.pages_url, source_commit=EXCLUDED.source_commit, run_id=EXCLUDED.run_id,
-        run_created_at=EXCLUDED.run_created_at${adopted ? ', repository_title=true, repository_display_title=EXCLUDED.repository_display_title, display_title=NULL' : ''}`, values);
-      if (saved?.queue_position != null) return {status:'listed'};
+  async function pendingJamPublications(keys, limit) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('Invalid Jam listing batch size');
+    if (!keys.length) return [];
+    const {rows} = await pool.query(`SELECT candidate.source_key FROM unnest($1::text[])
+      WITH ORDINALITY AS candidate(source_key, position)
+      LEFT JOIN ${jamPromotions} journal ON journal.source_key=candidate.source_key
+      WHERE journal.source_key IS NULL OR NOT journal.done AND journal.retry_at <= clock_timestamp()
+      ORDER BY candidate.position LIMIT $2`, [keys,limit]);
+    return rows.map(row => row.source_key);
+  }
 
-      const {rows:active} = await client.query(`SELECT repository_id, ${displayTitle} AS title, protected FROM ${table}
-        WHERE account_id=$1 AND queue_position IS NOT NULL ORDER BY queue_position`, [account]);
-      const replacement = active.length === limit ? active.find(item => !item.protected) : null;
-      // An account above its current allowance can unlist cards before adding.
-      if (active.length >= limit && !replacement) return {status:'unlisted', reason:active.length > limit ? 'limit' : 'protected'};
-      if (replacement) {
-        await client.query(`UPDATE ${table} SET queue_position=NULL, listed_order=NULL
-          WHERE account_id=$1 AND repository_id=$2`, [account, replacement.repository_id]);
-      }
-      await client.query(`UPDATE ${table} SET queue_position=position.value, listed_order=position.value
-        FROM (SELECT ${sequence} AS value) position WHERE account_id=$1 AND repository_id=$2`, args);
-      return {status:'listed', ...(replacement ? {replaced:replacement.title} : {})};
+  async function deferJamPublication(candidate) {
+    await pool.query(`INSERT INTO ${jamPromotions} AS journal
+      (source_key, account_id, eligible_at, retry_at)
+      VALUES ($1,$2,$3,clock_timestamp() + interval '2 hours')
+      ON CONFLICT (source_key) DO UPDATE SET retry_at=EXCLUDED.retry_at WHERE NOT journal.done`,
+    [candidate.sourceKey,candidate.accountId,candidate.eligibleAt]);
+  }
+
+  async function promoteJamPublication(account, limit, publication, candidate) {
+    if (candidate.accountId !== account || publication.repositoryId !== candidate.repositoryId ||
+        publication.repositoryUrl !== candidate.repositoryUrl || publication.pagesUrl !== candidate.pagesUrl ||
+        publication.runId !== candidate.runId || publication.commit !== candidate.commit) {
+      throw new Error('Jam listing identity changed');
+    }
+    return transaction(account, async client => {
+      const args = [candidate.sourceKey,account,candidate.eligibleAt];
+      const {rows:[previous]} = await client.query(`SELECT done FROM ${jamPromotions} WHERE source_key=$1`, [candidate.sourceKey]);
+      if (previous?.done) return {status:'already-processed'};
+      // Inside the account lock, preserve any owner action later than this
+      // eligibility date. For pre-migration listings use the verified run date.
+      const {rows:[decision]} = await client.query(`SELECT
+        EXISTS(SELECT 1 FROM ${listingActivity} WHERE account_id=$1 AND changed_at >= $2) OR
+        EXISTS(SELECT 1 FROM ${table} AS project WHERE account_id=$1 AND listed_order IS NOT NULL
+          AND run_created_at >= $2 AND NOT EXISTS(SELECT 1 FROM ${jamPromotions} AS journal
+          WHERE journal.account_id=$1 AND journal.applied AND journal.repository_id=project.repository_id
+          AND journal.run_id=project.run_id)) AS owner_changed,
+        EXISTS(SELECT 1 FROM ${jamPromotions} WHERE account_id=$1 AND applied
+          AND (eligible_at, source_key COLLATE "C") > ($2::timestamptz, $3::text COLLATE "C")) AS newer_jam`,
+      [account,candidate.eligibleAt,candidate.sourceKey]);
+      const result = decision.owner_changed || limit === 1 && decision.newer_jam
+        ? {status:'superseded'}
+        : await saveVerifiedPublication(client, account, limit, publication, {jam:true});
+      const applied = result.status === 'listed' && !result.alreadyRecorded;
+      await client.query(`INSERT INTO ${jamPromotions}
+        (source_key, account_id, eligible_at, done, applied, repository_id, run_id)
+        VALUES ($1,$2,$3,true,$4,$5,$6)
+        ON CONFLICT (source_key) DO UPDATE SET done=true, applied=EXCLUDED.applied,
+        eligible_at=EXCLUDED.eligible_at, repository_id=EXCLUDED.repository_id, run_id=EXCLUDED.run_id`,
+      [...args,applied,publication.repositoryId,publication.runId]);
+      return result;
     });
   }
 
@@ -111,7 +190,7 @@ export function createHubListingsStore(pool) {
     });
   }
 
-  async function manage(account, repositoryId, action) {
+  async function manage(account, repositoryId, action, {trackActivity=false}={}) {
     return transaction(account, async client => {
       const args = [account, repositoryId];
       const {rows:[saved]} = await client.query(`SELECT queue_position, protected FROM ${table}
@@ -127,6 +206,7 @@ export function createHubListingsStore(pool) {
       } else if (action === 'unlist') {
         await client.query(`UPDATE ${table} SET queue_position=NULL, listed_order=NULL, protected=false
           WHERE account_id=$1 AND repository_id=$2`, args);
+        if (trackActivity) await noteListingActivity(client, account);
       }
       return true;
     });
@@ -215,7 +295,7 @@ export function createHubListingsStore(pool) {
     return rows.map(row => ({...project(row), accountId:row.account_id, order:row.listed_order}));
   }
 
-  return {savePublication, manage, rename, savedTitle, owned, mine, discover, stillListed, listedPublication, listedForPlay, listHealthCandidates, projectDirectory:createProjectDirectoryStore(pool)};
+  return {savePublication, pendingJamPublications, deferJamPublication, promoteJamPublication, manage, rename, savedTitle, owned, mine, discover, stillListed, listedPublication, listedForPlay, listHealthCandidates, projectDirectory:createProjectDirectoryStore(pool)};
 }
 
 export function configuredListingsStore(env = process.env) {

@@ -4,7 +4,7 @@ import {hasManualJamPro} from '../../jams/entitlements.mjs';
 import {createJamService,JamError} from '../../jams/service.mjs';
 import {createJamHubVisibilityReader} from './jam-hub-visibility.mjs';
 import {ZERO_JAMS_APPROVER_ID} from './jams-runtime.mjs';
-import {jamsPreviewAvailable} from './jams-visibility.mjs';
+import {jamProjectListingsEnabled, jamsPreviewAvailable} from './jams-visibility.mjs';
 import {configuredEntitlementStore} from './zero-entitlements-store.mjs';
 
 const unavailable=()=>{throw new JamError(503,'The local jam authority is unavailable.');};
@@ -72,6 +72,7 @@ function compose(options,hosted,checkHostedEntitlement) {
     scheduleEditsEnabled:env.ZERO_JAMS_SCHEDULE_EDIT_ENABLED==='1',
     lateSubmissionEditsEnabled:env.ZERO_JAMS_LATE_SUBMISSION_EDIT_ENABLED==='1',
     jamDeletionEnabled:env.ZERO_JAMS_DELETE_ENABLED==='1',
+    jamProjectListingsEnabled:jamProjectListingsEnabled(env),
     canCreateJam:hosted?checkHostedEntitlement:id=>hasManualJamPro(id,env),maintainerIds:[ZERO_JAMS_APPROVER_ID],...(hosted?{limits:{...limits,participants:HOSTED_PARTICIPANT_LIMIT}}:limits===undefined?{}:{limits})});
   const service=Object.freeze(Object.fromEntries(Object.keys(engine).map(method=>[method,async(...args)=>{
     const check=writes.has(method)?writable:local;check();

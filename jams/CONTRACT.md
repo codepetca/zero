@@ -100,6 +100,12 @@ Return methods:
   `canDeleteJam: true`. Deleted jams are absent from directory and gallery
   results. Detail reads return 404. The creator gets a deletion confirmation
   without the prior jam details.
+- `listProjectPublications({signal})` is for the server's Projects recheck.
+  It returns potential listing records from completed or deleted Zero-hosted
+  Game Jams, including the accepted entry revision, exact publishing receipt,
+  and eligibility time. It excludes withdrawn submissions, moderation holds
+  and repositories held by other jams. The listing worker rechecks current
+  ownership and Pages proof before changing a listing.
 - `readWinnerSelection(id,actor)` -> `{winnerSelection:{currentRevision,entries}}`.
   Only the host of an active Zero-hosted Game Jam can read this view after the
   submission deadline. Entries expose the participant ID, exact submission

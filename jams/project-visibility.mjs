@@ -1,11 +1,12 @@
 import {ACCOUNT, ID, LIMITS, SHA, fail, registrationRepositories, validateState} from './schema.mjs';
 import {gameJamWinningEntry} from './winner.mjs';
+import {publicationEntries} from './project-publications.mjs';
 
 /** Build a decision from one complete, trusted atomic store snapshot. The caller
  * must obtain a fresh snapshot and a trusted clock for each public response;
  * this function does not establish freshness or enforce any route/cache policy.
  * Any failure rejects the whole decision, so callers must deny discovery. */
-export async function projectVisibility(snapshot, now) {
+export async function projectVisibility(snapshot, now, {releaseDeletedEntries=false}={}) {
   try {
     if (!snapshot || !SHA.test(snapshot.revision || '') || !Array.isArray(snapshot.ids) ||
         snapshot.ids.length > LIMITS.events || typeof snapshot.read !== 'function' ||
@@ -25,6 +26,7 @@ export async function projectVisibility(snapshot, now) {
       if (state.accepted) {if (state.hosting !== 'zero') validRepositoryId(state.accepted.repository);}
       else if (state.proposals.some(proposal => proposal.status === 'approved') ||
         Object.keys(state.registrations).length || Object.keys(state.entries).length) throw Error();
+      const eventHeld = new Set();
       for (const registration of Object.values(state.registrations)) {
         if (registration.repository) validRepositoryId(registration.repository);
       }
@@ -42,12 +44,15 @@ export async function projectVisibility(snapshot, now) {
         // Only an explicit empty project list records that the player has no
         // linked projects. A missing legacy binding still fails closed.
         if (!registration.repository&&!Object.hasOwn(registration,'repositories')) throw Error();
-        for (const repository of registrationRepositories(registration)) held.add(repository.id);
+        for (const repository of registrationRepositories(registration)) eventHeld.add(repository.id);
       }
-      for (const repositoryId of state.replacedRepositoryIds??[]) held.add(repositoryId);
+      for (const repositoryId of state.replacedRepositoryIds??[]) eventHeld.add(repositoryId);
       for (const history of Object.values(state.entries)) {
-        for (const entry of history) if (entry.repository) held.add(entry.repository.id);
+        for (const entry of history) if (entry.repository) eventHeld.add(entry.repository.id);
       }
+      if(releaseDeletedEntries&&state.moderation.status==='deleted')
+        for(const {entry} of publicationEntries(state,now))eventHeld.delete(entry.repository.id);
+      for(const repositoryId of eventHeld)held.add(repositoryId);
     }
     return Object.freeze({revision:snapshot.revision, observedAt:now, heldRepositoryIds:()=>Object.freeze([...held]),
       isHeld(repositoryId) {

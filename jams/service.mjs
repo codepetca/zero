@@ -1,6 +1,7 @@
 import patternRules from '../extension/src/project-pattern.js';
 import publishRules from '../extension/src/project-publish-details.js';
 import {projectVisibility} from './project-visibility.mjs';
+import {publicationEntries} from './project-publications.mjs';
 import {submissionDeadline} from './schedule.mjs';
 import {canPickGameJamWinner, eligibleGameJamEntry, gameJamWinningEntry, onTimePages} from './winner.mjs';
 import {JamError, LIMITS, PRO_AUTO_APPROVAL, ID, SHA, ACCOUNT, DELETION_RECORD_BYTES, SAFETY_SLOT_BYTES, safetySlots, operationCounts, stateBudget, actorIdentity, digest, httpsUrl, fail, keys, manifestData, hostedManifestData, repositoryData, participantRepositoryData, registrationRepositories, pagesVerificationData, publicationReceiptData, publicationDetailsData, repositoryUrl, validateState, validateSettlements} from './schema.mjs';
@@ -181,7 +182,7 @@ function updatedJamSchedule(schedule,changes,time) {
   return result;
 }
 
-export function createJamService({store,verifySource,verifyRepository,pagesBindingReader,maintainerIds=[],now=Date.now,limits={},canCreateJam=()=>false,scheduleEditsEnabled=false,lateSubmissionEditsEnabled=false,jamDeletionEnabled=false}={}) {
+export function createJamService({store,verifySource,verifyRepository,pagesBindingReader,maintainerIds=[],now=Date.now,limits={},canCreateJam=()=>false,scheduleEditsEnabled=false,lateSubmissionEditsEnabled=false,jamDeletionEnabled=false,jamProjectListingsEnabled=false}={}) {
   if (!store?.snapshot || !store?.compareAndSwap || typeof verifySource !== 'function') fail(503,'ZeroJams is unavailable.');
   if (typeof canCreateJam!=='function') fail(503,'Jam creation access is unavailable.');
   if (store.transact!==undefined&&typeof store.transact!=='function') fail(503,'ZeroJams is unavailable.');
@@ -435,8 +436,24 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     const {snapshot,states}=await readRegistry(scope);
     const time=currentTime(now);
     const pinned={revision:snapshot.revision,ids:[...states.keys()],async read(id){return {state:structuredClone(states.get(id)||null)};}};
-    const visibility=await scope.run(()=>safeCall(()=>projectVisibility(pinned,time)));
+    const visibility=await scope.run(()=>safeCall(()=>projectVisibility(pinned,time,{releaseDeletedEntries:jamProjectListingsEnabled})));
     return {states,time,visibility,revision:snapshot.revision};
+  }
+  async function listProjectPublications(options={}) {
+    readOptions(options);
+    return withDiscoveryDeadline(options.signal,DISCOVERY_TIMEOUT_MS,async scope=>{
+      const {states,time,visibility}=await discovery(scope), publications=[];
+      for(const state of states.values())for(const {entry,eligibleAt} of publicationEntries(state,time)) {
+        if(visibility.isHeld(entry.repository.id))continue;
+        const titled=entryWithProjectTitle(state,entry);
+        publications.push({eventId:state.id,entryRevision:entry.revision,eligibleAt,submittedAt:entry.submittedAt,
+          repositoryId:entry.repository.id,repositoryUrl:`https://github.com/${entry.repository.fullName}`,
+          accountId:entry.participantId,title:titled.title,author:entry.login,pagesUrl:entry.demoUrl,
+          commit:entry.publicationReceipt.commit,runId:entry.publicationReceipt.runId,
+          repositoryTitle:entry.publishDetails?.titleSource==='repository'});
+      }
+      return publications;
+    });
   }
   const pagesKey=entry=>digest({repository:entry.repository,pagesUrl:entry.demoUrl});
   async function observePages(scope,candidates) {
@@ -1197,5 +1214,5 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     }
     fail(409,'Official records changed repeatedly. Keep the earlier request and retry closing it.');
   }
-  return {list,listSummaries,read,readOverview,readEditorJoin,projectDestination,readModeration,readWinnerSelection,readPage,readGalleryCards,readPublicPlayEntry,listPublicPlayEntries,readRepoLightEntries,readRepoLightSource,propose,mutate,settle:settlement};
+  return {list,listSummaries,listProjectPublications,read,readOverview,readEditorJoin,projectDestination,readModeration,readWinnerSelection,readPage,readGalleryCards,readPublicPlayEntry,listPublicPlayEntries,readRepoLightEntries,readRepoLightSource,propose,mutate,settle:settlement};
 }

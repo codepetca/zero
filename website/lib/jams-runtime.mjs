@@ -4,7 +4,7 @@ import {createAtomicGitHubJamStore} from '../../jams/git-store.mjs';
 import {createGitHubSourceVerifier,createGitHubRepositoryVerifier} from '../../jams/github-source.mjs';
 import {createJamService} from '../../jams/service.mjs';
 import {hasManualJamPro} from '../../jams/entitlements.mjs';
-import {jamsPreviewAvailable} from './jams-visibility.mjs';
+import {jamProjectListingsEnabled, jamsPreviewAvailable} from './jams-visibility.mjs';
 import {createJamPagesRuntimeReader} from './jam-pages-runtime.mjs';
 import {selectJamPagesBinding} from './jam-pages-policy.mjs';
 import {readDefaultLocalJamAuthority} from './jams-default-authority.mjs';
@@ -95,5 +95,5 @@ export async function createJamRuntime({env = process.env, fetchImpl = fetch,
     canCreateJam:id=>hasManualJamPro(id,env),maintainerIds:config.maintainerIds, now,
     scheduleEditsEnabled:env.ZERO_JAMS_SCHEDULE_EDIT_ENABLED==='1',
     lateSubmissionEditsEnabled:env.ZERO_JAMS_LATE_SUBMISSION_EDIT_ENABLED==='1',
-    jamDeletionEnabled:env.ZERO_JAMS_DELETE_ENABLED==='1'});
+    jamDeletionEnabled:env.ZERO_JAMS_DELETE_ENABLED==='1',jamProjectListingsEnabled:jamProjectListingsEnabled(env)});
 }

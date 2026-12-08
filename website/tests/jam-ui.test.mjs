@@ -493,6 +493,11 @@ test('Jam rules page explains plans, access and timing',async()=>{
   assert.doesNotMatch(markup,/Delete this jam/);
   env.ZERO_JAMS_DELETE_ENABLED='1';
   assert.match(renderToStaticMarkup(React.createElement(module.exports.default)),/Delete this jam/);
+  assert.doesNotMatch(renderToStaticMarkup(React.createElement(module.exports.default)),/Verified Game Jam submissions can appear/);
+  env.ZERO_JAMS_PROJECT_LISTINGS_ENABLED='1';
+  env.ZERO_HUB_LISTINGS_ENABLED='1';
+  env.ZERO_JAMS_ENABLED='1';
+  assert.match(renderToStaticMarkup(React.createElement(module.exports.default)),/Verified Game Jam submissions can appear/);
   assert.match(markup,/href="mailto:info@codepet.ca"/);assert.match(markup,/href="\/hub\/jams"/);
   // Exercise the actual Jam layout with the actual rules component; all Jam
   // pages, including this route, share the same production/preview gate.

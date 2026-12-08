@@ -119,7 +119,8 @@ delete it from its organizer controls even if the jam is cancelled or their Pro
 grant was revoked. The action writes a terminal `deleted` status and a safety
 receipt together in the existing registry. One terminal deletion can use up to
 1,024 additional bytes even when moderation slots are full. The record stays internal
-to preserve request recovery, rate limits, and project holds until their
+to preserve request recovery and rate limits. The deleted event lifts its hold
+for current verified Game Jam submissions. Other project holds last until the
 original reveal. GitHub and Pages need no write permissions. Disable the switch
 to stop new deletions. After the first deletion, roll back only to a compatible
 build because earlier registry and Hub visibility readers reject the new status.
@@ -491,9 +492,29 @@ rotates through Jam and Published Project records, checks canonical Pages
 destinations only, and reports aggregate results without project URLs. It
 defers a ref it cannot resolve for a day and prunes refs unseen for 30 days
 in bounded batches.
-Disable the workflow variable to stop background verification. Disable
-`ZERO_PLAY_HEALTH_ENABLED` to stop reading and writing health. These switches
-do not change the jam registry or the visibility gates on Play.
+### Automatic listings for completed or deleted Game Jams
+
+Before enabling `ZERO_JAMS_PROJECT_LISTINGS_ENABLED=1`, apply
+`website/sql/zerohub-listings-jam-promotions.sql` to the existing listings
+database. Grant its runtime role SELECT, INSERT and UPDATE on both new tables.
+Keep Jam and Projects listing admission active and use the existing authenticated
+recheck workflow. It verifies the current public Pages destination and exact
+publication before placing an eligible submission under the entrant's numeric
+account. The existing hourly check verifies up to 12 entries at a time with
+at most four simultaneous verifications. Entries left after the batch wait
+for a later check. Verification failures can be retried after two hours. No GitHub write permissions are added.
+
+The same account lock covers automatic placement, owner publishing, and
+removal from Projects. Completed promotion receipts prevent a later recheck
+from restoring a removed or replaced card. Valid owner listing actions after a
+jam becomes eligible take precedence over a delayed automatic placement.
+A one-slot account lists only the verified Jam game when it takes the slot.
+Existing records stay available in My Projects. Multi-slot accounts keep
+their normal queue and protection rules.
+
+Disable the workflow variable to stop scheduled verification and automatic
+Jam listing passes. Disable `ZERO_PLAY_HEALTH_ENABLED` to stop health reads
+and writes independently. These switches leave the Jam registry intact.
 
 ## Registry and privacy
 

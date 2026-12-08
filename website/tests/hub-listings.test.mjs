@@ -589,3 +589,43 @@ test('ordinary discovery returns protected artwork independent of canonical Play
   assert.equal(projects[0].pagesUrl,undefined);
   assert.equal(projects[0].thumbnail,`/api/hub/listings/thumbnail/21/${commit}`);
 });
+
+test('Postgres gives the Jam the one-game slot and preserves later owner actions', {skip:!database}, async t => {
+  const pool = new Pool({connectionString:database});
+  t.after(()=>pool.end());
+  const store = createHubListingsStore(pool);
+  const account = '76142001';
+  const item = (repositoryId, runId=repositoryId) => ({...receipt, repositoryId:String(repositoryId), runId:String(runId),
+    repositoryUrl:`https://github.com/student/game-${repositoryId}`, pagesUrl:`https://student.github.io/game-${repositoryId}/`,
+    runCreatedAt:new Date('2026-01-01T00:00:00Z'), title:`Game ${repositoryId}`, author:'student'});
+  const candidate = (entry, id, eligibleAt='2026-02-01T00:00:00.000Z') => ({...entry,
+    accountId:account, sourceKey:`jam-zero-${'a'.repeat(32)}:${id.repeat(64)}`, eligibleAt});
+  const listed = async () => (await store.mine(account)).projects.filter(project=>project.listed).map(project=>project.repositoryId);
+
+  const previous = item(11);
+  await store.savePublication(account,1,previous);
+  await store.manage(account,previous.repositoryId,'protect');
+  const jam = item(12), incoming = candidate(jam,'b');
+  const oldJam = item(13), older = candidate(oldJam,'a','2026-01-15T00:00:00.000Z');
+  assert.deepEqual(await store.pendingJamPublications([incoming.sourceKey,older.sourceKey],1),[incoming.sourceKey]);
+  const parallel=await Promise.all([
+    store.promoteJamPublication(account,1,jam,incoming),
+    store.promoteJamPublication(account,1,jam,incoming)
+  ]);
+  assert.deepEqual(parallel.map(result=>result.status).sort(),['already-processed','listed']);
+  assert.deepEqual(await listed(),['12']);
+  assert.equal((await store.owned(account,'11')).protected,false);
+  assert.equal((await store.promoteJamPublication(account,1,oldJam,older)).status,'superseded');
+  assert.deepEqual(await store.pendingJamPublications([incoming.sourceKey,older.sourceKey],100),[]);
+
+  const next = item(14);
+  assert.deepEqual(await store.savePublication(account,1,next,{trackActivity:true}),{status:'listed',replaced:'Game 12'});
+  assert.deepEqual(await listed(),['14']);
+  const delayed = candidate(jam,'c','2026-03-01T00:00:00.000Z');
+  await store.deferJamPublication(delayed);
+  assert.deepEqual(await store.pendingJamPublications([delayed.sourceKey],1),[]);
+  assert.equal((await store.promoteJamPublication(account,1,jam,delayed)).status,'superseded');
+  await store.deferJamPublication(delayed);
+  assert.deepEqual(await listed(),['14']);
+  assert.deepEqual(await store.pendingJamPublications([delayed.sourceKey],1),[]);
+});

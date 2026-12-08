@@ -1,7 +1,7 @@
 import {listingThumbnailPath} from './hub-listing-thumbnail.mjs';
 import {listingRepositoryReader} from './hub-listings-github-app.mjs';
 import {boundedJson, equalSecret, hubConfig, json, readSession, sameOrigin, seal, unseal, updatedGitHubSession} from './hub-github-auth.mjs';
-import {configuredListingsStore, listingLimit, listingPageSize, listingsEnabled} from './hub-listings-store.mjs';
+import {configuredListingsStore, jamProjectListingsEnabled, listingLimit, listingPageSize, listingsEnabled} from './hub-listings-store.mjs';
 import {checkListingToken, listingId, listingReceipt, publicListingPlayUrl, verifyListingPublication} from './hub-listings-verification.mjs';
 import {assertJamVisibilityTime, readJamHubVisibility} from './jam-hub-visibility.mjs';
 import {hubVisibilityDecision, hubTargetVisible} from './hub-project-status.mjs';
@@ -130,7 +130,7 @@ const ownerDto = ({repositoryId, title, pagesUrl, listed, protected:keep, reposi
 // Legacy pilot grants remain independent until the owner migrates them. An
 // unavailable central authority must not silently downgrade an account and
 // trigger replacement of a listing which belongs to a paid/granted allowance.
-async function effectiveListingLimit(account, env, getEntitlementsStore) {
+export async function effectiveListingLimit(account, env, getEntitlementsStore=configuredEntitlementStore) {
   const legacy = listingLimit(account, env);
   if (legacy === 10) return legacy;
   if (!env.ZERO_ENTITLEMENTS_DATABASE_URL) return legacy;
@@ -147,6 +147,7 @@ export async function hubListingsResponse(request, {
 } = {}) {
   try {
     const store = getStore(env);
+    const trackActivity = jamProjectListingsEnabled(env);
     if (!store) return json({error:'App listings are unavailable.'}, 404);
     const config = hubConfig(env);
     if (!config) return unavailable();
@@ -219,7 +220,7 @@ export async function hubListingsResponse(request, {
       signal.throwIfAborted();
       const limit = await effectiveListingLimit(account, env, getEntitlementsStore);
       signal.throwIfAborted();
-      return json(await store.savePublication(account, limit, publication));
+      return json(await store.savePublication(account, limit, publication, ...(trackActivity ? [{trackActivity}] : [])));
     }
     if (!manageActions.has(body?.action) || !listingId(body.repositoryId)) return invalid();
     if (body.action === 'rename') {
@@ -248,12 +249,12 @@ export async function hubListingsResponse(request, {
       signal.throwIfAborted();
       const limit = await effectiveListingLimit(account, env, getEntitlementsStore);
       signal.throwIfAborted();
-      const result = await store.savePublication(account, limit, publication, {restore:true});
+      const result = await store.savePublication(account, limit, publication, {restore:true,...(trackActivity ? {trackActivity} : {})});
       if (result.status === 'missing') return json({error:'This app is unavailable.'}, 404);
       return json(result);
     }
     signal.throwIfAborted();
-    if (!await store.manage(account, body.repositoryId, body.action)) return json({error:'This app listing is unavailable.'}, 404);
+    if (!await store.manage(account, body.repositoryId, body.action, ...(trackActivity ? [{trackActivity}] : []))) return json({error:'This app listing is unavailable.'}, 404);
     return json({status:'updated'});
   } catch { return unavailable(); }
 }
