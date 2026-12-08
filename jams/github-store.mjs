@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {DELETION_RECORD_BYTES, ID, LIMITS, SHA, fail, validateState} from './schema.mjs';
+import {ID, LIMITS, MAX_JAM_STATE_BLOB_BYTES, SHA, decodeJamState, fail, validateState} from './schema.mjs';
 import {decodeGitHubBlob} from './github-source.mjs';
 import {credential, githubRequest} from './github-transport.mjs';
 
@@ -27,11 +27,10 @@ export function createGitHubJamStore({token,fetchImpl=fetch,timeoutMs=8000,maxEv
       if (blob.status !== 200 || blob.data?.sha !== resource.sha || blob.data?.size !== resource.size) fail(503,'Official jam records are unavailable.');
       resource = {...blob.data,type:'file'};
     }
-    const bytes = decodeGitHubBlob(resource,LIMITS.stateBytes+DELETION_RECORD_BYTES+1);
-    let state;try { state=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)); }catch { fail(503,'Official jam records are unavailable.'); }
+    const bytes = decodeGitHubBlob(resource,MAX_JAM_STATE_BLOB_BYTES);
     // The storage adapter enforces physical/schema maxima. The service applies
     // its configured ordinary/safety reserve policy on every authoritative read.
-    return {state:validateState(state,id,LIMITS,{enforceReserve:false}),revision:resource.sha};
+    return {state:decodeJamState(bytes,id),revision:resource.sha};
   }
   async function list() {
     const response = await request(`/contents/jams${branch}`,{maxBytes:256000});

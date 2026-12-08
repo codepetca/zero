@@ -13,6 +13,7 @@ export const LIMITS = Object.freeze({events:100, participants:200, operations:10
 export const PRO_AUTO_APPROVAL='pro-license-v1';
 export const SAFETY_SLOT_BYTES=4096;
 export const DELETION_RECORD_BYTES=1024;
+export const MAX_JAM_STATE_BLOB_BYTES=LIMITS.stateBytes+DELETION_RECORD_BYTES+1;
 export const safetySlots=limit=>Math.min(limit.safetyOperations,limit.participants+2);
 export const operationCounts=state=>Object.values(state.operations).reduce((counts,operation)=>{counts[operation.pool]=(counts[operation.pool]||0)+1;return counts;},{ordinary:0,safety:0});
 const deletionSlots=state=>Number(state.moderation.status==='deleted');
@@ -90,6 +91,16 @@ export function publicationDetailsData(input,repository,commit) {
 function submissionFields(entry) {
   const {status,revision,previousRevision,withdrawnAt,title,...fields}=entry;
   return fields;
+}
+export function decodeJamState(bytes,id) {
+  try {
+    const state=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+    // Git event files allow one extra byte for the serialization newline.
+    if(bytes.length>stateBytesLimit(state,LIMITS)+1)throw Error();
+    return validateState(state,id,LIMITS,{enforceReserve:false});
+  } catch {
+    fail(503,'Official jam records are unavailable.');
+  }
 }
 export function validateState(state, id, limit = LIMITS, {enforceReserve=true} = {}) {
   // The registry is operator-controlled, but malformed/truncated state must never
