@@ -22,8 +22,8 @@ export async function reconcileJamProjectListings({env=process.env, signal,
     const listings = listingsFactory(env);
     const service = await deadline.run(()=>jamFactory({env}));
     if (!listings || !service) return {status:'unavailable'};
-    async function readCandidates() {
-      const candidates = await deadline.run(signal=>service.listProjectPublications({signal}));
+    async function readCandidates(scope=deadline) {
+      const candidates = await scope.run(signal=>service.listProjectPublications({signal}));
       const byKey = new Map(candidates.map(candidate=>{
         const sourceKey = `${candidate.eventId}:${candidate.entryRevision}`;
         return [sourceKey,Object.freeze({...candidate,sourceKey})];
@@ -37,8 +37,8 @@ export async function reconcileJamProjectListings({env=process.env, signal,
     const keys = await deadline.run(()=>listings.pendingJamPublications(orderedKeys,batchSize));
     const pending = keys.slice(0,batchSize).map(key=>byKey.get(key)).filter(Boolean);
     if (!pending.length) return {status:'ok'};
-    const readBoundPages = readPages ?? createJamPagesRuntimeReader({env});
-    const results = [];
+    const readBoundPages = readPages ?? createJamPagesRuntimeReader({env,requireWorkflow:true});
+    let status = 'ok';
     for (let offset=0; offset<pending.length; offset+=concurrency) {
       deadline.check();
       const batch = await Promise.all(pending.slice(offset,offset+concurrency).map(async candidate=>{
@@ -50,22 +50,28 @@ export async function reconcileJamProjectListings({env=process.env, signal,
         } catch { return {candidate}; }
         finally { itemDeadline.dispose(); }
       }));
-      results.push(...batch);
-    }
-    // Re-read the full authority after provider I/O. An entry may have been
-    // held, deleted, replaced, or edited without changing the selection key.
-    const current = await readCandidates();
-    let status = 'ok';
-    for (const {candidate,publication,limit} of results) {
-      if (!jamProjectListingsEnabled(env)) return {status:'disabled'};
-      if (!isDeepStrictEqual(current.get(candidate.sourceKey),candidate)) continue;
-      try {
-        await deadline.run(()=>publication && (limit === 1 || limit === 10)
-          ? listings.promoteJamPublication(candidate.accountId,limit,publication,candidate)
-          : listings.deferJamPublication(candidate));
-      } catch {
-        deadline.check();
-        status = 'unavailable';
+      for (const {candidate,publication,limit} of batch) {
+        if (!jamProjectListingsEnabled(env)) return {status:'disabled'};
+        try {
+          await deadline.run(signal=>{
+            if (!publication || (limit !== 1 && limit !== 10)) return listings.deferJamPublication(candidate);
+            // This check runs under the account lock after provider work and
+            // any queued owner action. A fresh read can also catch an edit,
+            // withdrawal, or new visibility hold while we waited for the lock.
+            const confirmCurrent = async (placementSignal=signal) => {
+              const confirmation = createHubRequestDeadline({budgetMs:3000,signal:AbortSignal.any([signal,placementSignal])});
+              try {
+                const current = await readCandidates(confirmation);
+                confirmation.check();
+                return jamProjectListingsEnabled(env) && isDeepStrictEqual(current.get(candidate.sourceKey),candidate);
+              } finally { confirmation.dispose(); }
+            };
+            return listings.promoteJamPublication(candidate.accountId,limit,publication,candidate,{signal,confirmCurrent});
+          });
+        } catch {
+          deadline.check();
+          status = 'unavailable';
+        }
       }
     }
     return {status};

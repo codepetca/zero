@@ -1,5 +1,6 @@
 import {eligibleGameJamEntry} from './winner.mjs';
 import {submissionDeadline} from './schedule.mjs';
+import {digest} from './schema.mjs';
 
 // Deletion replaces moderation status, so recover the immediately preceding
 // moderation decision from the validated history, including an organizer's
@@ -14,6 +15,16 @@ export function publicationEligibleAt(state, now) {
   let eligible=Math.min(close,deletion);
   if(status==='deleted') {
     const decisions=state.history.filter(record=>['suspend','resume','cancel'].includes(record.action));
+    const operations=Object.values(state.operations).filter(operation=>['suspended','active','cancelled'].includes(operation.result?.status));
+    const expected={suspend:'suspended',resume:'active',cancel:'cancelled'};
+    const pending=[...operations];
+    if(pending.length!==decisions.length)return null;
+    for(const decision of decisions) {
+      const index=pending.findIndex(operation=>operation.result.status===expected[decision.action]&&operation.actorId===decision.actorId&&
+        operation.acceptedAt===Date.parse(decision.at)&&operation.payloadDigest===digest({action:decision.action,reason:decision.reason}));
+      if(index<0)return null;
+      pending.splice(index,1);
+    }
     const prior=decisions.at(-1);
     if(prior?.action==='suspend')return null;
     if(prior?.action==='cancel') {

@@ -65,10 +65,12 @@ async function recheckHealth({env,signal,store,listingsFactory,jamFactory,play,o
   finally {deadline.dispose();}
 }
 
-export async function recheckPlayHealth({env=process.env, signal, store=configuredPlayHealthStore(env),
+export async function recheckPlayHealth({env=process.env, signal, store, healthStoreFactory=configuredPlayHealthStore,
   listingsFactory=configuredListingsStore, jamFactory=createJamRuntime, play=hubPlayResponse,
   observationFactory=createPlayObservationReader, reconcileJam=reconcileJamProjectListings, now=Date.now}={}) {
-  const health = recheckHealth({env,signal,store,listingsFactory,jamFactory,play,observationFactory,now});
+  const health = Promise.resolve().then(()=>recheckHealth({env,signal,
+    store:store===undefined ? healthStoreFactory(env) : store,listingsFactory,jamFactory,play,observationFactory,now}))
+    .catch(()=>({status:'unavailable',attempted:0}));
   if (!jamProjectListingsEnabled(env)) return health;
   const [healthResult,jamResult] = await Promise.all([health,reconcileJam({env,signal,listingsFactory,jamFactory})]);
   return {status:healthResult.status !== 'unavailable' && jamResult.status === 'ok' ? 'ok' : 'unavailable',

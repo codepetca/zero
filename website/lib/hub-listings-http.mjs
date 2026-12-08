@@ -1,10 +1,10 @@
 import {listingThumbnailPath} from './hub-listing-thumbnail.mjs';
 import {listingRepositoryReader} from './hub-listings-github-app.mjs';
 import {boundedJson, equalSecret, hubConfig, json, readSession, sameOrigin, seal, unseal, updatedGitHubSession} from './hub-github-auth.mjs';
-import {configuredListingsStore, jamProjectListingsEnabled, listingLimit, listingPageSize, listingsEnabled} from './hub-listings-store.mjs';
+import {configuredListingsStore, listingLimit, listingPageSize, listingsEnabled} from './hub-listings-store.mjs';
 import {checkListingToken, listingId, listingReceipt, publicListingPlayUrl, verifyListingPublication} from './hub-listings-verification.mjs';
 import {assertJamVisibilityTime, readJamHubVisibility} from './jam-hub-visibility.mjs';
-import {hubVisibilityDecision, hubTargetVisible} from './hub-project-status.mjs';
+import {hubVisibilityDecision, hubProjectListingVisible} from './hub-project-status.mjs';
 import {configuredEntitlementStore} from './zero-entitlements-store.mjs';
 import {jamsPreviewAvailable} from './jams-visibility.mjs';
 import {createHubRequestDeadline} from './hub-request-deadline.mjs';
@@ -44,7 +44,7 @@ export async function bindProjectListingEntries(candidates,{
   for (let offset = 0; offset < candidates.length; offset += 4) {
     signal?.throwIfAborted();
     const batch = await Promise.all(candidates.slice(offset,offset+4).map(async entry=>{
-      if (!hubTargetVisible({kind:'game',repositoryId:entry.repositoryId},visibility)) return null;
+      if (!hubProjectListingVisible(entry,visibility)) return null;
       try {
         const result = await readDestination(entry,{signal,...(includeFeedback ? {includeFeedback:true} : {})});
         return result === true ? entry : result ? {...entry,feedback:result} : null;
@@ -92,7 +92,7 @@ export async function readProjectListingPage({env = process.env, signal, search 
   const store = getStore(env);
   if (!store) return {entries:[], more:false, lookahead:null};
   const omit = [...new Set([...excluded.map(item => typeof item === 'string' ? item : item?.repositoryId ?? item?.id),
-    ...(visibility?.heldRepositoryIds?.() ?? [])].filter(Boolean))];
+    ...(visibility?.heldProjectListingRepositoryIds?.() ?? visibility?.heldRepositoryIds?.() ?? [])].filter(Boolean))];
   const windowSize = Math.max(listingPageSize+1,limit+1);
   let order = before, exhausted = false;
   const observed = [];
@@ -147,7 +147,6 @@ export async function hubListingsResponse(request, {
 } = {}) {
   try {
     const store = getStore(env);
-    const trackActivity = jamProjectListingsEnabled(env);
     if (!store) return json({error:'App listings are unavailable.'}, 404);
     const config = hubConfig(env);
     if (!config) return unavailable();
@@ -220,7 +219,7 @@ export async function hubListingsResponse(request, {
       signal.throwIfAborted();
       const limit = await effectiveListingLimit(account, env, getEntitlementsStore);
       signal.throwIfAborted();
-      return json(await store.savePublication(account, limit, publication, ...(trackActivity ? [{trackActivity}] : [])));
+      return json(await store.savePublication(account, limit, publication));
     }
     if (!manageActions.has(body?.action) || !listingId(body.repositoryId)) return invalid();
     if (body.action === 'rename') {
@@ -249,12 +248,12 @@ export async function hubListingsResponse(request, {
       signal.throwIfAborted();
       const limit = await effectiveListingLimit(account, env, getEntitlementsStore);
       signal.throwIfAborted();
-      const result = await store.savePublication(account, limit, publication, {restore:true,...(trackActivity ? {trackActivity} : {})});
+      const result = await store.savePublication(account, limit, publication, {restore:true});
       if (result.status === 'missing') return json({error:'This app is unavailable.'}, 404);
       return json(result);
     }
     signal.throwIfAborted();
-    if (!await store.manage(account, body.repositoryId, body.action, ...(trackActivity ? [{trackActivity}] : []))) return json({error:'This app listing is unavailable.'}, 404);
+    if (!await store.manage(account, body.repositoryId, body.action)) return json({error:'This app listing is unavailable.'}, 404);
     return json({status:'updated'});
   } catch { return unavailable(); }
 }
@@ -284,8 +283,8 @@ export async function hubPublicListingsResponse(request, {
 
     const signal = AbortSignal.any([request.signal, controller.signal, AbortSignal.timeout(12_000)]);
     const visibility = await hubVisibilityDecision({env, signal, visibilityReader});
-    const visible = (entry, decision) => hubTargetVisible({kind:'game', repositoryId:entry.repositoryId}, decision);
-    const excluded = visibility?.heldRepositoryIds?.() ?? [];
+    const visible = hubProjectListingVisible;
+    const excluded = visibility?.heldProjectListingRepositoryIds?.() ?? visibility?.heldRepositoryIds?.() ?? [];
     let order = cursor?.order ?? null;
     let exhausted = false;
     const observed = [];

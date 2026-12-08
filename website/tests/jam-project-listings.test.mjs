@@ -42,11 +42,17 @@ function provider(row=candidate, {binding={}, run={}, live=marker}={}) {
   }}};
 }
 
-function reconciliation(initial, refresh=()=>initial) {
+function reconciliation(initial, refresh=()=>initial, beforeLock=async()=>{}) {
   const reads=[], pending=[], writes=[];
   const store={
     pendingJamPublications:async (keys,limit)=>{pending.push({keys,limit});return keys.slice(0,limit);},
-    promoteJamPublication:async (account,limit,publication,candidate)=>writes.push({account,limit,publication,candidate}),
+    promoteJamPublication:async (account,limit,publication,candidate,{signal,confirmCurrent})=>{
+      await beforeLock(candidate,{signal});
+      if (!await confirmCurrent(signal)) return {status:'changed'};
+      signal.throwIfAborted();
+      writes.push({account,limit,publication,candidate});
+      return {status:'listed'};
+    },
     deferJamPublication:async candidate=>writes.push({candidate}),
   };
   const options={env:{...enabled}, listingsFactory:()=>store, jamFactory:async ()=>({listProjectPublications:async ({signal})=>{
@@ -111,17 +117,16 @@ test('checks at most twelve candidates in newest-first batches of four',async()=
   assert.deepEqual(await reconcileJamProjectListings(f.options),{status:'ok'});
   assert.deepEqual(f.pending,[{keys:expected,limit:12}]);
   assert.equal(high,4);
-  assert.equal(f.reads.length,2);
+  assert.equal(f.reads.length,13);
   assert.deepEqual(f.writes.map(write=>write.candidate.sourceKey),expected.slice(0,12));
   assert.deepEqual(f.writes.map(({account,limit})=>[account,limit]),Array.from({length:12},()=>['7',1]));
 });
 
-test('refreshes all candidates before persisting and discards any changed or deleted entry',async()=>{
+test('confirms each locked placement with fresh authority and discards changed or deleted entries',async()=>{
   const rows=[candidate,{...candidate, entryRevision:'2'},{...candidate, entryRevision:'3'},{...candidate, entryRevision:'4'}];
   const f=reconciliation(rows,()=>[rows[0],rows[1],{...rows[2],title:'Edited'}]);
   f.options.verify=async row=>{
     if (row.entryRevision==='2') rows[1].accountId='8';
-    if (row.entryRevision==='4') return null;
     return {repositoryId:row.repositoryId};
   };
   assert.deepEqual(await reconcileJamProjectListings(f.options),{status:'ok'});
@@ -187,4 +192,67 @@ test('health finishes its claimed check while promotion waits on registry refres
   releaseRefresh([candidate]);
   assert.deepEqual(await run,{status:'ok',attempted:1});
   assert.equal(f.writes.length,1);
+});
+
+
+test('a source change while waiting for the placement lock writes no listing or receipt',async()=>{
+  const published={...candidate};
+  const f=reconciliation([candidate],()=>[published],async (_candidate,{signal})=>{
+    assert.equal(signal.aborted,false);
+    assert.equal(f.reads.length,1);
+    await new Promise(resolve=>setImmediate(resolve));
+    published.accountId='8';
+  });
+  assert.deepEqual(await reconcileJamProjectListings(f.options),{status:'ok'});
+  assert.equal(f.reads.length,2);
+  assert.deepEqual(f.writes,[]);
+});
+
+test('places the earlier batch before slower later candidates can start',async()=>{
+  const rows=Array.from({length:6},(_,i)=>({...candidate,entryRevision:String(i)}));
+  const f=reconciliation(rows);
+  f.options.itemBudgetMs=50;
+  const observedWrites=[];
+  f.options.verify=async row=>{
+    if (+row.entryRevision<2) {
+      observedWrites.push(f.writes.map(item=>item.candidate.entryRevision));
+      return new Promise(()=>{});
+    }
+    return {repositoryId:row.repositoryId};
+  };
+  assert.deepEqual(await reconcileJamProjectListings(f.options),{status:'ok'});
+  assert.deepEqual(observedWrites,Array.from({length:2},()=>['5','4','3','2']));
+  assert.deepEqual(f.writes.filter(write=>!write.publication).map(write=>write.candidate.entryRevision),['1','0']);
+});
+
+test('an invalid health database URL leaves the scheduled Jam promotion running independently',async()=>{
+  const f=reconciliation([candidate]);
+  const env={...enabled,ZERO_PLAY_HEALTH_ENABLED:'1',ZERO_PLAY_HEALTH_DATABASE_URL:'invalid'};
+  const request=new Request('https://zero.invalid/api/hub/projects/recheck',{
+    method:'POST',headers:{Authorization:`Bearer ${env.ZERO_PLAY_HEALTH_RECHECK_SECRET}`},
+  });
+  const response=await recheckPlayHealthResponse(request,{env,recheck:args=>recheckPlayHealth({...args,
+    reconcileJam:({signal})=>reconcileJamProjectListings({...f.options,signal}),
+  })});
+  assert.equal(response.status,503);
+  assert.equal(f.writes.length,1);
+  assert.equal(f.writes[0].candidate.sourceKey,sourceKey(candidate));
+  assert.deepEqual(await response.json(),{status:'unavailable',attempted:0});
+});
+
+test('a request abort cancels an in-flight placement confirmation before any write',async()=>{
+  const caller=new AbortController();
+  let startConfirmation;
+  const confirming=new Promise(resolve=>{startConfirmation=resolve;});
+  const f=reconciliation([candidate],()=>{
+    startConfirmation();
+    return new Promise(()=>{});
+  });
+  f.options.signal=caller.signal;
+  const run=reconcileJamProjectListings(f.options);
+  await confirming;
+  caller.abort();
+  assert.deepEqual(await run,{status:'unavailable'});
+  assert.equal(f.reads[1].aborted,true);
+  assert.deepEqual(f.writes,[]);
 });

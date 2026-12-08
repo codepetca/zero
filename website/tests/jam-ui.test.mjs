@@ -479,11 +479,13 @@ test('jam timing switches from the submission deadline to reveal and ends after 
 test('Jam rules page explains plans, access and timing',async()=>{
   const source=await readFile(new URL('../app/hub/jams/rules/page.tsx',import.meta.url),'utf8');
   const jamSchema=await import('../../jams/schema.mjs');
-  const module={exports:{}},React=require('react'),env={};
+  const {jamProjectListingsEnabled}=await import('../lib/jams-visibility.mjs');
+  const module={exports:{}},React=require('react'),env={NODE_ENV:'development'};
   vm.runInNewContext(compile(source),{module,exports:module.exports,process:{env},require(name){
     if(name==='next/link')return {default:({href,children})=>React.createElement('a',{href},children)};
     if(name==='@/components/JamShell')return {JamShell:({children})=>React.createElement(React.Fragment,null,children)};
     if(name==='../../../../../jams/schema.mjs')return jamSchema;
+    if(name==='@/lib/jams-visibility.mjs')return {jamProjectListingsEnabled:()=>jamProjectListingsEnabled(env)};
     return require(name);
   }});
   const markup=renderToStaticMarkup(React.createElement(module.exports.default));

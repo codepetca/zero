@@ -605,6 +605,8 @@ test('Postgres gives the Jam the one-game slot and preserves later owner actions
   const previous = item(11);
   await store.savePublication(account,1,previous);
   await store.manage(account,previous.repositoryId,'protect');
+  await pool.query(`UPDATE zero_hub_listings.projects SET owner_changed_at='2026-01-02T00:00:00Z'
+    WHERE account_id=$1`,[account]);
   const jam = item(12), incoming = candidate(jam,'b');
   const oldJam = item(13), older = candidate(oldJam,'a','2026-01-15T00:00:00.000Z');
   assert.deepEqual(await store.pendingJamPublications([incoming.sourceKey,older.sourceKey],1),[incoming.sourceKey]);
@@ -614,18 +616,78 @@ test('Postgres gives the Jam the one-game slot and preserves later owner actions
   ]);
   assert.deepEqual(parallel.map(result=>result.status).sort(),['already-processed','listed']);
   assert.deepEqual(await listed(),['12']);
+  assert.equal((await store.listedForPlay('12','12'))[0].jamReleaseKey,incoming.sourceKey);
+  assert.equal((await store.listedPublication('12',jam.commit)).jamReleaseKey,incoming.sourceKey);
   assert.equal((await store.owned(account,'11')).protected,false);
   assert.equal((await store.promoteJamPublication(account,1,oldJam,older)).status,'superseded');
   assert.deepEqual(await store.pendingJamPublications([incoming.sourceKey,older.sourceKey],100),[]);
 
   const next = item(14);
-  assert.deepEqual(await store.savePublication(account,1,next,{trackActivity:true}),{status:'listed',replaced:'Game 12'});
+  assert.deepEqual(await store.savePublication(account,1,next),{status:'listed',replaced:'Game 12'});
   assert.deepEqual(await listed(),['14']);
+  assert.equal((await store.owned(account,'12')).jamReleaseKey,undefined);
   const delayed = candidate(jam,'c','2026-03-01T00:00:00.000Z');
   await store.deferJamPublication(delayed);
   assert.deepEqual(await store.pendingJamPublications([delayed.sourceKey],1),[]);
+  await pool.query(`UPDATE zero_hub_listings.jam_promotions
+    SET retry_at=clock_timestamp() - interval '1 minute' WHERE source_key=$1`,[delayed.sourceKey]);
+  const fresh = candidate(jam,'d');
+  assert.deepEqual(await store.pendingJamPublications([delayed.sourceKey,fresh.sourceKey],1),[fresh.sourceKey]);
   assert.equal((await store.promoteJamPublication(account,1,jam,delayed)).status,'superseded');
   await store.deferJamPublication(delayed);
   assert.deepEqual(await listed(),['14']);
   assert.deepEqual(await store.pendingJamPublications([delayed.sourceKey],1),[]);
+
+  // A later explicit unlist and protection in the ordinary writer persist
+  // independently of whether the promotion worker was enabled at the time.
+  await store.manage(account,'14','unlist');
+  const removed = candidate(next,'e');
+  assert.equal((await store.promoteJamPublication(account,1,next,removed)).status,'superseded');
+  assert.deepEqual(await listed(),[]);
+  const approval = '76142002';
+  await store.savePublication(approval,1,previous);
+  await pool.query(`UPDATE zero_hub_listings.projects SET owner_changed_at='2026-01-02T00:00:00Z'
+    WHERE account_id=$1`,[approval]);
+  await store.manage(approval,previous.repositoryId,'protect');
+  const afterProtection = {...candidate(jam,'f'),accountId:approval};
+  assert.equal((await store.promoteJamPublication(approval,1,jam,afterProtection)).status,'superseded');
+  assert.equal((await store.owned(approval,'11')).protected,true);
+
+  const pro = '76142003';
+  await store.savePublication(pro,10,previous);
+  await store.manage(pro,previous.repositoryId,'protect');
+  const proOffer = {...candidate(jam,'1'),accountId:pro};
+  assert.equal((await store.promoteJamPublication(pro,10,jam,proOffer)).status,'listed');
+  assert.equal((await store.owned(pro,'11')).protected,true);
+  assert.equal((await store.owned(pro,'12')).listed,true);
+});
+
+test('Postgres checks current Jam eligibility under the listing lock', {skip:!database}, async t => {
+  const pool = new Pool({connectionString:database});
+  t.after(()=>pool.end());
+  const store = createHubListingsStore(pool), account='76142004';
+  const publication={...receipt, repositoryId:'201', runId:'321', runCreatedAt:new Date('2026-01-01T00:00:00Z'),
+    title:'Eligible game',author:'student'};
+  const candidate={...publication,accountId:account,eligibleAt:'2026-02-01T00:00:00.000Z',
+    sourceKey:`jam-zero-${'b'.repeat(32)}:${'a'.repeat(64)}`};
+  const holder=await pool.connect();
+  let current=true, checks=0, pending;
+  try {
+    await holder.query('BEGIN');
+    await holder.query("SELECT pg_advisory_xact_lock(hashtextextended('zero-hub-listings:' || $1::text, 0))",[account]);
+    pending=store.promoteJamPublication(account,1,publication,candidate,{confirmCurrent:async()=>{
+      checks++;
+      return current;
+    }});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(checks,0);
+    current=false;
+  } finally {
+    await holder.query('ROLLBACK');
+    holder.release();
+  }
+  assert.equal((await pending).status,'changed');
+  assert.equal(checks,1);
+  assert.equal(await store.owned(account,publication.repositoryId),null);
+  assert.deepEqual(await store.pendingJamPublications([candidate.sourceKey],1),[candidate.sourceKey]);
 });

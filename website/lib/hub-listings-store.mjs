@@ -4,15 +4,15 @@ export {jamProjectListingsEnabled} from './jams-visibility.mjs';
 
 const table = 'zero_hub_listings.projects';
 const jamPromotions = 'zero_hub_listings.jam_promotions';
-const listingActivity = 'zero_hub_listings.listing_activity';
 const sequence = "nextval('zero_hub_listings.position')";
 // JSON projection permits legacy reads before the optional adoption migration.
 const adoption = "COALESCE((to_jsonb(projects)->>'repository_title')::boolean, false)";
 const authoredTitle = "COALESCE(to_jsonb(projects)->>'repository_display_title', display_title)";
 const displayTitle = `COALESCE(${authoredTitle}, title)`;
+const jamRelease = "to_jsonb(projects)->>'jam_release_key'";
 const ownerBindingsSql = `(SELECT string_agg(owner_row.listed_order::text, ',' ORDER BY owner_row.listed_order)
   FROM ${table} owner_row WHERE owner_row.repository_id=projects.repository_id AND owner_row.listed_order IS NOT NULL) AS owner_bindings`;
-const fields = `repository_id, repository_url, ${displayTitle} AS title, author, pages_url, source_commit, run_id, run_created_at, queue_position, listed_order, protected, display_title AS legacy_title, ${adoption} AS repository_title`;
+const fields = `repository_id, repository_url, ${displayTitle} AS title, author, pages_url, source_commit, run_id, run_created_at, queue_position, listed_order, protected, display_title AS legacy_title, ${adoption} AS repository_title, ${jamRelease} AS jam_release_key`;
 const configuredPools = new Map();
 export const listingPageSize = 8;
 export const listingsEnabled = (env = process.env) => env.ZERO_HUB_LISTINGS_ENABLED === '1' && env.VERCEL_ENV !== 'preview';
@@ -30,7 +30,8 @@ function project(row) {
   return {
     repositoryId:row.repository_id, repositoryUrl:row.repository_url, title:row.title, author:row.author,
     pagesUrl:row.pages_url, commit:row.source_commit, runId:row.run_id,
-    runCreatedAt:row.run_created_at, listed:row.queue_position !== null, protected:row.protected, repositoryTitle:row.repository_title === true
+    runCreatedAt:row.run_created_at, listed:row.queue_position !== null, protected:row.protected, repositoryTitle:row.repository_title === true,
+    ...(row.jam_release_key ? {jamReleaseKey:row.jam_release_key} : {})
   };
 }
 
@@ -42,14 +43,18 @@ function comparePublication(saved, incoming) {
 }
 
 export function createHubListingsStore(pool) {
-  async function transaction(account, operation) {
+  async function transaction(account, operation, {signal}={}) {
+    signal?.throwIfAborted();
     const client = await pool.connect();
     let discard = false;
     try {
+      signal?.throwIfAborted();
       await client.query('BEGIN');
       // All changes to a user's quota, protection and queue use the same lock.
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended('zero-hub-listings:' || $1::text, 0))", [account]);
+      signal?.throwIfAborted();
       const result = await operation(client);
+      signal?.throwIfAborted();
       await client.query('COMMIT');
       return result;
     } catch (error) {
@@ -59,11 +64,6 @@ export function createHubListingsStore(pool) {
       // A connection whose transaction cannot be reset must leave the pool.
       client.release(discard);
     }
-  }
-
-  async function noteListingActivity(client, account) {
-    await client.query(`INSERT INTO ${listingActivity} (account_id, changed_at)
-      VALUES ($1,clock_timestamp()) ON CONFLICT (account_id) DO UPDATE SET changed_at=EXCLUDED.changed_at`, [account]);
   }
 
   async function saveVerifiedPublication(client, account, limit, incoming, {restore=false, jam=false}={}) {
@@ -114,14 +114,8 @@ export function createHubListingsStore(pool) {
     return {status:'listed', ...(replacement ? {replaced:replacement.title} : {})};
   }
 
-  async function savePublication(account, limit, incoming, {restore=false, trackActivity=false}={}) {
-    return transaction(account, async client => {
-      const result = await saveVerifiedPublication(client, account, limit, incoming, {restore});
-      if (trackActivity && result.status === 'listed' && !result.alreadyRecorded) {
-        await noteListingActivity(client, account);
-      }
-      return result;
-    });
+  async function savePublication(account, limit, incoming, {restore=false}={}) {
+    return transaction(account, client => saveVerifiedPublication(client, account, limit, incoming, {restore}));
   }
 
   async function pendingJamPublications(keys, limit) {
@@ -131,7 +125,7 @@ export function createHubListingsStore(pool) {
       WITH ORDINALITY AS candidate(source_key, position)
       LEFT JOIN ${jamPromotions} journal ON journal.source_key=candidate.source_key
       WHERE journal.source_key IS NULL OR NOT journal.done AND journal.retry_at <= clock_timestamp()
-      ORDER BY candidate.position LIMIT $2`, [keys,limit]);
+      ORDER BY (journal.source_key IS NOT NULL), journal.retry_at, candidate.position LIMIT $2`, [keys,limit]);
     return rows.map(row => row.source_key);
   }
 
@@ -143,7 +137,7 @@ export function createHubListingsStore(pool) {
     [candidate.sourceKey,candidate.accountId,candidate.eligibleAt]);
   }
 
-  async function promoteJamPublication(account, limit, publication, candidate) {
+  async function promoteJamPublication(account, limit, publication, candidate, {signal,confirmCurrent}={}) {
     if (candidate.accountId !== account || publication.repositoryId !== candidate.repositoryId ||
         publication.repositoryUrl !== candidate.repositoryUrl || publication.pagesUrl !== candidate.pagesUrl ||
         publication.runId !== candidate.runId || publication.commit !== candidate.commit) {
@@ -155,19 +149,40 @@ export function createHubListingsStore(pool) {
       if (previous?.done) return {status:'already-processed'};
       // Inside the account lock, preserve any owner action later than this
       // eligibility date. For pre-migration listings use the verified run date.
-      const {rows:[decision]} = await client.query(`SELECT
-        EXISTS(SELECT 1 FROM ${listingActivity} WHERE account_id=$1 AND changed_at >= $2) OR
-        EXISTS(SELECT 1 FROM ${table} AS project WHERE account_id=$1 AND listed_order IS NOT NULL
-          AND run_created_at >= $2 AND NOT EXISTS(SELECT 1 FROM ${jamPromotions} AS journal
-          WHERE journal.account_id=$1 AND journal.applied AND journal.repository_id=project.repository_id
-          AND journal.run_id=project.run_id)) AS owner_changed,
+      const {rows:[decision]} = await client.query(`WITH active AS (
+        SELECT repository_id, protected, queue_position FROM ${table}
+        WHERE account_id=$1 AND queue_position IS NOT NULL
+      ), replacement AS (
+        SELECT repository_id FROM active WHERE NOT protected
+          AND (SELECT count(*) FROM active) = $5
+          AND NOT EXISTS (SELECT 1 FROM active WHERE repository_id=$4)
+        ORDER BY queue_position LIMIT 1
+      )
+      SELECT EXISTS(SELECT 1 FROM ${table} AS project WHERE account_id=$1
+        AND ($5=1 OR project.repository_id=$4 OR project.repository_id IN (SELECT repository_id FROM replacement))
+        AND (owner_changed_at >= $2 OR (listed_order IS NOT NULL AND run_created_at >= $2
+          AND NOT EXISTS(SELECT 1 FROM ${jamPromotions} AS journal
+            WHERE journal.account_id=$1 AND journal.applied AND journal.repository_id=project.repository_id
+              AND journal.run_id=project.run_id)))) AS owner_changed,
         EXISTS(SELECT 1 FROM ${jamPromotions} WHERE account_id=$1 AND applied
           AND (eligible_at, source_key COLLATE "C") > ($2::timestamptz, $3::text COLLATE "C")) AS newer_jam`,
-      [account,candidate.eligibleAt,candidate.sourceKey]);
-      const result = decision.owner_changed || limit === 1 && decision.newer_jam
-        ? {status:'superseded'}
-        : await saveVerifiedPublication(client, account, limit, publication, {jam:true});
+      [account,candidate.eligibleAt,candidate.sourceKey,publication.repositoryId,limit]);
+      // An entrant can withdraw or a maintainer can suspend while this
+      // transaction is waiting for the owner's listing lock.
+      if (confirmCurrent && !await confirmCurrent(signal)) return {status:'changed'};
+      signal?.throwIfAborted();
+      let result = {status:'superseded'};
+      if (!decision.owner_changed && (limit !== 1 || !decision.newer_jam)) {
+        // The migration records changes made by any version of the ordinary
+        // listing writer. This transaction's placement is the automatic one.
+        await client.query("SELECT set_config('zero_hub_listings.jam_promotion','on',true)");
+        result = await saveVerifiedPublication(client, account, limit, publication, {jam:true});
+      }
       const applied = result.status === 'listed' && !result.alreadyRecorded;
+      if (applied) {
+        await client.query(`UPDATE ${table} SET jam_release_key=$3 WHERE account_id=$1 AND repository_id=$2`,
+          [account,publication.repositoryId,candidate.sourceKey]);
+      }
       await client.query(`INSERT INTO ${jamPromotions}
         (source_key, account_id, eligible_at, done, applied, repository_id, run_id)
         VALUES ($1,$2,$3,true,$4,$5,$6)
@@ -175,7 +190,7 @@ export function createHubListingsStore(pool) {
         eligible_at=EXCLUDED.eligible_at, repository_id=EXCLUDED.repository_id, run_id=EXCLUDED.run_id`,
       [...args,applied,publication.repositoryId,publication.runId]);
       return result;
-    });
+    }, {signal});
   }
 
   async function rename(account, repositoryId, title, previousTitle) {
@@ -190,7 +205,7 @@ export function createHubListingsStore(pool) {
     });
   }
 
-  async function manage(account, repositoryId, action, {trackActivity=false}={}) {
+  async function manage(account, repositoryId, action) {
     return transaction(account, async client => {
       const args = [account, repositoryId];
       const {rows:[saved]} = await client.query(`SELECT queue_position, protected FROM ${table}
@@ -206,7 +221,6 @@ export function createHubListingsStore(pool) {
       } else if (action === 'unlist') {
         await client.query(`UPDATE ${table} SET queue_position=NULL, listed_order=NULL, protected=false
           WHERE account_id=$1 AND repository_id=$2`, args);
-        if (trackActivity) await noteListingActivity(client, account);
       }
       return true;
     });
@@ -259,23 +273,26 @@ export function createHubListingsStore(pool) {
   async function stillListed(entries) {
     if (!entries.length) return [];
     const checkOwners = entries.some(entry=>entry.ownerBindings!==undefined);
-    const {rows} = await pool.query(`SELECT listed_order, repository_url, pages_url, source_commit, run_id${checkOwners ? `, ${ownerBindingsSql}` : ''} FROM ${table}
+    const {rows} = await pool.query(`SELECT listed_order, repository_url, pages_url, source_commit, run_id,
+      ${jamRelease} AS jam_release_key${checkOwners ? `, ${ownerBindingsSql}` : ''} FROM ${table}
       WHERE listed_order=ANY($1::bigint[])`, [entries.map(entry => entry.order)]);
     const current = new Map(rows.map(row => [row.listed_order, row]));
     return entries.filter(entry => {
       const row = current.get(entry.order);
       return row?.repository_url === entry.repositoryUrl && row.pages_url === entry.pagesUrl &&
         row.source_commit === entry.commit && row.run_id === entry.runId &&
+        (row.jam_release_key ?? undefined) === entry.jamReleaseKey &&
         (!checkOwners || row.owner_bindings === entry.ownerBindings);
     });
   }
 
   // Public thumbnail lookup: only a currently listed app at its listed commit.
   async function listedPublication(repositoryId, commit) {
-    const {rows:[row]} = await pool.query(`SELECT account_id, repository_id, repository_url, pages_url, source_commit, run_id, listed_order FROM ${table}
+    const {rows:[row]} = await pool.query(`SELECT account_id, repository_id, repository_url, pages_url, source_commit, run_id, listed_order, ${jamRelease} AS jam_release_key FROM ${table}
       WHERE repository_id=$1 AND source_commit=$2 AND listed_order IS NOT NULL LIMIT 1`, [repositoryId, commit]);
     return row ? {accountId:row.account_id, repositoryId:row.repository_id,repositoryUrl:row.repository_url,
-      pagesUrl:row.pages_url,commit:row.source_commit,runId:row.run_id,order:row.listed_order} : null;
+      pagesUrl:row.pages_url,commit:row.source_commit,runId:row.run_id,order:row.listed_order,
+      ...(row.jam_release_key ? {jamReleaseKey:row.jam_release_key} : {})} : null;
   }
 
   // Stable forward scan; the checker persists its cursor and wraps at the end.

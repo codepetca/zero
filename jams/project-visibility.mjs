@@ -13,7 +13,7 @@ export async function projectVisibility(snapshot, now, {releaseDeletedEntries=fa
         !Number.isSafeInteger(now) || now < 0) throw Error();
     const ids = [...snapshot.ids];
     if (ids.some(id => typeof id !== 'string' || !ID.test(id)) || new Set(ids).size !== ids.length) throw Error();
-    const held = new Set(), winners = new Set();
+    const held = new Set(), winners = new Set(), listingHolds = new Map();
     for (const id of ids) {
       const result = await snapshot.read(id);
       const state = validateState(result?.state, id, LIMITS, {enforceReserve:false});
@@ -50,14 +50,31 @@ export async function projectVisibility(snapshot, now, {releaseDeletedEntries=fa
       for (const history of Object.values(state.entries)) {
         for (const entry of history) if (entry.repository) eventHeld.add(entry.repository.id);
       }
+      const exemptions=new Map();
       if(releaseDeletedEntries&&state.moderation.status==='deleted')
-        for(const {entry} of publicationEntries(state,now))eventHeld.delete(entry.repository.id);
-      for(const repositoryId of eventHeld)held.add(repositoryId);
+        for(const {entry} of publicationEntries(state,now)) {
+          const item={repositoryId:entry.repository.id,accountId:entry.participantId,commit:entry.publicationReceipt.commit,
+            runId:entry.publicationReceipt.runId,jamReleaseKey:`${id}:${entry.revision}`};
+          const candidates=exemptions.get(item.repositoryId)??[];candidates.push(item);exemptions.set(item.repositoryId,candidates);
+        }
+      for(const repositoryId of eventHeld) {
+        held.add(repositoryId);
+        const holds=listingHolds.get(repositoryId)??[];holds.push(exemptions.get(repositoryId)??[]);listingHolds.set(repositoryId,holds);
+      }
     }
     return Object.freeze({revision:snapshot.revision, observedAt:now, heldRepositoryIds:()=>Object.freeze([...held]),
       isHeld(repositoryId) {
         if (typeof repositoryId !== 'string' || !ACCOUNT.test(repositoryId)) fail(503,'Project visibility is unavailable.');
         return held.has(repositoryId);
+      },
+      heldProjectListingRepositoryIds() {
+        return Object.freeze([...listingHolds].filter(([,holds])=>holds.length!==1||!holds[0].length).map(([id])=>id));
+      },
+      isProjectListingHeld(entry) {
+        if(typeof entry?.repositoryId!=='string'||!ACCOUNT.test(entry.repositoryId))fail(503,'Project visibility is unavailable.');
+        const holds=listingHolds.get(entry.repositoryId);
+        if(!holds)return false;
+        return !holds.every(candidates=>candidates.some(candidate=>['repositoryId','accountId','commit','runId','jamReleaseKey'].every(key=>candidate[key]===entry[key])));
       },
       isGameJamWinner(repositoryId, ownerId) {
         return !held.has(repositoryId) && winners.has(repositoryId + '/' + ownerId);

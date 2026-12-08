@@ -444,7 +444,8 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     return withDiscoveryDeadline(options.signal,DISCOVERY_TIMEOUT_MS,async scope=>{
       const {states,time,visibility}=await discovery(scope), publications=[];
       for(const state of states.values())for(const {entry,eligibleAt} of publicationEntries(state,time)) {
-        if(visibility.isHeld(entry.repository.id))continue;
+        if(visibility.isProjectListingHeld({repositoryId:entry.repository.id,accountId:entry.participantId,
+          commit:entry.publicationReceipt.commit,runId:entry.publicationReceipt.runId,jamReleaseKey:`${state.id}:${entry.revision}`}))continue;
         const titled=entryWithProjectTitle(state,entry);
         publications.push({eventId:state.id,entryRevision:entry.revision,eligibleAt,submittedAt:entry.submittedAt,
           repositoryId:entry.repository.id,repositoryUrl:`https://github.com/${entry.repository.fullName}`,

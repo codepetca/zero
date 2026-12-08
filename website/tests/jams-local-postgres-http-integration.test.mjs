@@ -266,6 +266,28 @@ test('default local authority shares a real PostgreSQL registry across authentic
   assert.equal((await store.owned('33','203')).listed,false);
   assert.equal((await store.owned('33','202')).listed,true);
   assert.deepEqual((await (await listings()).json()).projects.map(project=>project.id),['202']);
+  assert.deepEqual((await (await hub()).json()).releases,[], 'Other catalog records keep the original Jam hold');
+  const {hubProjectPageResponse}=await import('../lib/hub-project-page.mjs');
+  response=await hubProjectPageResponse(new Request(config.origin+'/api/hub/projects/discover'),{
+    env,projects:[],catalogReader:async()=>catalog(),getStore:()=>store,listingDestinationReader:async()=>true,
+    playReader:async()=>pagesUrl,opensStore:null
+  });
+  assert.equal(response.status,200,await response.clone().text());
+  const projectPage=await response.json();
+  assert.deepEqual(projectPage.listings.map(project=>project.title),['Project']);
+  assert.deepEqual(projectPage.catalog.releases,[]);
+  assert.equal(Object.hasOwn(projectPage.listings[0],'jamReleaseKey'),false);
+
+  const {hubPlayResponse}=await import('../lib/hub-play.mjs');
+  const {projectPlayRef}=await import('../lib/hub-play-reference.mjs');
+  const [listed]=await store.listedForPlay('202',runId);
+  const ref=projectPlayRef('listing',listed);
+  response=await hubPlayResponse(new Request(config.origin+'/api/hub/projects/play?ref='+encodeURIComponent(ref)),{
+    env,getStore:()=>store,listingDestinationReader:async()=>true,healthStore:null,
+    observationReader:async()=>({siteStatus:'reachable'})
+  });
+  assert.equal(response.status,200,await response.clone().text());
+  assert.equal((await response.json()).url,pagesUrl);
 
   await admin.query('UPDATE zero_jams_registry_poc SET epoch=$1 WHERE singleton=1',['f'.repeat(24)]);
   response=await jam();assert.equal(response.status,503);response=await hub();assert.equal(response.status,503);

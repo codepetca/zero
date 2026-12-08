@@ -267,7 +267,7 @@ the database and both browser and desktop acceptance are ready.
 
 For automatic Game Jam entries, apply the additive
 `website/sql/zerohub-listings-jam-promotions.sql` migration as the database
-owner and grant the runtime role SELECT, INSERT and UPDATE on the new tables.
+owner and grant the runtime role SELECT, INSERT and UPDATE on the new journal table.
 Enable `ZERO_JAMS_PROJECT_LISTINGS_ENABLED=1` only with the authenticated recheck
 workflow and verified listings and Jam authority. This uses the same listing
 queue and lets later owner actions take precedence over retries.

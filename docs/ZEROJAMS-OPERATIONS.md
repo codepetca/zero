@@ -119,9 +119,9 @@ delete it from its organizer controls even if the jam is cancelled or their Pro
 grant was revoked. The action writes a terminal `deleted` status and a safety
 receipt together in the existing registry. One terminal deletion can use up to
 1,024 additional bytes even when moderation slots are full. The record stays internal
-to preserve request recovery and rate limits. The deleted event lifts its hold
-for current verified Game Jam submissions. Other project holds last until the
-original reveal. GitHub and Pages need no write permissions. Disable the switch
+to preserve request recovery and rate limits. Its verified Game Jam
+submissions can be listed early through the Projects listing recheck.
+Other content keeps the original reveal deadline. GitHub and Pages need no write permissions. Disable the switch
 to stop new deletions. After the first deletion, roll back only to a compatible
 build because earlier registry and Hub visibility readers reject the new status.
 
@@ -492,11 +492,13 @@ rotates through Jam and Published Project records, checks canonical Pages
 destinations only, and reports aggregate results without project URLs. It
 defers a ref it cannot resolve for a day and prunes refs unseen for 30 days
 in bounded batches.
+
 ### Automatic listings for completed or deleted Game Jams
 
 Before enabling `ZERO_JAMS_PROJECT_LISTINGS_ENABLED=1`, apply
 `website/sql/zerohub-listings-jam-promotions.sql` to the existing listings
-database. Grant its runtime role SELECT, INSERT and UPDATE on both new tables.
+database after the existing repository-title migration. Grant its runtime
+role SELECT, INSERT and UPDATE on the new journal table.
 Keep Jam and Projects listing admission active and use the existing authenticated
 recheck workflow. It verifies the current public Pages destination and exact
 publication before placing an eligible submission under the entrant's numeric
@@ -509,8 +511,10 @@ removal from Projects. Completed promotion receipts prevent a later recheck
 from restoring a removed or replaced card. Valid owner listing actions after a
 jam becomes eligible take precedence over a delayed automatic placement.
 A one-slot account lists only the verified Jam game when it takes the slot.
-Existing records stay available in My Projects. Multi-slot accounts keep
-their normal queue and protection rules.
+Existing records stay available in My Projects. For multi-slot accounts,
+later changes to the candidate or its potential replacement take precedence.
+Unrelated cards use the normal queue and protection rules. Early release
+requires the exact publication recorded by a successful Projects placement.
 
 Disable the workflow variable to stop scheduled verification and automatic
 Jam listing passes. Disable `ZERO_PLAY_HEALTH_ENABLED` to stop health reads

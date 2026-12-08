@@ -99,8 +99,8 @@ export async function verifyLinkedProjectPublication(input, repository, {token,s
   return {...verified,commit:receipt.commit,runId:receipt.runId,...details};
 }
 
-// Jam submissions already record an exact receipt. Verify its numeric owner
-// and repository against current Pages metadata before making any public probe.
+// The Jam Pages reader must use requireWorkflow so it binds numeric ownership,
+// public workflow mode and the configured Pages URL before these public probes.
 export async function verifyJamListingPublication(candidate, {signal, readPages, fetchImpl=fetch, readPublic=publicReadiness}) {
   const receipt = listingReceipt(candidate);
   if (!receipt || !listingId(candidate.accountId) || typeof candidate.title !== 'string' ||

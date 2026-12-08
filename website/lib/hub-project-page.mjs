@@ -8,7 +8,7 @@ import authors from '../content/release-authors.json' with {type:'json'};
 import {hubDiscoveryResponse, maintainedTarget, presentationFor, MAX_MAINTAINED_DISCOVERY_PROJECTS} from './hub-discovery.mjs';
 import {readCatalog} from './sharing-catalog.mjs';
 import {selectMaintainedProjects, selectReleases} from './sharing-client.mjs';
-import {hubTargetVisible, hubVisibilityDecision} from './hub-project-status.mjs';
+import {hubTargetVisible, hubProjectListingVisible, hubVisibilityDecision} from './hub-project-status.mjs';
 import {readJamHubVisibility, assertJamVisibilityTime} from './jam-hub-visibility.mjs';
 import {bindProjectListingEntries, claimPublicHubRequest, observeProjectListingPlay} from './hub-listings-http.mjs';
 import {configuredListingsStore, listingsEnabled, projectDirectoryEnabled} from './hub-listings-store.mjs';
@@ -209,7 +209,7 @@ export async function hubProjectPageResponse(request, {env=process.env, catalogR
     if (cursor && cursor.revision!==revision) return restart();
 
     const eligible = candidates.filter(item=>(!after || comparePosition(item.position,after)>0) && hubTargetVisible(item.target,initial));
-    const excluded = initial?.heldRepositoryIds?.() ?? [];
+    const excluded = initial?.heldProjectListingRepositoryIds?.() ?? initial?.heldRepositoryIds?.() ?? [];
     const listingRows = [];
     let nextListingCursor = listingBefore;
     let listingsExhausted = !store;
@@ -339,7 +339,9 @@ export async function hubProjectPageResponse(request, {env=process.env, catalogR
       ? (await deadline.run(()=>store.stillListed(verifiedListings)))
         .map(entry=>entry.order) : []);
     const final = await deadline.run(signal=>readVisibility({signal}));
-    const visible = confirmed.filter(item=>(!item.entry || currentOrders.has(item.entry.order)) && hubTargetVisible(item.target,final));
+    const visible = confirmed.filter(item=>item.entry
+      ? currentOrders.has(item.entry.order) && hubProjectListingVisible(item.entry,final)
+      : hubTargetVisible(item.target,final));
     if ((visible.length<=PROJECT_PAGE_SIZE && moreUnscanned) || (!visible.length && verificationFailures.size)) return error();
     const page = visible.slice(0,PROJECT_PAGE_SIZE);
     const next = visible.length>PROJECT_PAGE_SIZE
