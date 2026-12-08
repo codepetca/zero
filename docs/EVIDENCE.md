@@ -15670,3 +15670,33 @@ committed deletion after the creator reloads. The focused review of the
 corrected revision found no remaining issue. Every serving Jam and Hub reader
 must support the record before enabling `ZERO_JAMS_DELETE_ENABLED`.
 Hosted verification and activation remain pending.
+
+## Automatic Game Jam listings in Projects — 2026-12-08
+
+Verified Game Jam entries can become ordinary Projects listings after the
+final submission deadline and gallery reveal or after deletion. The game
+takes the one available slot on a Free account. A later owner publication,
+protection change or explicit removal takes precedence over delayed placement.
+The app reuses the hourly authenticated recheck with finite proof batches.
+Early discovery authorizes only the exact verified listing and leaves all
+generic catalog holds on their original schedules.
+
+On `32fdef411`, 790 Jam tests passed with six opt-in cases skipped, and the
+production website build passed. The expanded website suite passed 1,010
+tests with seven opt-in cases skipped through the preceding review revision.
+The focused editor suite passed 155 tests with one existing skip. The browser
+tools matched both the reviewed baseline and `e5f3f3869`.
+
+A disposable PostgreSQL 14 run passed all 24 listing tests using the runtime
+role's grants. A separate authenticated PostgreSQL HTTP fixture passed after
+testing scheduled completion and early deletion through the real Projects
+discovery and Play routes. It checked that a stale custom domain is replaced
+even when the run ID is unchanged and that the same repository's catalog
+release stays held. GitHub and Pages observations used synthetic responses.
+
+Independent GPT-6.2 Astra and GPT-6.2 Sol reviews requested at high reasoning
+checked authority and compatibility. Follow-up corrections add proof after
+the account lock, validate workflow Pages configuration and moderation
+history, scope the early exception to the exact placed listing, and protect
+later manual listing changes. The focused review found no remaining blocker.
+Hosted verification and activation remain pending.
