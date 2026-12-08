@@ -819,7 +819,7 @@ export function JamOrganizer({id}:{id:string}) {
       <Proposal id={id} data={data} onChanged={refresh}/>
       {data.canMaintain&&<ModerationInbox id={id} onChanged={refresh}/>}
       <ApprovedVersions event={event}/>
-      {data.canDeleteJam&&<DeleteJam key={identity} event={event} onDeleted={()=>{setDeletedIdentity(identity);void directory.refresh();}}/>}
+      {data.canDeleteJam&&<DeleteJam key={`delete:${identity}`} event={event} onDeleted={()=>{setDeletedIdentity(identity);void directory.refresh();}}/>}
     </>}
   </>;
 }
@@ -1030,7 +1030,7 @@ export function JamDetail({id}:{id:string}) {
         confirmedByParent={cancelConfirmed} onConfirmed={()=>{if(user)setCancelNotice({id,userId:user.id});}}/>
       <Proposal id={id} data={data} onChanged={refresh}/>
       {user&&<JamAccountTools key={`${identity}:${accountVersion}`} id={id} onModeration={refreshAfterModeration} galleryError={error}/>}
-      {data.canDeleteJam&&<DeleteJam key={identity} event={event} onDeleted={()=>{setDeletedIdentity(identity);void directory.refresh();}}/>}
+      {data.canDeleteJam&&<DeleteJam key={`delete:${identity}`} event={event} onDeleted={()=>{setDeletedIdentity(identity);void directory.refresh();}}/>}
     </div>}
   </>;
 }
