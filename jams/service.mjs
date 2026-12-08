@@ -444,13 +444,12 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     return withDiscoveryDeadline(options.signal,DISCOVERY_TIMEOUT_MS,async scope=>{
       const {states,time,visibility}=await discovery(scope), publications=[];
       for(const state of states.values())for(const {entry,eligibleAt} of publicationEntries(state,time)) {
-        if(visibility.isProjectListingHeld({repositoryId:entry.repository.id,accountId:entry.participantId,
-          commit:entry.publicationReceipt.commit,runId:entry.publicationReceipt.runId,jamReleaseKey:`${state.id}:${entry.revision}`}))continue;
+        const identity={repositoryId:entry.repository.id,repositoryUrl:`https://github.com/${entry.repository.fullName}`,
+          accountId:entry.participantId,pagesUrl:entry.demoUrl,commit:entry.publicationReceipt.commit,runId:entry.publicationReceipt.runId};
+        if(visibility.isProjectListingHeld({...identity,jamReleaseKey:`${state.id}:${entry.revision}`}))continue;
         const titled=entryWithProjectTitle(state,entry);
         publications.push({eventId:state.id,entryRevision:entry.revision,eligibleAt,submittedAt:entry.submittedAt,
-          repositoryId:entry.repository.id,repositoryUrl:`https://github.com/${entry.repository.fullName}`,
-          accountId:entry.participantId,title:titled.title,author:entry.login,pagesUrl:entry.demoUrl,
-          commit:entry.publicationReceipt.commit,runId:entry.publicationReceipt.runId,
+          ...identity,title:titled.title,author:entry.login,
           repositoryTitle:entry.publishDetails?.titleSource==='repository'});
       }
       return publications;

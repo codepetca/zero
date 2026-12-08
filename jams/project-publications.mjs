@@ -19,9 +19,14 @@ export function publicationEligibleAt(state, now) {
     const expected={suspend:'suspended',resume:'active',cancel:'cancelled'};
     const pending=[...operations];
     if(pending.length!==decisions.length)return null;
+    let previousTime=0;
     for(const decision of decisions) {
+      const decisionTime=Date.parse(decision.at);
+      if(!Number.isFinite(decisionTime)||decisionTime<previousTime||decisionTime>deletion)return null;
+      previousTime=decisionTime;
+      const proof=digest({action:decision.action,reason:decision.reason});
       const index=pending.findIndex(operation=>operation.result.status===expected[decision.action]&&operation.actorId===decision.actorId&&
-        operation.acceptedAt===Date.parse(decision.at)&&operation.payloadDigest===digest({action:decision.action,reason:decision.reason}));
+        operation.acceptedAt===decisionTime&&operation.payloadDigest===proof);
       if(index<0)return null;
       pending.splice(index,1);
     }

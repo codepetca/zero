@@ -53,7 +53,8 @@ export async function projectVisibility(snapshot, now, {releaseDeletedEntries=fa
       const exemptions=new Map();
       if(releaseDeletedEntries&&state.moderation.status==='deleted')
         for(const {entry} of publicationEntries(state,now)) {
-          const item={repositoryId:entry.repository.id,accountId:entry.participantId,commit:entry.publicationReceipt.commit,
+          const item={repositoryId:entry.repository.id,repositoryUrl:`https://github.com/${entry.repository.fullName}`,
+            accountId:entry.participantId,pagesUrl:entry.demoUrl,commit:entry.publicationReceipt.commit,
             runId:entry.publicationReceipt.runId,jamReleaseKey:`${id}:${entry.revision}`};
           const candidates=exemptions.get(item.repositoryId)??[];candidates.push(item);exemptions.set(item.repositoryId,candidates);
         }
@@ -74,7 +75,7 @@ export async function projectVisibility(snapshot, now, {releaseDeletedEntries=fa
         if(typeof entry?.repositoryId!=='string'||!ACCOUNT.test(entry.repositoryId))fail(503,'Project visibility is unavailable.');
         const holds=listingHolds.get(entry.repositoryId);
         if(!holds)return false;
-        return !holds.every(candidates=>candidates.some(candidate=>['repositoryId','accountId','commit','runId','jamReleaseKey'].every(key=>candidate[key]===entry[key])));
+        return !holds.every(candidates=>candidates.some(candidate=>Object.keys(candidate).every(key=>candidate[key]===entry[key])));
       },
       isGameJamWinner(repositoryId, ownerId) {
         return !held.has(repositoryId) && winners.has(repositoryId + '/' + ownerId);

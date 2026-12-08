@@ -33,11 +33,11 @@ test('deletion releases only eligible current repositories and respects another 
   await remove(f);
   assert.equal((await projectVisibility(await f.store.snapshot(),f.clock)).isHeld('202'),true);
   const decision=await projectVisibility(await f.store.snapshot(),f.clock,{releaseDeletedEntries:true});
-  const candidate={repositoryId:'202',accountId:'33',commit,runId:'30',jamReleaseKey:`${f.id}:${f.entryRevision}`};
+  const candidate={repositoryId:'202',repositoryUrl:'https://github.com/student/project',accountId:'33',pagesUrl,commit,runId:'30',jamReleaseKey:`${f.id}:${f.entryRevision}`};
   assert.equal(decision.isHeld('202'),true);
   assert.equal(decision.isProjectListingHeld(candidate),false);
   assert.deepEqual(decision.heldProjectListingRepositoryIds(),[]);
-  for(const bad of [{...candidate,jamReleaseKey:undefined},{...candidate,accountId:'34'},{...candidate,runId:'31'},{...candidate,commit:'b'.repeat(40)},{...candidate,jamReleaseKey:`${f.id}:${'b'.repeat(64)}`}])
+  for(const bad of [{...candidate,jamReleaseKey:undefined},{...candidate,accountId:'34'},{...candidate,runId:'31'},{...candidate,pagesUrl:'https://stale-pages.example.org/'},{...candidate,commit:'b'.repeat(40)},{...candidate,jamReleaseKey:`${f.id}:${'b'.repeat(64)}`}])
     assert.equal(decision.isProjectListingHeld(bad),true);
   assert.equal((await f.service.listProjectPublications())[0].eligibleAt,'2030-01-02T12:00:00.000Z');
   assert.equal(await f.service.readPublicPlayEntry(f.id,participant.id),null);
@@ -67,11 +67,17 @@ test('deleted moderation history missing or conflicting with durable operations 
 test('moderation receipts can be reordered by storage without changing eligibility',async()=>{
   const f=await setup();
   await f.service.mutate({id:f.id,actor:maintainer,operationId:'reorder-suspend',action:'suspend',reason:'Review'});
+  f.setTime('2030-01-02T12:01:00Z');
   await f.service.mutate({id:f.id,actor:maintainer,operationId:'reorder-resume',action:'resume',reason:'Clear'});
   await remove(f);
   const state=f.store.records.get(f.id).state;
   state.operations=Object.fromEntries(Object.entries(state.operations).reverse());
   assert.equal((await f.service.listProjectPublications()).length,1);
+
+  const suspend=state.history.findIndex(record=>record.action==='suspend');
+  const resume=state.history.findIndex(record=>record.action==='resume');
+  [state.history[suspend],state.history[resume]]=[state.history[resume],state.history[suspend]];
+  assert.deepEqual(await f.service.listProjectPublications(),[]);
 });
 
 test('withdrawn and suspended before deletion cannot release a publication',async()=>{

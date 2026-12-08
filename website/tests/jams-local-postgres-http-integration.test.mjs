@@ -244,6 +244,12 @@ test('default local authority shares a real PostgreSQL registry across authentic
   const earlierListing={repositoryId:'203',repositoryUrl:'https://github.com/student/other-project',title:'Earlier project',
     author:'student',pagesUrl:'https://student.github.io/other-project/',commit,runId:'2',runCreatedAt:new Date(time-1000)};
   await store.savePublication('33',1,earlierListing);
+  const retiredPagesUrl='https://retired.example.org/';
+  // A listing may already have this run from the site's previous domain.
+  await admin.query(`UPDATE zero_hub_listings.projects SET pages_url=$1 WHERE account_id='33' AND repository_id='202'`,
+    [retiredPagesUrl]);
+  assert.equal((await store.owned('33','202')).runId,runId);
+  assert.equal((await store.owned('33','202')).pagesUrl,retiredPagesUrl);
   const deletedManifest={...manifest,title:'Early deletion',schedule:{registrationOpensAt:at(-hour),registrationClosesAt:at(hour),
     startsAt:at(-hour),submissionsOpenAt:at(0),submissionsCloseAt:at(2*hour),galleryRevealAt:at(3*hour)}};
   response=await postJamProposalResponse(post('creator','/api/jams/proposals',{operationId:'pg-http-early-proposal',manifest:deletedManifest}),options);
@@ -265,6 +271,7 @@ test('default local authority shares a real PostgreSQL registry across authentic
   assert.equal((await promote()).status,'ok');
   assert.equal((await store.owned('33','203')).listed,false);
   assert.equal((await store.owned('33','202')).listed,true);
+  assert.equal((await store.owned('33','202')).pagesUrl,pagesUrl);
   assert.deepEqual((await (await listings()).json()).projects.map(project=>project.id),['202']);
   assert.deepEqual((await (await hub()).json()).releases,[], 'Other catalog records keep the original Jam hold');
   const {hubProjectPageResponse}=await import('../lib/hub-project-page.mjs');

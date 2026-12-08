@@ -82,7 +82,9 @@ export function createHubListingsStore(pool) {
     const adopted = incoming.repositoryTitle === true;
     // New columns are required only for explicit adoption. Legacy publishes
     // remain compatible with the previous display-title schema.
-    if (!jam || order > 0) await client.query(`INSERT INTO ${table}
+    // Jam reconciliation revalidates the current destination even when the
+    // workflow run is already stored. Pages can change domains between runs.
+    await client.query(`INSERT INTO ${table}
       (account_id, repository_id, repository_url, title, author, pages_url, source_commit, run_id, run_created_at${adopted ? ', repository_title, repository_display_title' : ''})
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9${adopted ? ', true, $4' : ''})
       ON CONFLICT (account_id, repository_id) DO UPDATE SET
