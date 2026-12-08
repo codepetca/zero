@@ -113,6 +113,16 @@ then enable it once every serving Jam and Hub reader and writer accepts
 reject these records even after the organizer clears the deadline. Use a
 compatible rollback build once an organizer has saved a late deadline.
 
+Deploy deletion-aware readers and writers before enabling the server-only
+`ZERO_JAMS_DELETE_ENABLED=1` switch. The creator of a Zero-hosted jam can
+delete it from its organizer controls even if the jam is cancelled or their Pro
+grant was revoked. The action writes a terminal `deleted` status and a safety
+operation receipt together in the existing registry. The record stays internal
+to preserve request recovery, rate limits, and project holds until their
+original reveal. GitHub and Pages need no write permissions. Disable the switch
+to stop new deletions. After the first deletion, roll back only to a compatible
+build because earlier registry and Hub visibility readers reject the new status.
+
 An authorized operator supplies the server-only `ZERO_JAMS_PRO_GITHUB_IDS`
 environment value as a comma-separated list of independently verified immutable
 GitHub numeric account IDs. Do not use logins, email addresses, a client-side

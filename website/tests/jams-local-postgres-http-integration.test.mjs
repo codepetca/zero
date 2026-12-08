@@ -8,6 +8,7 @@ import {userInfo} from 'node:os';
 import {readFile} from 'node:fs/promises';
 import zeroApp from '../../extension/src/github-app/config.json' with {type:'json'};
 import contracts from '../../extension/src/sharing/contracts.js';
+import publishDetails from '../../extension/src/project-publish-details.js';
 import {hostedManifest} from '../../jams/test/fixtures.mjs';
 import {POSTGRES_REGISTRY_SCHEMA,POSTGRES_REGISTRY_SEED,freshRegistryEpoch} from '../../jams/postgres-registry.mjs';
 import {hubConfig,newSession} from '../lib/hub-github-auth.mjs';
@@ -37,7 +38,7 @@ test('default local authority shares a real PostgreSQL registry across authentic
   await admin.query(await readFile(new URL('../sql/zerohub-listings.sql',import.meta.url),'utf8'));
   ownsListings=true;
   const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048,privateKeyEncoding:{type:'pkcs8',format:'pem'},publicKeyEncoding:{type:'spki',format:'pem'}});
-  const env={NODE_ENV:'development',ZERO_JAMS_ENABLED:'1',ZERO_JAMS_PRO_GITHUB_IDS:'11',ZERO_JAMS_LOCAL_AUTHORITY:'postgres',ZERO_JAMS_LOCAL_PG_SOCKET:socket,ZERO_JAMS_LOCAL_PG_PORT:port,ZERO_JAMS_LOCAL_PG_DATABASE:'postgres',ZERO_JAMS_LOCAL_PG_USER:userInfo().username,ZERO_JAMS_LOCAL_PG_EPOCH:epoch,
+  const env={NODE_ENV:'development',ZERO_JAMS_ENABLED:'1',ZERO_JAMS_DELETE_ENABLED:'1',ZERO_JAMS_PRO_GITHUB_IDS:'11',ZERO_JAMS_LOCAL_AUTHORITY:'postgres',ZERO_JAMS_LOCAL_PG_SOCKET:socket,ZERO_JAMS_LOCAL_PG_PORT:port,ZERO_JAMS_LOCAL_PG_DATABASE:'postgres',ZERO_JAMS_LOCAL_PG_USER:userInfo().username,ZERO_JAMS_LOCAL_PG_EPOCH:epoch,
     ZERO_JAMS_APP_ID:'5367740',ZERO_JAMS_INSTALLATION_ID:'123',ZERO_JAMS_PRIVATE_KEY:privateKey,ZERO_HUB_ORIGIN:'http://127.0.0.1:3000',ZERO_HUB_GITHUB_CLIENT_ID:zeroApp.clientId,ZERO_HUB_GITHUB_CLIENT_SECRET:'synthetic-client-secret-'.repeat(2),ZERO_HUB_GITHUB_SESSION_SECRET:randomBytes(32).toString('base64url')};
   const actors={creator:{id:11,login:'creator'},owner:{id:4050555,login:'armorup'},student:{id:33,login:'student'}},tokens=new Map();
   const config=hubConfig(env);assert.ok(config);
@@ -69,6 +70,11 @@ test('default local authority shares a real PostgreSQL registry across authentic
     }
     if(url==='https://api.github.com/repos/student/project'&&method==='GET'){assert.ok([`Bearer ${studentToken}`,'Bearer synthetic-installation-token'].includes(auth));return Response.json(repo);}
     if(url==='https://api.github.com/repos/student/other-project'&&method==='GET'){assert.equal(auth,`Bearer ${studentToken}`);return Response.json(otherRepo);}
+    if([publishDetails.DETAILS_PATH,publishDetails.THUMBNAIL_PATH].some(path=>
+      url===`https://api.github.com/repos/student/project/contents/${path}?ref=${commit}`)&&method==='GET'){
+      assert.equal(auth,`Bearer ${studentToken}`);
+      return Response.json({message:'Not Found'},{status:404});
+    }
     if(url==='https://api.github.com/repos/student/project/pages'&&method==='GET'){
       pagesCalls++;
       assert.ok([`Bearer ${studentToken}`,'Bearer synthetic-installation-token'].includes(auth));
@@ -79,7 +85,7 @@ test('default local authority shares a real PostgreSQL registry across authentic
   globalThis.fetch=transport;Date.now=()=>time;
   // Import only after installing the deny-by-default transport: the real shared
   // default manager captures fetch once, without a selector/test manager mock.
-  const {getJamResponse,postJamProposalResponse,postJamActionResponse,postDesktopJamJoinResponse,
+  const {getJamsResponse,getJamResponse,postJamProposalResponse,postJamActionResponse,postDesktopJamJoinResponse,
     desktopJamProjectChangeResponse,getDesktopJamJoinResponse,postDesktopJamSubmitResponse}=await import('../lib/jams-http.mjs');
   const {catalogResponse}=await import('../lib/sharing-catalog.mjs');
   const {hubPublicListingsResponse}=await import('../lib/hub-listings-http.mjs');
@@ -165,7 +171,7 @@ test('default local authority shares a real PostgreSQL registry across authentic
   assert.equal((await pick('owner')).status,403);
   response=await choices('creator');assert.equal(response.status,200);
   assert.deepEqual((await response.json()).winnerSelection,{currentRevision:null,entries:[
-    {participantId:'33',revision:entryRevision,title:'project',login:'student',demoUrl:'https://student.github.io/project/'}]});
+    {participantId:'33',revision:entryRevision,title:'Project',login:'student',demoUrl:'https://student.github.io/project/'}]});
   const beforePick=(await (await jam()).json()).event;
   response=await pick('creator');assert.equal(response.status,200,await response.clone().text());
   const picked=await response.json();assert.equal(picked.status,'winner-selected');
@@ -196,6 +202,25 @@ test('default local authority shares a real PostgreSQL registry across authentic
   response=await jam();assert.equal(response.status,503);response=await hub();assert.equal(response.status,503);
   await admin.query('ALTER TABLE zero_jams_registry_poc_outage RENAME TO zero_jams_registry_poc');
   response=await jam();assert.equal(response.status,200);
+
+  const remove=actor=>postJamActionResponse(post(actor,action,{operationId:'pg-http-delete-0001',action:'delete-jam'}),id,options);
+  assert.equal((await remove('student')).status,403);
+  assert.equal((await remove('owner')).status,403);
+  const organizerCookie=sessions.creator.cookie.split(';')[0];
+  const browse=()=>getJamsResponse(new Request(config.origin+'/api/jams?view=summaries',{headers:{Cookie:organizerCookie}}),options);
+  assert.deepEqual((await (await browse()).json()).hosted.map(jam=>jam.id),[id]);
+  response=await remove('creator');assert.equal(response.status,200,await response.clone().text());
+  const deletion=await response.json();
+  assert.equal(deletion.status,'deleted');
+  assert.deepEqual(await (await remove('creator')).json(),deletion);
+  assert.equal((await jam()).status,404);
+  const directory=await (await browse()).json();
+  assert.deepEqual(directory.events,[]);
+  assert.deepEqual(directory.hosted,[]);
+  assert.equal((await getDesktopJamJoinResponse(desktopRequest('GET','join'),id,options)).status,404);
+  assert.equal((await persisted()).moderation.status,'deleted');
+  assert.equal((await (await listings()).json()).projects.length,1);
+
   await admin.query('UPDATE zero_jams_registry_poc SET epoch=$1 WHERE singleton=1',['f'.repeat(24)]);
   response=await jam();assert.equal(response.status,503);response=await hub();assert.equal(response.status,503);
   assert.equal(blocked,0,'No Git registry or other unapproved provider transport was called');

@@ -94,5 +94,6 @@ export async function createJamRuntime({env = process.env, fetchImpl = fetch,
     pagesBindingReader:selectJamPagesBinding({env,reader:pagesBindingReader ?? createJamPagesRuntimeReader({env,fetchImpl,now})}),
     canCreateJam:id=>hasManualJamPro(id,env),maintainerIds:config.maintainerIds, now,
     scheduleEditsEnabled:env.ZERO_JAMS_SCHEDULE_EDIT_ENABLED==='1',
-    lateSubmissionEditsEnabled:env.ZERO_JAMS_LATE_SUBMISSION_EDIT_ENABLED==='1'});
+    lateSubmissionEditsEnabled:env.ZERO_JAMS_LATE_SUBMISSION_EDIT_ENABLED==='1',
+    jamDeletionEnabled:env.ZERO_JAMS_DELETE_ENABLED==='1'});
 }

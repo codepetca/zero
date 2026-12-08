@@ -95,7 +95,8 @@ export function validateState(state, id, limit = LIMITS, {enforceReserve=true} =
     const hosted=state.hosting==='zero';
     if (state.schema !== 1 || state.id !== id || !ID.test(id) || (hosted? !HOSTED_ID.test(id)||state.repositoryId!==null : Object.hasOwn(state,'hosting')||HOSTED_ID.test(id)||state.repositoryId!==id.slice(4))) throw Error();
     actorIdentity(state.creator);
-    if (!Array.isArray(state.proposals) || !state.proposals.length || state.proposals.length > limit.proposals || !object(state.registrations) || !object(state.entries) || !object(state.operations) || !Array.isArray(state.history) || !['active','suspended','cancelled'].includes(state.moderation?.status)) throw Error();
+    if (!Array.isArray(state.proposals) || !state.proposals.length || state.proposals.length > limit.proposals || !object(state.registrations) || !object(state.entries) || !object(state.operations) || !Array.isArray(state.history) || !['active','suspended','cancelled','deleted'].includes(state.moderation?.status)) throw Error();
+    if (state.moderation.status==='deleted'&&!hosted) throw Error();
     const counts=operationCounts(state);
     if (Object.keys(state.registrations).length > limit.participants || counts.ordinary > limit.operations || counts.safety > safetySlots(limit) || Buffer.byteLength(JSON.stringify(state)) > (enforceReserve?stateBudget(state,limit):limit.stateBytes)) throw Error();
     for (const proposal of state.proposals) {

@@ -256,7 +256,15 @@ public reason, even after Pro access ends; cancellation preserves existing
 project holds until the scheduled reveal. Maintainers retain moderation controls;
 historical proposals retain their review records; creators cannot self-cancel historical manually approved
 jams. The official Zero page presents the accepted details and
-participation link. The earlier creator-hosted website preparation and submission
+participation link. The creator of a Zero-hosted jam can also choose
+**Delete this jam** in Game Jam organizer tools or on the App Jam page, including
+after cancellation or the end of Pro access. After confirmation, the jam
+disappears from Your jams and discovery, and links to the jam and its gallery
+become unavailable. Deletion closes participation, frees its active hosting
+slot and removes any associated winner badge. Participants keep their GitHub
+repositories and published sites. Existing project visibility holds expire at
+the scheduled gallery opening. Zero retains internal records for those holds
+and accepted request receipts. The earlier creator-hosted website preparation and submission
 path is retained in source but temporarily unavailable for new proposals; existing
 records remain readable. The website shows **Register now**, **Rejoin in Zero**,
 or a project action according to the signed-in entrant's state. Students join,

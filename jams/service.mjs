@@ -18,6 +18,8 @@ function taggedProjection(result,revision) {
 }
 
 import {requestPayload,requestDigest,legacyRequestDigest,REVIEW,MODERATION,SAFETY,GAME_PROJECT_ACTIONS} from './requests.mjs';
+const isDeleted = state => state?.moderation.status==='deleted';
+const ownsHostedJam = (state,actor) => state?.hosting==='zero'&&actor?.id===state.creator.id;
 const operationKey = (actor,id) => `${actor.id}:${id}`;
 const DISCOVERY_TIMEOUT_MS=18_000;
 const discoveryUnavailable=()=>fail(503,'Project visibility is unavailable.');
@@ -175,7 +177,7 @@ function updatedJamSchedule(schedule,changes,time) {
   return result;
 }
 
-export function createJamService({store,verifySource,verifyRepository,pagesBindingReader,maintainerIds=[],now=Date.now,limits={},canCreateJam=()=>false,scheduleEditsEnabled=false,lateSubmissionEditsEnabled=false}={}) {
+export function createJamService({store,verifySource,verifyRepository,pagesBindingReader,maintainerIds=[],now=Date.now,limits={},canCreateJam=()=>false,scheduleEditsEnabled=false,lateSubmissionEditsEnabled=false,jamDeletionEnabled=false}={}) {
   if (!store?.snapshot || !store?.compareAndSwap || typeof verifySource !== 'function') fail(503,'ZeroJams is unavailable.');
   if (typeof canCreateJam!=='function') fail(503,'Jam creation access is unavailable.');
   if (store.transact!==undefined&&typeof store.transact!=='function') fail(503,'ZeroJams is unavailable.');
@@ -311,12 +313,12 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
   }
   const jamEndTime=({galleryRevealAt,submissionsCloseAt})=>Date.parse(galleryRevealAt||submissionsCloseAt);
   function occupiesOrganizerSlot(state,time) {
-    if(state.moderation.status==='cancelled')return false;
+    if(isDeleted(state)||state.moderation.status==='cancelled')return false;
     const current=state.accepted||state.proposals.at(-1);
     if(!state.accepted&&!['submitted','changes-requested'].includes(current.status))return false;
     return time<jamEndTime(current.manifest.schedule);
   }
-  const canCancelOwnJam=(state,actor)=>state?.hosting==='zero'&&state.creator.id===actor.id&&state.accepted?.approvalMode===PRO_AUTO_APPROVAL;
+  const canCancelOwnJam=(state,actor)=>ownsHostedJam(state,actor)&&state.accepted?.approvalMode===PRO_AUTO_APPROVAL;
   function ownsEditableGameJam(state,actor) {
     return !!actor&&canCancelOwnJam(state,actor)&&state.accepted.manifest.type==='game'&&state.moderation.status==='active';
   }
@@ -366,7 +368,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
       if(scope==='proposals')await assertCreationAccess(actor.id);
       if(scope==='proposals'&&state?.operations[operationKey(actor,op)])recover(state,actor,op,payloadDigest);
       const time=currentTime(now),stamp=new Date(time).toISOString();
-      if(!state&&!create)fail(404,'Jam not found.');
+      if(isDeleted(state)||!state&&!create)fail(404,'Jam not found.');
       if(!state&&create)await assertCreationRate(snapshot,actor,time);
       if(!state&&(await ids(snapshot)).length>=bound.events)fail(429,'The jam pilot is at event capacity.');
       const next=state?structuredClone(state):{...initial(id,actor,null,stamp),hosting:'zero'};
@@ -378,7 +380,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
             if(!canHostRemoveEntry(next,actor,time))fail(403,'Hosts can remove entries from their own jam once its gallery opens.');
             // Leave room for a maintainer to suspend and cancel the event.
             if(counts.safety>=limit-2)fail(429,'A Zero maintainer must handle further entry removals for this jam.');
-          } else if(!(safetyAction==='cancel'&&canCancelOwnJam(next,actor)))fail(403,'A Zero maintainer must perform this action.');
+          } else if(!(safetyAction==='cancel'&&canCancelOwnJam(next,actor))&&safetyAction!=='delete-jam')fail(403,'A Zero maintainer must perform this action.');
         }
         if(counts.safety>=limit)fail(429,'Reserved safety moderation capacity is exhausted. Operator intervention is required.');
       } else {
@@ -450,7 +452,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
   // reachability are separate checks performed when someone opens a destination.
   function galleryCandidates(state,{time,visibility}) {
     const schedule=state?.accepted?.manifest.schedule;
-    if(!schedule || schedule.galleryRevealAt && time<Date.parse(schedule.galleryRevealAt))return [];
+    if(isDeleted(state)||!schedule || schedule.galleryRevealAt && time<Date.parse(schedule.galleryRevealAt))return [];
     return Object.values(state.entries).map(history=>history.at(-1)).filter(entry=>
       entry?.status==='active' && state.registrations[entry.participantId]?.status==='joined' &&
       !visibility.isHeld(entry.repository.id) && (Object.hasOwn(entry.repository,'commit') || onTimePages(state,entry))
@@ -503,7 +505,8 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
       ...(winner?.revision===entry.revision && winner?.participantId===participantId?{winner:true}:{})};
   }
   async function pageDiscovery(scope,eventId,{offset,revision,validUntil,notBefore},cardsView) {
-    const initial=await discovery(scope);
+    const initial=await discovery(scope),state=initial.states.get(eventId);
+    if(isDeleted(state))fail(404,'Jam not found.');
     if(revision!==undefined&&revision!==initial.revision||notBefore!==undefined&&initial.time<notBefore)
       fail(409,'The gallery changed. Restart loading its pages.');
     // Time can change global holds without a Git write, including those recorded
@@ -515,7 +518,6 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     }
     if(validUntil!==undefined&&(validUntil!==horizon||validUntil!==null&&initial.time>=validUntil))
       fail(409,'The gallery changed. Restart loading its pages.');
-    const state=initial.states.get(eventId);
     const gameCards=cardsView && (state?.accepted??state?.proposals.at(-1))?.manifest.type==='game';
     const candidates=gameCards?publicGameEntries(state,initial):galleryCandidates(state,initial);
     const size=gameCards?GAME_GALLERY_PAGE_SIZE:8;
@@ -541,7 +543,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     if(directory)return {...initial,pagesEligible,pagesUnverified};
     const candidates=new Map();
     for(const [id,state] of initial.states) {
-      if(!state?.accepted||eventId!==undefined&&id!==eventId||eventId===undefined&&state.moderation.status!=='active')continue;
+      if(isDeleted(state)||!state?.accepted||eventId!==undefined&&id!==eventId||eventId===undefined&&state.moderation.status!=='active')continue;
       const schedule=state.accepted.manifest.schedule;
       if(!schedule.galleryRevealAt||initial.time<Date.parse(schedule.galleryRevealAt))continue;
       for(const history of Object.values(state.entries)) {
@@ -585,6 +587,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     const events=[],proposals=[],hosted=[],canMaintain=!!actor&&maintainers.has(actor.id);
     const {states,time,visibility,pagesEligible,pagesUnverified,galleriesDeferred,revision}=await publicDiscovery(scope,{directory});
     for(const [id,state] of states) {
+      if(isDeleted(state))continue;
       if(state?.accepted&&state.moderation.status==='active'){
         const event=summary(state,time,visibility,{pagesEligible,pagesUnverified});
         if(directory||galleriesDeferred)delete event.entries;
@@ -679,7 +682,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     if(typeof id!=='string'||!ID.test(id))fail(400,'Invalid jam ID.');
     return withDiscoveryDeadline(signal,DISCOVERY_TIMEOUT_MS,async scope=>{
       const {states,time,visibility,revision}=await discovery(scope),state=states.get(id);
-      if(!state)fail(404,'Jam not found.');
+      if(!state||isDeleted(state))fail(404,'Jam not found.');
       const moderationEntries=summary(state,time,visibility,{moderation:true}).entries.sort(participantOrder);
       scope.check();
       return taggedProjection({moderationEntries},revision);
@@ -691,6 +694,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     const {signal}=readOptions(options);
     return withDiscoveryDeadline(signal,DISCOVERY_TIMEOUT_MS,async scope=>{
       const {state}=await load(id,undefined,scope);
+      if(isDeleted(state))fail(404,'Jam not found.');
       if(!state||state.creator.id!==actor.id)fail(403,'Only the host can pick a winner.');
       const time=currentTime(now);
       if(!canPickGameJamWinner(state,time))fail(409,'Pick a winner after submissions close for an active Game Jam.');
@@ -717,7 +721,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     const entryParticipants=overview?new Set():discoveryResult.entryParticipants;
     const state=states.get(id),canMaintain=!!actor&&maintainers.has(actor.id);
     const authorized=state&&!!actor&&(state.creator.id===actor.id||canMaintain);
-    if(!state||!state.accepted&&!authorized)fail(404,'Jam not found.');
+    if(!state||isDeleted(state)||!state.accepted&&!authorized)fail(404,'Jam not found.');
     const registration=actor&&state.registrations[actor.id]||null;
     const entryHistory=actor&&state.entries[actor.id];
     const latestEntry=entryHistory?.at(-1);
@@ -758,14 +762,15 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     })):null;
     const checkpointProgress=checkpoint&&registration?.status==='joined'?progressFor(actor.id):null;
     const canOpenOrganizer=!!actor&&actor.id===state.creator.id&&(state.accepted||state.proposals.at(-1))?.manifest.type==='game';
-    const result=taggedProjection({event,...(galleryCards?{galleryCards,galleryPage}:{}),...(canOpenOrganizer?{canOpenOrganizer:true}:{}),...(organizerProgress?{organizerProgress}:{}),...(checkpointProgress?{checkpointProgress}:{}),registration:structuredClone(registration),entry:structuredClone(entryWithProjectTitle(state,entry)),...(projectNames?{projectNames}:{}),canMaintain,...joinAvailability,...(canHostRemove?{canHostRemoveEntry:true}:{}),...(canPickWinner?{canPickWinner}:{}),...(canEditSchedule?{canEditSchedule}:{}),...(canEditLateSubmissions?{canEditLateSubmissions}:{}),...(canMaintain&&!overview?{moderationEntries}:{}),...(proposal?{proposal:structuredClone(proposal)}:{})},revision);
+    const canDeleteJam=jamDeletionEnabled&&ownsHostedJam(state,actor);
+    const result=taggedProjection({event,...(canDeleteJam?{canDeleteJam}:{}),...(galleryCards?{galleryCards,galleryPage}:{}),...(canOpenOrganizer?{canOpenOrganizer:true}:{}),...(organizerProgress?{organizerProgress}:{}),...(checkpointProgress?{checkpointProgress}:{}),registration:structuredClone(registration),entry:structuredClone(entryWithProjectTitle(state,entry)),...(projectNames?{projectNames}:{}),canMaintain,...joinAvailability,...(canHostRemove?{canHostRemoveEntry:true}:{}),...(canPickWinner?{canPickWinner}:{}),...(canEditSchedule?{canEditSchedule}:{}),...(canEditLateSubmissions?{canEditLateSubmissions}:{}),...(canMaintain&&!overview?{moderationEntries}:{}),...(proposal?{proposal:structuredClone(proposal)}:{})},revision);
     return page?Object.defineProperty(result,JAM_PAGE_METADATA,{value:pageMetadata}):result;
   }
   async function repoLightState(id,actor,signal) {
     actor=actorIdentity(actor);
     return withDiscoveryDeadline(signal,DISCOVERY_TIMEOUT_MS,async scope=>{
       const {state}=await load(id,undefined,scope);
-      if(!state||state.hosting!=='zero'||state.accepted?.manifest.type!=='game')fail(404,'Game Jam not found.');
+      if(!state||isDeleted(state)||state.hosting!=='zero'||state.accepted?.manifest.type!=='game')fail(404,'Game Jam not found.');
       if(state.creator.id!==actor.id)fail(403,'Only the organizer can review reports.');
       return state;
     });
@@ -874,7 +879,11 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
       if(rejected&&previous)fail(503,'Official request history is inconsistent.');
       if(rejected||previous)return rejected||previous;
     }
-    if(!before)fail(404,'Jam not found.');
+    if(!before||isDeleted(before))fail(404,'Jam not found.');
+    if(action==='delete-jam') {
+      if(!ownsHostedJam(before,actor))fail(403,'Only the creator of a Zero-hosted jam can delete it.');
+      if(!jamDeletionEnabled)fail(503,'Jam deletion is unavailable.');
+    }
     if(desktopLeave) {
       requireGameProjectManagement(before,actor,currentTime(now));
       if(!payload.participationRevision)fail(400,'Review this Game Jam before leaving.');
@@ -942,6 +951,13 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
       verified={repository:current};
     }
     return commitLoop(id,actor,op,payloadDigest,(next,time,stamp)=>{
+      if(action==='delete-jam') {
+        if(!ownsHostedJam(next,actor))fail(403,'Only the creator of a Zero-hosted jam can delete it.');
+        // Preserve operation receipts and the original schedule's repository holds.
+        next.moderation={status:'deleted',reason:'',updatedAt:stamp};
+        next.history.push({action,actorId:actor.id,at:stamp});
+        return {status:'deleted'};
+      }
       if(action==='edit-schedule') {
         if(!scheduleEditsEnabled)fail(503,'Jam schedule editing is unavailable.');
         if(!ownsEditableGameJam(next,actor))fail(403,'Only the organizer of an active Zero-hosted Game Jam can edit its schedule.');

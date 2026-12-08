@@ -15,6 +15,7 @@ export default function JamRules() {
     <h2>Approval and timing</h2><p>New Pro jams are automatically approved. You can have up to {LIMITS.activeJams} active jams at a time. Each jam counts until its gallery opens, including while suspended. Cancelling a jam frees its slot. Maintainers can moderate jams.</p>
     <h2>Play Jams</h2><p>Once the gallery opens, anyone can play the released games from the jam page.</p>
     <h2>Game Jam winners</h2><p>After submissions close, the host can choose a winner from the submitted games and change their choice later. Once the gallery opens, it marks the winning game. A matching published app on ZeroHub also shows a Game Jam winner badge.</p>
+    {process.env.ZERO_JAMS_DELETE_ENABLED==='1'&&<><h2>Deleting your jam</h2><p>To delete a jam you created on Zero, open <strong>Edit</strong> on its Game Jam page, or go to the bottom of its App Jam page. Choose <strong>Delete this jam</strong> and confirm. Deletion removes the jam and its gallery from ZeroJams. Participants keep their GitHub projects and published sites. Any project visibility holds last until the scheduled gallery opening.</p></>}
     <h2>Removing a jam entry</h2><p>Once the gallery opens, the host can remove entries from their own jam and give a reason the participant can see. Removing the winning entry also removes its winner badge. Zero maintainers can remove entries at any time and handle removals for suspended or cancelled jams.</p>
     <p><Link href="/hub/jams">Back to ZeroJams</Link></p>
   </JamShell>;
