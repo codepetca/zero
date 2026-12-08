@@ -15642,3 +15642,31 @@ with six optional database tests skipped. Both independent reviewers checked
 `1f77430b5` against the editor-first merge. Browser join remains available,
 verified publications retain retry and winner eligibility, and the production
 Neon authority receives the schedule-edit switch.
+
+## Zero-hosted jam deletion — 2026-12-08
+
+The creator can delete a Game Jam from **Edit → Delete this jam** or use the
+same action on an App Jam page. Deletion closes participation and removes the
+jam from discovery, direct views, Play, and any associated winner badge.
+Participants keep their GitHub repositories and published sites. Existing
+visibility holds last until the scheduled reveal. The registry retains the
+terminal record and accepted request receipts.
+
+On `0412cbd30`, the local Jam suite passed 768 tests with six opt-in tests
+skipped. The authenticated HTTP flow separately passed against disposable
+PostgreSQL 14, including owner authorization, idempotency, the private
+confirmation after deletion, and unchanged project listings. Chromium with
+synthetic account and Jam responses passed keyboard confirmation, same-request
+retry after a lost response, mobile App Jam deletion recovery after reload,
+and unavailable links for other visitors. Website TypeScript and production
+build passed. The browser tools matched both the reviewed baseline and base
+`4dbf600ee`.
+
+Independent GPT-6.2 Astra and GPT-6.2 Sol reviews requested at high reasoning
+checked the authorization and compatibility paths. Corrections preserve the
+original raw byte limits, make space for one terminal write even after ordinary
+moderation fills its reserve, recover older request fences, and confirm a
+committed deletion after the creator reloads. The focused review of the
+corrected revision found no remaining issue. Every serving Jam and Hub reader
+must support the record before enabling `ZERO_JAMS_DELETE_ENABLED`.
+Hosted verification and activation remain pending.
