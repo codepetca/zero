@@ -16,6 +16,8 @@ jobs:
     if: needs.scope.outputs.browser == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    env:
+      ZERO_CI_PIN_BROWSER_MAVEN_RANGES: '1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -49,7 +51,7 @@ jobs:
             .verification/web-export-checks/cache/artifacts
             .verification/web-export-checks/cache/maven-home
             .verification/web-export-checks/cache/compatibility-artifacts
-          key: webfx-v1-${{ runner.os }}-${{ runner.arch }}-jdk21-${{ hashFiles('package-lock.json', 'student-template/pom.xml', 'student-template/.mvn/**', 'extension/src/web-export/**') }}
+          key: webfx-v2-${{ runner.os }}-${{ runner.arch }}-jdk21-${{ hashFiles('package-lock.json', 'student-template/pom.xml', 'student-template/.mvn/**', 'extension/src/web-export/**', 'scripts/ci-browser-maven-metadata.mjs') }}
       - name: Cache older Coin Game compiler downloads
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         continue-on-error: true
@@ -59,7 +61,7 @@ jobs:
             .verification/older-coin-game/cache/*/*/artifacts
             .verification/older-coin-game/cache/*/*/maven-home
             .verification/older-coin-game/cache/*/*/compatibility-artifacts
-          key: older-coin-v1-${{ runner.os }}-${{ runner.arch }}-jdk21-${{ hashFiles('scripts/older-coin-game-fixture.mjs', 'scripts/browser-tools-baseline.json') }}
+          key: older-coin-v2-${{ runner.os }}-${{ runner.arch }}-jdk21-${{ hashFiles('scripts/older-coin-game-fixture.mjs', 'scripts/browser-tools-baseline.json', 'scripts/ci-browser-maven-metadata.mjs') }}
       - name: Build and play the shipped Coin Game through the candidate editor builder
         run: npm run verify:older-coin-game
       - name: Real WebFX compiles and browser behavior

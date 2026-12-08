@@ -8,6 +8,7 @@ import upgrade from '../extension/src/project-builder-upgrade.js';
 import {readBuilderTreeSync} from './prepare-project-builder.mjs';
 import {projectBuilderAssetBytes} from './prepare-extension-assets.mjs';
 import {fixtureVersion, playCoinGame, prepareCoinGame} from './older-coin-game-fixture.mjs';
+import {seedMavenRangeMetadata} from './ci-browser-maven-metadata.mjs';
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const cacheRoot = path.join(repo, '.verification/older-coin-game/cache');
@@ -20,9 +21,17 @@ export async function verifyCopies({work, extensionPath, report, build, play = p
   const releasedHash = savedHash(fixture);
   const candidate = await upgrade.loadBundledBuilder(extensionPath);
   const host = projectBuilder.createProjectBuilder({isTrusted: () => true, extensionPath});
-  const exportProject = build ?? (projectRoot => host.ensureValidatedExport({
-    projectRoot, cacheRoot, explicitAction: true, onProgress: message => console.log(message),
-  }));
+  const exportProject = build ?? (async projectRoot => {
+    if (process.env.ZERO_CI_PIN_BROWSER_MAVEN_RANGES === '1') {
+      const saved = await projectBuilder.readSavedBuilder(projectRoot);
+      const builderCache = projectBuilder._test.builderCacheRoot(cacheRoot, saved, process.platform);
+      const catalogue = saved.files.find(file => file.path === 'src/web-export/compatibility/maven-artifacts.json');
+      await seedMavenRangeMetadata(path.join(builderCache, saved.manifest.closureSha256, 'repository'), JSON.parse(catalogue.bytes));
+    }
+    return host.ensureValidatedExport({
+      projectRoot, cacheRoot, explicitAction: true, onProgress: message => console.log(message),
+    });
+  });
   async function buildAndPlay(root, expectedHash, row, allowUpdate) {
     row.build = 'Failed';
     let result;
