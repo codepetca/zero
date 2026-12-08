@@ -20,6 +20,7 @@ type Presentation = {id:string;sourceCommit:string;image?:string;description?:st
 type PublishedProject = {playRef?:string;sourceRef?:string;id:string; title:string; author:string; repositoryUrl:string; identity:string; thumbnail?:string; opens?:number; stars?:number|null; issuesEnabled?:boolean|null; gameJamWinner?:boolean; site?:ProjectFeedback['site']};
 type GalleryAllowance = {maintained:string[];releases:string[]};
 type PlayResult = {state:'observed';url?:string;site:ProjectFeedback['site']}|{state:'hidden'|'quarantined'};
+const blocksCard=(result:PlayResult|undefined)=>result?.state==='hidden'||result?.state==='quarantined';
 const PROJECT_REFRESH_INTERVAL = 60_000;
 const DIRECTORY_REFRESH_INTERVAL = 40_000;
 const PROJECT_REQUEST_ERROR = 'The shared catalog is unavailable. Try again shortly.';
@@ -176,29 +177,32 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
       let expiresAt;
       if (discovery.verifiedForMs!==undefined && typeof window!=='undefined') {
         const navigation=performance.getEntriesByType('navigation')[0];
-        // Include document transport and hydration when the browser began this
-        // page load. Projects links disable prefetch on client navigation.
-        const started=navigation?.name===window.location.href ? navigation.startTime : performance.now();
-        expiresAt=started+discovery.verifiedForMs;
+        // A document load includes its transport time. On a client transition,
+        // measure a new database read because this payload's start is unknown.
+        if (navigation?.name.split('#',1)[0]!==window.location.href.split('#',1)[0]) return null;
+        expiresAt=navigation.startTime+discovery.verifiedForMs;
+        if (expiresAt<=performance.now()) return null;
       }
       return {key:catalogKey,refresh,discovery,error:'',expiresAt};
     }
     catch { return {key:catalogKey,refresh,discovery:null,error:PROJECT_REQUEST_ERROR}; }
   });
   const directoryQueryLoaded = useRef<string>(undefined);
-  const [catalogResult,setCatalogResult] = useState<{key:string;refresh:number;discovery:Discovery|null;error:string;restart?:boolean;expiresAt?:number}|null>(initialCatalog);
+  const [catalogResult,setCatalogResult] = useState<{key:string;refresh:number;discovery:Discovery|null;error:string;restart?:boolean;expiresAt?:number;settledRefresh?:number}|null>(initialCatalog);
   const [playResult,setPlayResult] = useState<{key:string;items:Record<string,{refresh:number; result:PlayResult}>}|null>(null);
   const playItems = playResult?.key===catalogKey ? playResult.items : {};
   const currentCatalog = catalogResult?.key===catalogKey ? catalogResult : null;
   const catalogRefresh = currentCatalog?.refresh;
+  const settledRefresh = currentCatalog?.settledRefresh ?? catalogRefresh;
   const currentPlayItem=(ref:string)=>{
     const observation=playItems[ref];
     return observation?.refresh===catalogRefresh ? observation?.result : undefined;
   };
-  const visiblePlayItem=(item:{playRef?:string})=>{
-    const state=item.playRef ? currentPlayItem(item.playRef)?.state : undefined;
-    return state!=='hidden'&&state!=='quarantined';
+  const visibilityPlayItem=(ref:string)=>{
+    const previous=playItems[ref]?.result;
+    return useDirectory && blocksCard(previous) ? previous : currentPlayItem(ref);
   };
+  const visiblePlayItem=(item:{playRef?:string})=>!item.playRef || !blocksCard(visibilityPlayItem(item.playRef));
   const discovery = currentCatalog?.discovery ?? null;
   const catalog = discovery?.catalog || null;
   const error = catalogResult?.key===catalogKey ? catalogResult.error || (discovery && !catalog ? 'The shared catalog is unavailable. Try again shortly.' : '') : '';
@@ -226,14 +230,14 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
         }
         if (useDirectory && response.status===202) {
           if (active) setCatalogResult(previous=>previous?.key===catalogKey && previous.discovery
-            ? {...previous,refresh} : {key:catalogKey,refresh,discovery:null,error:'Projects are still being checked. Try again shortly.'});
+            ? {...previous,settledRefresh:refresh} : {key:catalogKey,refresh,discovery:null,error:'Projects are still being checked. Try again shortly.'});
           return false;
         }
         if (!response.ok) throw new Error(PROJECT_REQUEST_ERROR);
         const data = checkedDiscovery(await response.json(),validateEarlyProjects,!!pageUrl);
         if (active) {
           if (useDirectory) directoryQueryLoaded.current=catalogKey;
-          const expiresAt=data.verifiedForMs===undefined ? undefined : started+data.verifiedForMs;
+          const expiresAt=!useDirectory || data.verifiedForMs===undefined ? undefined : started+data.verifiedForMs;
           if (expiresAt!==undefined && expiresAt<=performance.now()) throw new Error(PROJECT_REQUEST_ERROR);
           setCatalogResult({key:catalogKey,refresh,discovery:data,error:'',expiresAt});
         }
@@ -241,8 +245,7 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
       };
       try {
         if (!useDirectory) {
-          const started=performance.now();
-          await acceptPage(await loadPage(pageUrl||(practiceOnly?'/api/hub/discovery?practice=1':'/api/hub/discovery')),started);
+          await acceptPage(await loadPage(pageUrl||(practiceOnly?'/api/hub/discovery?practice=1':'/api/hub/discovery')),0);
           return;
         }
         const pendingOnServer = initialProjectCheck && catalogGeneration.current.value===0;
@@ -308,7 +311,7 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
   const metricIds = showDiscoveryCards ? '' : [...(projectPage?projects:visibleProjects).map(project=>project.id),
     ...(projectPage?releases:visibleReleases).filter(release=>release.status==='available').map(release=>release.id)].join(',');
   const quarantined = [...projects,...releases].some(item=>
-    item.playRef && currentPlayItem(item.playRef)?.state==='quarantined');
+    item.playRef && visibilityPlayItem(item.playRef)?.state==='quarantined');
   const playRefs = projectPage ? [...new Set([...projects,...releases].map(item=>item.playRef).filter(validPlayRef))].join(',') : '';
   useEffect(()=>{
     if (projectPage) {
@@ -339,7 +342,7 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
       revalidating.current=false;
   },[catalogResult,catalogKey,projectPage,feedbackIds,practiceOnly,requiresGalleryCheck,feedbackResult,feedbackKey]);
   useEffect(()=>{
-    if(!projectPage || catalogRefresh!==refresh || restartPage)return;
+    if(!projectPage || settledRefresh!==refresh || restartPage)return;
     let timer:ReturnType<typeof setTimeout>|undefined;
     const schedule=()=>{
       clearTimeout(timer);
@@ -352,7 +355,7 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
     };
     document.addEventListener('visibilitychange',resume);
     return()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',resume);};
-  },[projectPage,catalogKey,catalogRefresh,refresh,restartPage,useDirectory]);
+  },[projectPage,catalogKey,settledRefresh,refresh,restartPage,useDirectory]);
   useEffect(()=>{
     if (!playRefs || catalogRefresh===undefined) return;
     const controller=new AbortController();
@@ -363,9 +366,12 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
     const expiryTimers:ReturnType<typeof setTimeout>[]=[];
     const stop=()=>{controller.abort();expiryTimers.forEach(clearTimeout);};
     let running=0;
-    const update=(ref:string,result:PlayResult)=>{
-      if(!controller.signal.aborted)setPlayResult(previous=>({key:catalogKey,
-        items:{...(previous?.key===catalogKey?previous.items:{}),[ref]:{refresh:catalogRefresh,result}}}));
+    const update=(ref:string,result:PlayResult,verified=true)=>{
+      if(!controller.signal.aborted)setPlayResult(previous=>{
+        const items=previous?.key===catalogKey?previous.items:{};
+        if (useDirectory && !verified && blocksCard(items[ref]?.result)) return previous;
+        return {key:catalogKey,items:{...items,[ref]:{refresh:catalogRefresh,result}}};
+      });
     };
     const load=()=>{
       while (!controller.signal.aborted && running<2 && pending.length) {
@@ -389,7 +395,7 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
           const remaining=Number.isFinite(data.freshForMs)?Math.min(30_000,data.freshForMs)-(performance.now()-started):0;
           update(ref,remaining>0?{...observation,url:target.href}:observation);
           if (remaining>0) expiryTimers.push(setTimeout(()=>update(ref,observation),remaining));
-        }).catch(()=>update(ref,{state:'observed',site:{status:'unknown'}})).finally(()=>{running--;load();});
+        }).catch(()=>update(ref,{state:'observed',site:{status:'unknown'}},false)).finally(()=>{running--;load();});
       }
     };
     const enqueue=(ref:string)=>{
@@ -411,8 +417,11 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
       load();
     },{rootMargin:'200px'});
     document.querySelectorAll('[data-hub-play-ref]').forEach(card=>observer.observe(card));
+    // A suppressed card has no element for the observer to find.
+    if (useDirectory) refs.filter(ref=>blocksCard(playItems[ref]?.result)).forEach(enqueue);
+    load();
     return()=>{observer.disconnect();stop();};
-  },[catalogKey,catalogRefresh,playRefs]);
+  },[catalogKey,catalogRefresh,playRefs,useDirectory]);
   useEffect(()=>{
     if ((!feedbackIds||practiceOnly)&&!requiresGalleryCheck) return;
     const controller=new AbortController();
