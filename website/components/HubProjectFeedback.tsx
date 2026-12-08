@@ -6,15 +6,15 @@ import {Icon} from './Icon';
 import styles from '@/app/hub/hub.module.css';
 export type ProjectFeedback={id:string;kind:'game'|'library';repositoryUrl:string;stars:number|null;issuesEnabled:boolean|null;site:{status:'reachable'|'unreachable'|'unknown'|'not-checked';checkedAt?:string}};
 type Props={id:string;kind:'game'|'library';title:string;repositoryHref:string;playHref?:string;sourceCommit?:string;version?:string;feedback?:ProjectFeedback;metric?:ReactNode;children?:ReactNode;description?:string};
-type DetailsProps=Pick<Props,'title'|'repositoryHref'|'playHref'|'sourceCommit'|'version'|'feedback'|'description'|'children'>;
+type DetailsProps=Pick<Props,'title'|'repositoryHref'|'playHref'|'sourceCommit'|'version'|'feedback'|'description'|'children'> & {reportHref?:string};
 function ProjectStatus({feedback,detailed=false}:{feedback?:ProjectFeedback;detailed?:boolean}) {
   const status=siteStatus(feedback?.site),checkedAt=feedback?.site.checkedAt?new Date(feedback.site.checkedAt):null;
   if(!status)return detailed?<p className={styles.siteStatus} data-status="unreachable"><Icon name="triangle-alert" />Not checked yet</p>:null;
   const statusIcon=feedback?.site.status==='reachable'?'circle-check':feedback?.site.status==='unreachable'||detailed?'triangle-alert':'circle-help';
   return <p className={styles.siteStatus} data-status={feedback?.site.status} title={`${status}. Checks whether the hosted page responds. Gameplay bugs need testing or a report.`}><Icon name={statusIcon} /><span className={detailed?undefined:"sr-only"}>{status}</span>{checkedAt&&<time dateTime={feedback?.site.checkedAt} title={feedback?.site.checkedAt}><span className="sr-only">Checked </span>{checkedAt.toLocaleDateString('en-US',{month:'short',day:'numeric'})} · {checkedAt.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true})}</time>}</p>;
 }
-function ProjectReport({title,repositoryHref,playHref,sourceCommit,version,feedback}:DetailsProps) {
-  return <a className={styles.reportLink} href={problemLink({title,repositoryHref,playHref,sourceCommit,version},feedback?.issuesEnabled)} target="_blank" rel="noopener noreferrer" aria-label={`Report a problem with ${title} (opens GitHub in a new tab)`} title="Report a problem"><Icon name="flag" /></a>;
+function ProjectReport({title,repositoryHref,playHref,sourceCommit,version,feedback,reportHref}:DetailsProps) {
+  return <a className={styles.reportLink} href={reportHref ?? problemLink({title,repositoryHref,playHref,sourceCommit,version},feedback?.issuesEnabled)} target="_blank" rel="noopener noreferrer" aria-label={`Report a problem with ${title} (opens GitHub in a new tab)`} title="Report a problem"><Icon name="flag" /></a>;
 }
 export function HubProjectDetails({description,children,pending=false,...props}:DetailsProps & {pending?:boolean}) {
   return <>{description&&<p>{description}</p>}

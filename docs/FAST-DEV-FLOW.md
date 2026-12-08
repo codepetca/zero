@@ -89,6 +89,13 @@ It never caches exported builds, lock state, logs or credentials. The existing
 exporter still verifies its artifact/distribution inventory. Cache misses use
 normal downloads; cache service failure does not omit verification.
 
+The Browser export compatibility workflow seeds Maven Central's Eclipse and
+OSGi range metadata in its verification caches from each builder's reviewed POM
+catalogue. Both the pinned older Coin Game and current WebFX fixtures use that
+builder's versions for real Maven builds and Chrome playback. Maven still
+downloads missing artifacts and the exporter still verifies every POM and JAR.
+The seed is scoped to CI verification and is outside the saved browser tools.
+
 ## Run and verify
 
 ```sh

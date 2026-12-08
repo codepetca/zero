@@ -13,14 +13,17 @@ import {HubPublishedProjects} from './HubPublishedProjects';
 import {HubProjectFeedback, HubProjectDetails, type ProjectFeedback} from './HubProjectFeedback';
 type Artifact = {url:string; size:number; sha256:string};
 type Component = {className:string; description:string; usage:string; api:string[]};
-type Release = {playRef?:string;slug:string; kind:'library'|'game'; id:string; version:string; title:string; description:string; license:string; status:string; libraryKind?:string; namespace?:string; controls?:string; web?:{provider:'github-pages';url:string;commit:string;runId:number}; components?:Component[]; contributor:{login:string; githubId:string}; repository:{id?:string;ownerId?:string;url:string}; source:{commit:string; folder:string; sha256:string}; coordinate?:{groupId:string;artifactId:string;version:string}; artifacts:{zip?:Artifact;jar?:Artifact;sources?:Artifact;pom?:Artifact;preview?:Artifact}};
+type Release = {playRef?:string;sourceRef?:string;slug:string; kind:'library'|'game'; id:string; version:string; title:string; description:string; license:string; status:string; libraryKind?:string; namespace?:string; controls?:string; web?:{provider:'github-pages';url:string;commit:string;runId:number}; components?:Component[]; contributor:{login:string; githubId:string}; repository:{id?:string;ownerId?:string;url:string}; source:{commit:string; folder:string; sha256:string}; coordinate?:{groupId:string;artifactId:string;version:string}; artifacts:{zip?:Artifact;jar?:Artifact;sources?:Artifact;pom?:Artifact;preview?:Artifact}};
 type Catalog = {schema:number;revision:string;releases:Release[]};
-type MaintainedProject = {playRef?:string;id:string;title:string;description:string;author:string;repositoryId?:string;ownerId?:string;repositoryUrl:string;sourceCommit:string;image?:string;web?:{provider:'github-pages';url:string;commit:string;runId:number}};
+type MaintainedProject = {playRef?:string;sourceRef?:string;id:string;title:string;description:string;author:string;repositoryId?:string;ownerId?:string;repositoryUrl:string;sourceCommit:string;image?:string;web?:{provider:'github-pages';url:string;commit:string;runId:number}};
 type Presentation = {id:string;sourceCommit:string;image?:string;description?:string;author?:string};
-type PublishedProject = {playRef?:string;id:string; title:string; author:string; repositoryUrl:string; identity:string; thumbnail?:string; opens?:number; stars?:number|null; issuesEnabled?:boolean|null; gameJamWinner?:boolean; site?:ProjectFeedback['site']};
+type PublishedProject = {playRef?:string;sourceRef?:string;id:string; title:string; author:string; repositoryUrl:string; identity:string; thumbnail?:string; opens?:number; stars?:number|null; issuesEnabled?:boolean|null; gameJamWinner?:boolean; site?:ProjectFeedback['site']};
 type GalleryAllowance = {maintained:string[];releases:string[]};
 type PlayResult = {state:'observed';url?:string;site:ProjectFeedback['site']}|{state:'hidden'|'quarantined'};
+const blocksCard=(result:PlayResult|undefined)=>result?.state==='hidden'||result?.state==='quarantined';
 const PROJECT_REFRESH_INTERVAL = 60_000;
+const DIRECTORY_REFRESH_INTERVAL = 40_000;
+const PROJECT_REQUEST_ERROR = 'The shared catalog is unavailable. Try again shortly.';
 const numericIdentity=(value:unknown)=>typeof value==='string'&&/^[1-9][0-9]{0,19}$/.test(value);
 const sourceIdentity=(value:unknown)=>typeof value==='string'&&/^[a-f0-9]{40}$/.test(value);
 const webIdentity=(web:MaintainedProject['web'])=>web===undefined?null:[web.provider,web.url,web.commit,web.runId];
@@ -36,14 +39,17 @@ function gameIdentity(release:Release) {
   return JSON.stringify([release.id,release.kind,release.version,release.status,release.repository.id,release.repository.ownerId,release.repository.url,
     release.source.commit,release.source.folder,webIdentity(release.web)]);
 }
-type Discovery = {schema:1;maintained:MaintainedProject[];catalog:Catalog|null;catalogError?:string;presentation:Presentation[];listings?:PublishedProject[];order?:string[];next?:string|null};
+type Discovery = {schema:1;maintained:MaintainedProject[];catalog:Catalog|null;catalogError?:string;presentation:Presentation[];listings?:PublishedProject[];order?:string[];next?:string|null;verifiedForMs?:number};
 
 const validPlayRef=(value:unknown):value is string=>typeof value==='string'&&!!parseProjectPlayRef(value);
 const listingThumbnail=(value:unknown):value is string=>typeof value==='string'&&/^\/api\/hub\/listings\/thumbnail\/[1-9][0-9]{0,19}\/[a-f0-9]{40}$/.test(value);
-const playLinkFor=(ref:string)=>`/hub/play?${new URLSearchParams({ref})}`;
+const playLinkFor=(ref:string,action?:'source'|'report')=>`/hub/play?${new URLSearchParams({ref,...(action ? {action} : {})})}`;
 
 function validProjectPage(data:Discovery) {
+  if (data.verifiedForMs!==undefined && (!Number.isSafeInteger(data.verifiedForMs) || data.verifiedForMs<=0 || data.verifiedForMs>90_000)) return false;
   if ([...data.maintained,...(data.catalog?.releases??[])].some(item=>item?.playRef!==undefined&&!validPlayRef(item.playRef))) return false;
+  if (data.verifiedForMs!==undefined && [...data.maintained,...(data.catalog?.releases??[]),...(data.listings??[])]
+    .some(item=>!validPlayRef(item?.sourceRef))) return false;
   if (!Array.isArray(data.listings) || !(data.next===null || typeof data.next==='string' && /^[A-Za-z0-9_-]{1,2048}$/.test(data.next)) ||
       data.maintained.length+(data.catalog?.releases.length ?? 0)+data.listings.length>24) return false;
   const identities=new Set<string>();
@@ -128,8 +134,8 @@ export function HubProjectsFallback() {
   </section>;
 }
 
-export function HubDiscovery({enforceJamVisibility=true, showListings=false, libraryOwnerId, paginatedProjects=false, initialProjects}: {
-  enforceJamVisibility?:boolean;showListings?:boolean;libraryOwnerId?:string;paginatedProjects?:boolean;initialProjects?:unknown;
+export function HubDiscovery({enforceJamVisibility=true, showListings=false, libraryOwnerId, paginatedProjects=false, projectDirectory=false, initialProjectCheck=false, initialProjects}: {
+  enforceJamVisibility?:boolean;showListings?:boolean;libraryOwnerId?:string;paginatedProjects?:boolean;projectDirectory?:boolean;initialProjectCheck?:boolean;initialProjects?:unknown;
 }) {
   const query = useSearchParams();
   const requestedKind = query.get('kind') || (query.has('id') || query.has('version') ? 'library' : 'game');
@@ -139,6 +145,7 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
   const id = query.get('id') || '', version = query.get('version') || '';
   const browseProjects = kind==='game' && !id && !version;
   const projectPage = paginatedProjects && browseProjects;
+  const useDirectory = projectPage && projectDirectory;
   const gridClassName = [styles.cards, kind==='game' && styles.projectCards, browseProjects && styles.compactProjectCards].filter(Boolean).join(' ');
   const validateEarlyProjects = browseProjects && enforceJamVisibility;
   const [search, setSearch] = useState('');
@@ -165,22 +172,37 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
   const catalogKey = `${catalogGeneration.current.value}:${catalogQuery}`;
   const [initialCatalog] = useState(()=>{
     if (!projectPage || initialProjects===undefined || isHistoryRestore()) return null;
-    try { return {key:catalogKey,refresh,discovery:checkedDiscovery(initialProjects,validateEarlyProjects,true),error:''}; }
-    catch { return {key:catalogKey,refresh,discovery:null,error:'The shared catalog is unavailable. Try again shortly.'}; }
+    try {
+      const discovery=checkedDiscovery(initialProjects,validateEarlyProjects,true);
+      let expiresAt;
+      if (discovery.verifiedForMs!==undefined && typeof window!=='undefined') {
+        const navigation=performance.getEntriesByType('navigation')[0];
+        // A document load includes its transport time. On a client transition,
+        // measure a new database read because this payload's start is unknown.
+        if (navigation?.name.split('#',1)[0]!==window.location.href.split('#',1)[0]) return null;
+        expiresAt=navigation.startTime+discovery.verifiedForMs;
+        if (expiresAt<=performance.now()) return null;
+      }
+      return {key:catalogKey,refresh,discovery,error:'',expiresAt};
+    }
+    catch { return {key:catalogKey,refresh,discovery:null,error:PROJECT_REQUEST_ERROR}; }
   });
-  const [catalogResult,setCatalogResult] = useState<{key:string;refresh:number;discovery:Discovery|null;error:string;restart?:boolean}|null>(initialCatalog);
+  const directoryQueryLoaded = useRef<string>(undefined);
+  const [catalogResult,setCatalogResult] = useState<{key:string;refresh:number;discovery:Discovery|null;error:string;restart?:boolean;expiresAt?:number;settledRefresh?:number}|null>(initialCatalog);
   const [playResult,setPlayResult] = useState<{key:string;items:Record<string,{refresh:number; result:PlayResult}>}|null>(null);
   const playItems = playResult?.key===catalogKey ? playResult.items : {};
   const currentCatalog = catalogResult?.key===catalogKey ? catalogResult : null;
   const catalogRefresh = currentCatalog?.refresh;
+  const settledRefresh = currentCatalog?.settledRefresh ?? catalogRefresh;
   const currentPlayItem=(ref:string)=>{
     const observation=playItems[ref];
     return observation?.refresh===catalogRefresh ? observation?.result : undefined;
   };
-  const visiblePlayItem=(item:{playRef?:string})=>{
-    const state=item.playRef ? currentPlayItem(item.playRef)?.state : undefined;
-    return state!=='hidden'&&state!=='quarantined';
+  const visibilityPlayItem=(ref:string)=>{
+    const previous=playItems[ref]?.result;
+    return useDirectory && blocksCard(previous) ? previous : currentPlayItem(ref);
   };
+  const visiblePlayItem=(item:{playRef?:string})=>!item.playRef || !blocksCard(visibilityPlayItem(item.playRef));
   const discovery = currentCatalog?.discovery ?? null;
   const catalog = discovery?.catalog || null;
   const error = catalogResult?.key===catalogKey ? catalogResult.error || (discovery && !catalog ? 'The shared catalog is unavailable. Try again shortly.' : '') : '';
@@ -193,25 +215,68 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
   const projects = projectPage ? discovery?.maintained ?? [] :
     selectMaintainedProjects(discovery?.maintained || [], {kind, search, id, version}) as MaintainedProject[];
   useEffect(() => {
-    if (initialCatalog?.key===catalogKey && refresh===0) return;
-    const controller = new AbortController(); let active = true;
+    const renderedOnServer = initialCatalog?.key===catalogKey && refresh===0;
+    if (renderedOnServer && (!useDirectory || initialCatalog.error)) return;
+    const controller = new AbortController();
+    let active = true;
     let timeout:ReturnType<typeof setTimeout>|undefined;
-    const load=()=>{
+    const load=async()=>{
       timeout=setTimeout(() => controller.abort(), 22000);
-      void fetch(pageUrl||(practiceOnly?'/api/hub/discovery?practice=1':'/api/hub/discovery'), {cache:'no-store', redirect:'error', signal:controller.signal}).then(async response => {
+      const loadPage=(url:string)=>fetch(url,{cache:'no-store',redirect:'error',signal:controller.signal});
+      const acceptPage=async(response:Response,started:number)=>{
         if (pageUrl && response.status===409) {
           if (active) setCatalogResult({key:catalogKey,refresh,discovery:null,error:'Projects changed. Return to the first page.',restart:true});
+          return false;
+        }
+        if (useDirectory && response.status===202) {
+          if (active) setCatalogResult(previous=>previous?.key===catalogKey && previous.discovery
+            ? {...previous,settledRefresh:refresh} : {key:catalogKey,refresh,discovery:null,error:'Projects are still being checked. Try again shortly.'});
+          return false;
+        }
+        if (!response.ok) throw new Error(PROJECT_REQUEST_ERROR);
+        const data = checkedDiscovery(await response.json(),validateEarlyProjects,!!pageUrl);
+        if (active) {
+          if (useDirectory) directoryQueryLoaded.current=catalogKey;
+          const expiresAt=!useDirectory || data.verifiedForMs===undefined ? undefined : started+data.verifiedForMs;
+          if (expiresAt!==undefined && expiresAt<=performance.now()) throw new Error(PROJECT_REQUEST_ERROR);
+          setCatalogResult({key:catalogKey,refresh,discovery:data,error:'',expiresAt});
+        }
+        return true;
+      };
+      try {
+        if (!useDirectory) {
+          await acceptPage(await loadPage(pageUrl||(practiceOnly?'/api/hub/discovery?practice=1':'/api/hub/discovery')),0);
           return;
         }
-        if (!response.ok) throw new Error('The shared catalog is unavailable. Try again shortly.');
-        const data = checkedDiscovery(await response.json(),validateEarlyProjects,!!pageUrl);
-        if (active) setCatalogResult({key:catalogKey,refresh,discovery:data,error:''});
-      }).catch(() => {if (active) setCatalogResult({key:catalogKey,refresh,discovery:null,error:'The shared catalog is unavailable. Try again shortly.'});}).finally(() => clearTimeout(timeout));
+        const pendingOnServer = initialProjectCheck && catalogGeneration.current.value===0;
+        if (!renderedOnServer && !pendingOnServer && directoryQueryLoaded.current!==catalogKey) {
+          const started=performance.now();
+          const stored = await loadPage(pageUrl);
+          if (stored.status!==202 && !await acceptPage(stored,started)) return;
+        }
+        const started=performance.now();
+        await acceptPage(await loadPage(`${pageUrl}&check=1`),started);
+      } catch {
+        if (active) setCatalogResult({key:catalogKey,refresh,discovery:null,error:PROJECT_REQUEST_ERROR});
+      } finally { clearTimeout(timeout); }
     };
-    const debounce=searchDelay?setTimeout(load,searchDelay):undefined;
-    if(!searchDelay)load();
+    const debounce=searchDelay?setTimeout(()=>{void load();},searchDelay):undefined;
+    if(!searchDelay)void load();
     return () => {active = false; clearTimeout(debounce); clearTimeout(timeout); controller.abort();};
-  }, [refresh, practiceOnly, catalogKey, searchDelay, validateEarlyProjects, pageUrl, initialCatalog]);
+  }, [refresh, practiceOnly, catalogKey, searchDelay, validateEarlyProjects, pageUrl, initialCatalog, initialProjectCheck, useDirectory]);
+
+  const expiresAt=currentCatalog?.expiresAt;
+  useEffect(()=>{
+    if (expiresAt===undefined) return;
+    const expire=()=>{
+      if (performance.now()<expiresAt) return;
+      setCatalogResult(previous=>previous?.key===catalogKey && previous.expiresAt===expiresAt
+        ? {...previous,discovery:null,error:PROJECT_REQUEST_ERROR,expiresAt:undefined} : previous);
+    };
+    const timer=setTimeout(expire,Math.max(0,Math.ceil(expiresAt-performance.now())));
+    document.addEventListener('visibilitychange',expire);
+    return()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',expire);};
+  },[catalogKey,expiresAt]);
   let releases:Release[] = [], selectionError = '';
   if (catalog) try {
     if (!['game','library','practice'].includes(requestedKind)) throw new Error('Choose projects, libraries or tutorial practice.');
@@ -246,7 +311,7 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
   const metricIds = showDiscoveryCards ? '' : [...(projectPage?projects:visibleProjects).map(project=>project.id),
     ...(projectPage?releases:visibleReleases).filter(release=>release.status==='available').map(release=>release.id)].join(',');
   const quarantined = [...projects,...releases].some(item=>
-    item.playRef && currentPlayItem(item.playRef)?.state==='quarantined');
+    item.playRef && visibilityPlayItem(item.playRef)?.state==='quarantined');
   const playRefs = projectPage ? [...new Set([...projects,...releases].map(item=>item.playRef).filter(validPlayRef))].join(',') : '';
   useEffect(()=>{
     if (projectPage) {
@@ -277,16 +342,20 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
       revalidating.current=false;
   },[catalogResult,catalogKey,projectPage,feedbackIds,practiceOnly,requiresGalleryCheck,feedbackResult,feedbackKey]);
   useEffect(()=>{
-    if(!projectPage || catalogRefresh!==refresh || restartPage)return;
+    if(!projectPage || settledRefresh!==refresh || restartPage)return;
     let timer:ReturnType<typeof setTimeout>|undefined;
     const schedule=()=>{
       clearTimeout(timer);
-      if(document.visibilityState==='visible')timer=setTimeout(()=>setProjectRefresh(value=>value+1),PROJECT_REFRESH_INTERVAL);
+      if(document.visibilityState==='visible')timer=setTimeout(()=>setProjectRefresh(value=>value+1),useDirectory?DIRECTORY_REFRESH_INTERVAL:PROJECT_REFRESH_INTERVAL);
     };
     schedule();
-    document.addEventListener('visibilitychange',schedule);
-    return()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',schedule);};
-  },[projectPage,catalogKey,catalogRefresh,refresh,restartPage]);
+    const resume=()=>{
+      if (useDirectory && document.visibilityState==='visible') setProjectRefresh(value=>value+1);
+      else schedule();
+    };
+    document.addEventListener('visibilitychange',resume);
+    return()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',resume);};
+  },[projectPage,catalogKey,settledRefresh,refresh,restartPage,useDirectory]);
   useEffect(()=>{
     if (!playRefs || catalogRefresh===undefined) return;
     const controller=new AbortController();
@@ -297,9 +366,12 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
     const expiryTimers:ReturnType<typeof setTimeout>[]=[];
     const stop=()=>{controller.abort();expiryTimers.forEach(clearTimeout);};
     let running=0;
-    const update=(ref:string,result:PlayResult)=>{
-      if(!controller.signal.aborted)setPlayResult(previous=>({key:catalogKey,
-        items:{...(previous?.key===catalogKey?previous.items:{}),[ref]:{refresh:catalogRefresh,result}}}));
+    const update=(ref:string,result:PlayResult,verified=true)=>{
+      if(!controller.signal.aborted)setPlayResult(previous=>{
+        const items=previous?.key===catalogKey?previous.items:{};
+        if (useDirectory && !verified && blocksCard(items[ref]?.result)) return previous;
+        return {key:catalogKey,items:{...items,[ref]:{refresh:catalogRefresh,result}}};
+      });
     };
     const load=()=>{
       while (!controller.signal.aborted && running<2 && pending.length) {
@@ -323,7 +395,7 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
           const remaining=Number.isFinite(data.freshForMs)?Math.min(30_000,data.freshForMs)-(performance.now()-started):0;
           update(ref,remaining>0?{...observation,url:target.href}:observation);
           if (remaining>0) expiryTimers.push(setTimeout(()=>update(ref,observation),remaining));
-        }).catch(()=>update(ref,{state:'observed',site:{status:'unknown'}})).finally(()=>{running--;load();});
+        }).catch(()=>update(ref,{state:'observed',site:{status:'unknown'}},false)).finally(()=>{running--;load();});
       }
     };
     const enqueue=(ref:string)=>{
@@ -345,8 +417,11 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
       load();
     },{rootMargin:'200px'});
     document.querySelectorAll('[data-hub-play-ref]').forEach(card=>observer.observe(card));
+    // A suppressed card has no element for the observer to find.
+    if (useDirectory) refs.filter(ref=>blocksCard(playItems[ref]?.result)).forEach(enqueue);
+    load();
     return()=>{observer.disconnect();stop();};
-  },[catalogKey,catalogRefresh,playRefs]);
+  },[catalogKey,catalogRefresh,playRefs,useDirectory]);
   useEffect(()=>{
     if ((!feedbackIds||practiceOnly)&&!requiresGalleryCheck) return;
     const controller=new AbortController();
@@ -439,26 +514,30 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
   const projectCards = visibleProjects.map(project => {
     const {site,...playProps}=projectPage?cardPlay(project.playRef):
       {site:undefined,playHref:showDiscoveryCards?undefined:maintainedPlayLink(project)};
+    const repositoryHref=project.sourceRef?playLinkFor(project.sourceRef,'source'):project.repositoryUrl;
+    const reportHref=project.sourceRef?playLinkFor(project.sourceRef,'report'):undefined;
     const observed=observedFeedback(project.id,project.repositoryUrl), description=projectSummary(project.description);
     const checked=projectPage ? {...observed,site:site??{status:'not-checked' as const},id:project.id,kind:'game' as const,
       repositoryUrl:project.repositoryUrl,stars:null,issuesEnabled:observed?.issuesEnabled??null} : observed;
     return [`m:${project.id}`, <HubProjectCard projectId={project.id} key={project.id} title={project.title} description={description} author={project.author}
-      compact playInSameTab={browseProjects} siteUnavailable={checked?.site.status==='unreachable'} image={project.image} {...playProps} repositoryHref={project.repositoryUrl}
+      compact playInSameTab={browseProjects} siteUnavailable={checked?.site.status==='unreachable'} image={project.image} {...playProps} repositoryHref={repositoryHref} repositoryName={project.repositoryUrl.split('/').at(-1)}
       metric={showDiscoveryCards?null:projectMetric(project.id)}
-      details={identity=><HubProjectDetails title={project.title} repositoryHref={project.repositoryUrl} playHref={playProps.playHref}
+      details={identity=><HubProjectDetails title={project.title} repositoryHref={repositoryHref} reportHref={reportHref} playHref={playProps.playHref}
         sourceCommit={project.sourceCommit} description={description} feedback={checked} pending={showDiscoveryCards}>{identity}</HubProjectDetails>} />] as const;
   });
   const releaseCards = visibleReleases.map(release=>{
     const {site,...playProps}=projectPage?cardPlay(release.playRef):
       {site:undefined,playHref:showDiscoveryCards?undefined:playLink(release)};
     const isGame=release.kind==='game', available=release.status==='available';
-    const description=releaseSummary(release, projectPreviews), repositoryHref=release.repository.url;
-    const observed=observedFeedback(release.id,repositoryHref);
+    const description=releaseSummary(release, projectPreviews);
+    const repositoryHref=release.sourceRef?playLinkFor(release.sourceRef,'source'):release.repository.url;
+    const reportHref=release.sourceRef?playLinkFor(release.sourceRef,'report'):undefined;
+    const observed=observedFeedback(release.id,release.repository.url);
     const checked=projectPage ? {...observed,site:site??{status:'not-checked' as const},id:release.id,kind:'game' as const,
-      repositoryUrl:repositoryHref,stars:null,issuesEnabled:observed?.issuesEnabled??null} : observed;
-    const entry={title:release.title,repositoryHref,playHref:playProps.playHref,sourceCommit:release.source.commit,version:release.version,feedback:checked};
+      repositoryUrl:release.repository.url,stars:null,issuesEnabled:observed?.issuesEnabled??null} : observed;
+    const entry={title:release.title,repositoryHref,reportHref,playHref:playProps.playHref,sourceCommit:release.source.commit,version:release.version,feedback:checked};
     return [`r:${release.id}@${release.version}`, <HubProjectCard projectId={!practiceOnly&&available?release.id:undefined} key={`${release.id}/${release.version}`} title={release.title} description={description} author={releaseAuthor(release, releaseAuthors)}
-    compact={isGame} playInSameTab={browseProjects} siteUnavailable={isGame&&checked?.site.status==='unreachable'} version={release.version} repositoryHref={repositoryHref} image={releaseImage(release, projectPreviews)} {...playProps}
+    compact={isGame} playInSameTab={browseProjects} siteUnavailable={isGame&&checked?.site.status==='unreachable'} version={release.version} repositoryHref={repositoryHref} repositoryName={release.repository.url.split('/').at(-1)} image={releaseImage(release, projectPreviews)} {...playProps}
     metric={isGame&&available&&!showDiscoveryCards?projectMetric(release.id):null}
     details={isGame&&available?identity=><HubProjectDetails {...entry} description={description} pending={showDiscoveryCards}>{identity}</HubProjectDetails>:undefined}
     feedback={!isGame&&!practiceOnly&&available?<HubProjectFeedback {...entry} id={release.id} kind="library" metric={projectMetric(release.id)} />:undefined}>
@@ -473,17 +552,19 @@ export function HubDiscovery({enforceJamVisibility=true, showListings=false, lib
   });
   const listingCards = listings.map(item=>{
     const playHref=item.playRef?playLinkFor(item.playRef):undefined;
+    const repositoryHref=item.sourceRef?playLinkFor(item.sourceRef,'source'):item.repositoryUrl;
+    const reportHref=item.sourceRef?playLinkFor(item.sourceRef,'report'):undefined;
     return [`l:${item.id}`, <HubProjectCard key={item.identity} title={item.title} description="GitHub Pages app"
-    author={item.author} repositoryHref={item.repositoryUrl} fallbackPlayHref={playHref}
+    author={item.author} repositoryHref={repositoryHref} repositoryName={item.repositoryUrl.split('/').at(-1)} fallbackPlayHref={playHref}
     image={listingThumbnail(item.thumbnail)?item.thumbnail:undefined}
     retryableUnavailable={item.site?.status==='unreachable'} compact playInSameTab
     metric={projectMetric(item.id,{id:item.id,kind:'game',opens:item.opens})}
-    details={identity=><HubProjectDetails title={item.title} repositoryHref={item.repositoryUrl}
+    details={identity=><HubProjectDetails title={item.title} repositoryHref={repositoryHref} reportHref={reportHref}
       playHref={playHref?new URL(playHref,'https://zero.codepet.ca').href:undefined} description="GitHub Pages app"
       feedback={{id:item.id,kind:'game',repositoryUrl:item.repositoryUrl,stars:null,
         issuesEnabled:item.issuesEnabled??null,site:item.site??{status:'not-checked'}}}>{identity}</HubProjectDetails>}>
     {item.gameJamWinner && <span className={styles.winnerBadge}>Game Jam winner</span>}
-    {!item.playRef && <a href={item.repositoryUrl}>Open on GitHub</a>}
+    {!item.playRef && <a href={repositoryHref}>Open on GitHub</a>}
     </HubProjectCard>] as const;
   });
   const pageCards = [...projectCards,...releaseCards,...listingCards];

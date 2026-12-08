@@ -3,7 +3,7 @@ import {readCatalog} from './sharing-catalog.mjs';
 import {maintainedPlayLink, playLink, selectReleases} from './sharing-client.mjs';
 import {assertJamVisibilityTime, readJamHubVisibility} from './jam-hub-visibility.mjs';
 import {createHubRequestDeadline} from './hub-request-deadline.mjs';
-import {readJamDestinationBinding} from './jam-destination-binding.mjs';
+import {isMissingJamDestination, readJamDestinationBinding} from './jam-destination-binding.mjs';
 
 const REPO_PATTERN = /^https:\/\/github\.com\/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}[A-Za-z0-9])?)\/([A-Za-z0-9._-]{1,100})$/;
 const ID_PATTERN = /^(?:game|lib)-r[1-9][0-9]*-[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -109,8 +109,10 @@ export async function bindHubProjectDestination(target, visibility, options = {}
     const result = {...safe, ownerId:binding.ownerId, ...(safePlayUrl(playUrl, target.repositoryUrl) ? {playUrl} : {})};
     assertJamVisibilityTime(fresh, options.decisionNow, options.env ?? process.env);
     return result;
-  } catch { throw new ProjectVisibilityError(); }
-  finally { deadline.dispose(); }
+  } catch (error) {
+    if (options.omitMissingDestination && isMissingJamDestination(error)) return null;
+    throw new ProjectVisibilityError();
+  } finally { deadline.dispose(); }
 }
 
 // An inactive snapshot cannot authorize unchecked source/Pages results after

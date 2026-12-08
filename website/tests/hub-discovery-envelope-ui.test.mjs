@@ -10,7 +10,7 @@ const compiled=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarge
 const project={id:'maintained',title:'Maintained',description:'A game.',author:'owner',repositoryId:'123',ownerId:'7',sourceCommit:'b'.repeat(40),repositoryUrl:'https://github.com/owner/repo'};
 const release={id:'shared',version:'1',kind:'game',status:'available',title:'Shared',repository:{id:'235',ownerId:'8',url:'https://github.com/other/repo'},source:{commit:'a'.repeat(40)}};
 const status={id:project.id,kind:'game',repositoryUrl:project.repositoryUrl,stars:null,issuesEnabled:null,site:{status:'unknown'}};
-function harness(projects=[project], enforceJamVisibility=true, fakeTimers=false, deferEligibility=false){
+function harness(projects=[project], enforceJamVisibility=true, fakeTimers=false, deferEligibility=false, monotonicTimers=false,navigationUrl){
   let baseline;let hooks=[], cursor=0, effects=[], params=new URLSearchParams('kind=game');
   const calls=[], listeners={};
   let time=0, nextTimer=0;const timers=new Map();
@@ -27,7 +27,7 @@ function harness(projects=[project], enforceJamVisibility=true, fakeTimers=false
   for(const [path,name] of [['./HubPublishedProjects','HubPublishedProjects'],['./CodeBlock','CodeBlock'],['./Icon','Icon'],['./HubProjectInfo','HubProjectInfo'],['./HubProjectFeedback','HubProjectFeedback']])modules[path]={[name]:()=>null,...(path.includes('Feedback')?{HubProjectDetails:()=>null}:{})};
   modules['@/lib/hub-play-selector.mjs']={parseProjectPlayRef};
   const exports={};
-  vm.runInNewContext(compiled,{exports,require:name=>{if(!(name in modules))throw Error(name);return modules[name];},fetch:(url,options)=>new Promise((resolve,reject)=>{calls.push({url,options,resolve,reject,onReply:data=>{if(url==='/api/hub/discovery')baseline=data;}});if(url.includes('revalidate=1')&&!deferEligibility)resolve({ok:true,json:async()=>baseline});options.signal?.addEventListener('abort',()=>reject(Error('aborted')),{once:true});}),AbortController,AbortSignal,performance,URL,URLSearchParams,Set,Number,Date,Object,Array,JSON,Promise,setTimeout:timerSet,clearTimeout:timerClear,window,document});
+  vm.runInNewContext(compiled,{exports,require:name=>{if(!(name in modules))throw Error(name);return modules[name];},fetch:(url,options)=>new Promise((resolve,reject)=>{calls.push({url,options,resolve,reject,onReply:data=>{if(url==='/api/hub/discovery')baseline=data;}});if(url.includes('revalidate=1')&&!deferEligibility)resolve({ok:true,json:async()=>baseline});options.signal?.addEventListener('abort',()=>reject(Error('aborted')),{once:true});}),AbortController,AbortSignal,performance:monotonicTimers?{now:()=>time,getEntriesByType:()=>[{name:navigationUrl??window.location.href,startTime:0}]}:performance,URL,URLSearchParams,Set,Number,Date:monotonicTimers?class extends Date{static now(){return 0;}}:Date,Object,Array,JSON,Promise,setTimeout:timerSet,clearTimeout:timerClear,window,document});
   const render=(props={})=>{cursor=0;const tree=exports.HubDiscovery({enforceJamVisibility,...props});const pending=effects;effects=[];pending.forEach(fn=>fn());return tree;};
   const cards=tree=>{const found=[];function walk(node){if(!node||typeof node!=='object')return;if(Array.isArray(node)){node.forEach(walk);return;}if(node.type===card)found.push(node.props);walk(node.props?.children);}walk(tree);return found;};
   const search=tree=>{let input;function walk(node){if(!node||typeof node!=='object')return;if(Array.isArray(node)){node.forEach(walk);return;}if(node.type==='input'&&node.props.id==='sharing-search')input=node;walk(node.props?.children);}walk(tree);return value=>input.props.onChange({target:{value}});};
@@ -296,5 +296,95 @@ test('exact game release links retain their new-tab Play behavior',async()=>{
   const [card]=h.cards(h.render());
   assert.equal(card.playHref,'/play');
   assert.equal(card.playInSameTab,false);
+  h.unmount();
+});
+
+test('the verified Projects page renders before refresh and replaces cards from its result',async()=>{
+  const h=harness([],true,true,false,true);
+  const sourceRef=`1.maintained.${project.id}.${'a'.repeat(64)}`;
+  const page=maintained=>({...envelope(maintained.map(item=>({...item,sourceRef}))),listings:[],next:null,verifiedForMs:90_000});
+  const render=()=>h.render({paginatedProjects:true,projectDirectory:true,initialProjects:page([project])});
+  const initial=render();
+  assert.deepEqual(h.cards(initial).map(card=>card.title),['Maintained']);
+  assert.equal(h.cards(initial)[0].repositoryHref,`/hub/play?ref=${sourceRef}&action=source`);
+  assert.equal(h.cards(initial)[0].details(null).props.reportHref,`/hub/play?ref=${sourceRef}&action=report`);
+  const check=h.calls.find(call=>call.url==='/api/hub/projects/discover?q=&check=1');
+  assert.ok(check);
+  assert.ok(!h.calls.some(call=>call.url==='/api/hub/projects/discover?q='));
+  reply(check,page([]));
+  await tick();
+  assert.deepEqual(h.cards(render()),[]);
+  h.advance(40_000);
+  h.search(render())('needle');
+  render();
+  h.advance(300);
+  const stored=h.calls.find(call=>call.url==='/api/hub/projects/discover?q=needle');
+  assert.ok(stored,'a new search still reads the directory first after an active refresh');
+  reply(stored,page([{...project,title:'Needle project'}]));
+  await tick();
+  assert.deepEqual(h.cards(render()).map(card=>card.title),['Needle project']);
+  assert.ok(h.calls.some(call=>call.url==='/api/hub/projects/discover?q=needle&check=1'));
+  h.unmount();
+});
+
+
+test('stored Projects verification expires on the monotonic clock even with a slow wall clock',()=>{
+  const h=harness([],true,true,false,true);
+  const sourceRef=`1.maintained.${project.id}.${'a'.repeat(64)}`;
+  const initialProjects={...envelope([{...project,sourceRef}]),listings:[],next:null,verifiedForMs:5000};
+  const render=()=>h.render({paginatedProjects:true,projectDirectory:true,initialProjects});
+  assert.equal(h.cards(render()).length,1);
+  h.advance(4999);
+  assert.equal(h.cards(render()).length,1);
+  h.advance(1);
+  assert.equal(h.cards(render()).length,0);
+  h.unmount();
+});
+
+
+test('a busy directory refresh keeps denied cards hidden and retries later',async()=>{
+  const h=harness([],true,true,false,true);
+  const playRef=`1.maintained.${project.id}.${'a'.repeat(64)}`;
+  const sourceRef=`1.maintained.${project.id}.${'b'.repeat(64)}`;
+  const page={...envelope([{...project,sourceRef,playRef}]),listings:[],next:null,verifiedForMs:90_000};
+  const render=()=>h.render({paginatedProjects:true,projectDirectory:true,initialProjects:page});
+  const checks=()=>h.calls.filter(call=>call.url==='/api/hub/projects/discover?q=&check=1');
+  const plays=()=>h.calls.filter(call=>call.url.startsWith('/api/hub/projects/play?'));
+  assert.equal(h.cards(render()).length,1);
+  reply(checks().at(-1),page);
+  plays().at(-1).resolve({ok:false,status:404});
+  await tick();
+  assert.equal(h.cards(render()).length,0);
+  h.advance(40_000);
+  render();
+  checks().at(-1).resolve({ok:true,status:202});
+  await tick();
+  assert.equal(h.cards(render()).length,0);
+  assert.equal(plays().length,1);
+  h.advance(40_000);
+  render();
+  assert.equal(checks().length,3);
+  reply(checks().at(-1),page);
+  await tick();
+  assert.equal(h.cards(render()).length,0,'a cached positive does not override the later Play denial');
+  assert.equal(plays().length,2);
+  reply(plays().at(-1),{url:null,siteStatus:'unreachable'});
+  await tick();
+  assert.equal(h.cards(render()).length,1,'the new live eligibility check allows the card again');
+  h.unmount();
+});
+
+
+test('client transitions measure a new directory read when server payload age is unknown',async()=>{
+  const h=harness([],true,true,false,true,'https://zero.test/docs');
+  const sourceRef=`1.maintained.${project.id}.${'a'.repeat(64)}`;
+  const initialProjects={...envelope([{...project,sourceRef}]),listings:[],next:null,verifiedForMs:5000};
+  const render=()=>h.render({paginatedProjects:true,projectDirectory:true,initialProjects});
+  assert.equal(h.cards(render()).length,0);
+  assert.equal(h.calls.length,1);
+  assert.equal(h.calls[0].url,'/api/hub/projects/discover?q=');
+  reply(h.calls[0],initialProjects);
+  await tick();
+  assert.equal(h.cards(render()).length,1);
   h.unmount();
 });

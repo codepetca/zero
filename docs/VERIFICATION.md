@@ -6765,3 +6765,27 @@ that the added Windows cold/warm probe observes the bundled JDK starting the
 language server. PowerShell parsed the probe locally. The actual Windows
 editor prompt and existing Windows profile migration still need Windows
 verification before publication.
+
+## Browse Projects verified directory — 2026-12-08
+
+Source revision `2b4056180` renders the first Browse Projects page from recent
+verified records behind `ZERO_HUB_PROJECT_DIRECTORY_ENABLED`. The response reads
+current Jam holds and listing membership. Cold pages wait for background
+verification. Repository and report links confirm the current destination on use.
+The [website rollout procedure](../website/README.md#browse-projects-directory)
+records the database migration, grants, expiry and rollback flag.
+
+Local Chrome exercised cold loading, warm server-rendered cards with the live
+request held open, navigation from Libraries, search beyond the first page,
+Next page, and a guarded GitHub source redirect. Three warm requests with 24
+cards from a disposable Postgres database and fixture providers took 10.9–13.2 ms.
+These timings cover only the local endpoint. A separate Postgres test verified
+late-success fencing and detection of an overlapping listing owner.
+
+Website checks passed with 1,001 tests passed and six opt-in tests skipped.
+Production build, function runtime verification and bundle audit passed. GPT-6.1
+Sol at high effort passed the compatibility review. GPT-6.2 Astra at high effort
+found visibility and refresh issues. Corrections covered stored denials,
+repository reassignment, overlapping owners, browser expiry, separate admission,
+and preserving denials during pending checks. The targeted delta review passed
+at `2b4056180`. Production migration and activation are pending.

@@ -602,10 +602,12 @@ repository permissions; the current star routes do not make that token star-only
 Desktop and browser sessions do not pair or transfer credentials automatically.
 Short-lived browser sessions require reconnection after expiry. Public counts may lag; no separate vote store
 is created. Site checks show cached page reachability, not verified gameplay.
-Projects shows cards as soon as discovery confirms they are public. Play
-availability and play counts arrive afterward. A follow-up visibility check can
-remove a card that is no longer eligible. The visible Projects tab checks for
-updates in the background a minute after each completed catalog check.
+Browse Projects can render cards from recently verified database records. ZeroHub
+checks current Jam holds and listing membership before showing the cards. It
+refreshes repository and catalog checks in the background. Play availability and
+play counts arrive separately. A card can disappear once a refresh finds that
+it is no longer eligible or its verification expires. A cold directory shows
+loading while ZeroHub checks the requested page.
 On desktop, Projects uses a compact grid of square cards. The grid uses
 roomier cards when the sidebar stacks above the content pane.
 Projects shows up to 24 cards at a time across maintained games, shared games

@@ -269,6 +269,21 @@ To exercise real transactions, apply the SQL to a disposable local database
 and run `node --test website/tests/hub-listings.test.mjs` with
 `ZERO_HUB_LISTINGS_TEST_DATABASE` set to its connection URL.
 
+#### Browse Projects directory
+
+Apply `website/sql/zerohub-project-directory.sql` to the listings database and
+follow its table and sequence grants. Then set
+`ZERO_HUB_PROJECT_DIRECTORY_ENABLED=1` where app listings are configured.
+Browse Projects reads the directory and the current Jam holds and listing
+membership before rendering. With an empty directory, the first visit shows
+loading while the browser verifies the requested records. Active tabs refresh
+in the background every 40 seconds. Verification becomes due after 30 seconds
+and expires after 90 seconds. Changes made on GitHub can take until the next
+successful check or expiry to disappear from a card. Play, source and reporting
+links check the current repository before opening. Disabling the directory flag
+restores the live discovery path.
+
+
 `/docs` presents the complete reference (`/docs/api` redirects there), generated from maintained
 `student-template/API.md` tables. The adapter verifies all current public/protected
 declarations against source in tests. Categories, exact-name/keyword search,

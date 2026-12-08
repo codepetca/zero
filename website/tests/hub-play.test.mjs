@@ -383,3 +383,26 @@ test('open count scheduling failure leaves the verified redirect intact',async()
   assert.equal(response.status,302);
   assert.equal(response.headers.get('location'),canonical);
 });
+
+
+test('verified Projects source and report rebind a reusable repository path before redirecting',async()=>{
+  const withoutPages={...project,web:undefined,ownerId:'7'};
+  const ref=projectPlayRef('maintained',withoutPages,{source:true});
+  assert.equal(ref,projectPlayRef('maintained',{...project,ownerId:'7'},{source:true}),'source does not depend on HTML Play projection');
+  const url='https://zero.example/hub/play?'+new URLSearchParams({ref,action:'source'});
+  const opts={...options(),projectRecords:[withoutPages],observationReader:async()=>assert.fail('Source never checks Pages')};
+  const open=overrides=>hubPlayNavigationResponse(new Request(url),{
+    resolve:request=>hubPlayResponse(request,{...opts,...overrides}),onOpen:()=>assert.fail('Source does not count as Play')
+  });
+  const available=await open();
+  assert.equal(available.headers.get('location'),repositoryUrl);
+  const reassigned=await open({destinationReader:async()=>({...bound,repositoryId:'12'}),
+    visibilityReader:async()=>({...visible(),isHeld:id=>id==='12'})});
+  assert.match(reassigned.headers.get('location'),/^\/hub\/play\/unavailable/);
+  const report=new Request(url.replace('action=source','action=report'));
+  const reports=await hubPlayResponse(report,{...opts,projectFeedbackReader:async()=>({issuesEnabled:true})});
+  assert.equal(reports.status,200);
+  assert.equal(new URL((await reports.json()).url).pathname,'/student/sample/issues/new');
+  const wrongPurpose=await hubPlayResponse(new Request(url.replace(ref,projectRef)),options());
+  assert.equal(wrongPurpose.status,404);
+});

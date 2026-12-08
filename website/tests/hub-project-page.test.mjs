@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import contracts from '../../extension/src/sharing/contracts.js';
 import app from '../../extension/src/github-app/config.json' with {type:'json'};
+import {createJamDestinationBindingReader} from '../lib/jam-destination-binding.mjs';
+import {claimPublicHubRequest} from '../lib/hub-listings-http.mjs';
 import {listingOpenId} from '../lib/hub-opens.mjs';
 import {hubProjectPageResponse} from '../lib/hub-project-page.mjs';
 
@@ -284,4 +286,94 @@ test('custom-domain listing DTO retains its protected cover when canonical Play 
   assert.equal(result.body.listings[0].playRef,undefined);
   assert.equal(result.body.listings[0].pagesUrl,undefined);
   assert.equal(result.body.listings[0].thumbnail,`/api/hub/listings/thumbnail/900/${commit}`);
+});
+
+test('verified directory serves all three sources without providers and enforces current visibility and expiry',async()=>{
+  const initialTime=Date.now();
+  let time=initialTime, generation=0, held=[], calls=[], authorityAvailable=true, listingPublic=true, maintainedPublic=true;
+  const row={repositoryId:'701',accountId:'7',order:'10',commit,runId:'42',runCreatedAt:new Date(time),
+    title:'Listed game',author:'student',repositoryUrl:'https://github.com/student/game-701',pagesUrl:'https://student.github.io/game-701/'};
+  let listed=[row];
+  const records=new Map();
+  const projectDirectory={
+    read:async keys=>new Map(keys.filter(key=>records.has(key)).map(key=>[key,records.get(key)])),
+    startCheck:async()=>({generation:++generation,checked_at:new Date(time)}),
+    write:async observations=>{
+      for(const {key,fingerprint,projection} of observations) records.set(key,{fingerprint,value:projection.value,checkedAt:time});
+    },
+    prune:async()=>{}
+  };
+  const read=options({}).destinationReader;
+  const missing=createJamDestinationBindingReader({fetchImpl:async url=>{
+    const response=new Response(null,{status:404});
+    Object.defineProperty(response,'url',{value:url});
+    return response;
+  }});
+  const opts=options({
+    env:{NODE_ENV:'test',ZERO_HUB_LISTINGS_ENABLED:'1',ZERO_HUB_PROJECT_DIRECTORY_ENABLED:'1',
+      ZERO_HUB_GITHUB_CLIENT_ID:app.clientId,ZERO_HUB_GITHUB_CLIENT_SECRET:'fixture-only-secret-value',
+      ZERO_HUB_GITHUB_SESSION_SECRET:'11'.repeat(32)},
+    projects:[maintained(401)],decisionNow:()=>time,
+    catalogReader:async()=>{calls.push('catalog');return catalog([game(402)]);},
+    visibilityReader:async()=>{
+      if(!authorityAvailable) throw new Error('Jam database unavailable');
+      return {...visibility(held),observedAt:time,heldRepositoryIds:()=>held};
+    },
+    destinationReader:async(url,opts)=>{
+      calls.push(url);
+      return !maintainedPublic && url.endsWith('401') ? missing(url,opts) : read(url);
+    },
+    listingDestinationReader:async()=>{calls.push('listing');return listingPublic && {stars:4,issuesEnabled:true};},
+    opensStore:{counts:async()=>{calls.push('counts');return {}; }},
+    getStore:()=>({projectDirectory,
+      discover:async(_before,search,exclude)=>listed.filter(item=>!exclude.includes(item.repositoryId)&&item.title.toLowerCase().includes(search)),
+      stillListed:async candidates=>candidates.filter(item=>listed.some(current=>current.order===item.order))})
+  });
+
+  const cold=await request(opts);
+  assert.deepEqual([cold.status,cold.body],[202,{code:'checking'}]);
+  assert.deepEqual(calls,[]);
+  const seeded=await request(opts,{check:'1'});
+  assert.equal(seeded.status,200,JSON.stringify(seeded.body));
+  assert.equal(seeded.body.order.length,3);
+  assert.equal(seeded.body.listings[0].stars,4);
+  assert.ok(calls.includes('catalog')&&calls.includes('listing')&&calls.includes('counts'));
+  calls=[];
+  const warm=await request(opts);
+  assert.deepEqual(warm.body.order,seeded.body.order);
+  assert.ok(warm.body.maintained[0].sourceRef && warm.body.catalog.releases[0].sourceRef && warm.body.listings[0].sourceRef);
+  const occupied=Array.from({length:4},()=>claimPublicHubRequest());
+  try { assert.equal((await request(opts)).status,200,'warm reads are independent of occupied provider slots'); }
+  finally { occupied.forEach(release=>release()); }
+  assert.equal(warm.body.verifiedForMs,90_000);
+  assert.deepEqual(calls,[]);
+  assert.deepEqual((await request(opts,{q:'402'})).body.catalog.releases.map(item=>item.title),['Game 402']);
+  held=['402'];
+  listed=[];
+  const filtered=await request(opts);
+  assert.deepEqual(filtered.body.order,['m:maintained-401']);
+  assert.deepEqual(calls,[]);
+  authorityAvailable=false;
+  assert.equal((await request(opts)).status,503);
+  authorityAvailable=true;
+  listed=[row];
+  held=[];
+  time+=40_000;
+  listingPublic=false;
+  maintainedPublic=false;
+  const refreshed=await request(opts,{check:'1'});
+  assert.deepEqual(refreshed.body.listings,[]);
+  assert.deepEqual(refreshed.body.maintained,[]);
+  assert.ok(calls.includes('listing'));
+  calls=[];
+  const later=await request(opts);
+  assert.deepEqual(later.body.listings,[]);
+  assert.deepEqual(later.body.maintained,[]);
+  assert.deepEqual(calls,[]);
+  listed=[{...row,commit:'b'.repeat(40),runId:'43'}];
+  assert.equal((await request(opts)).status,202,'a new publication needs its own verified record');
+  listed=[];
+  time+=90_000;
+  assert.equal((await request(opts)).status,202,'expired records must not render');
+  assert.deepEqual(calls,[]);
 });
