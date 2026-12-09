@@ -838,6 +838,12 @@ methods include held input, frame edges and window focus (see the helper guide a
 | `boolean mousePressed(MouseButton button)` | New button press visible for the current update/draw frame. |
 | `boolean windowFocused()` | Whether the app window has focus, including native controls. |
 
+Use `keyPressed(KeyCode.L)` for one action per L press in `update(seconds)`.
+Use `keyDown(KeyCode.L)` to act while L is held. The current publishing tools
+also support the other letters, number-row and keypad digits, keypad operators,
+common punctuation, arrows, editing and navigation keys, Space, Enter, Escape
+and standard modifiers.
+
 Click the canvas to give it focus. Native text controls receive ordinary typing;
 their presses do not become game input. Losing canvas or window focus clears
 held keys/buttons. Releasing an owned key/button clears it, including a mouse

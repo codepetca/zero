@@ -78,6 +78,15 @@ test('contract has an immutable explicit type/member boundary and hashed attribu
   assert.ok(!JSON.stringify(contract.types).includes('*'));
   assert.ok(!contract.members.includes('javafx.scene.Node#setUserData(java.lang.Object)'));
 });
+test('the real browser game exercises every approved JavaFX key constant', async () => {
+  const fixture = await fs.readFile(path.join(root, 'framework/web-checks/Main.java'), 'utf8');
+  const keys = fixture.match(/KeyCode\[\] BROWSER_KEYS = \{([^}]+)\}/)[1];
+  const exercised = [...keys.matchAll(/\bKeyCode\.([A-Z0-9_]+)\b/g)].map(([, name]) => name);
+  const prefix = 'javafx.scene.input.KeyCode#';
+  const contract = require('../src/web-export/compatibility/contract.json');
+  const approved = contract.members.filter(member => member.startsWith(prefix)).map(member => member.slice(prefix.length));
+  assert.deepEqual(exercised.sort(), approved.sort());
+});
 test('dependency gate rejects unpinned, injected, inherited and profile dependencies structurally', async () => {
   const pom = await pomPromise;
   assert.deepEqual(validateDependencies(pom).dependencies, ['org.openjfx:javafx-controls:21.0.12', 'org.openjfx:javafx-media:21.0.12']);
@@ -132,6 +141,7 @@ test('student classes, same-named methods and approved method references remain 
 });
 test('game APIs support resolved static imports and references without admitting neighboring overloads or owners', { timeout: 240000 }, async () => {
   const result = await check({ 'Main.java': app('new GameApis().verify();'),
+    'GameKeys.java': 'import static javafx.scene.input.KeyCode.DIGIT4; class GameKeys { Object number = DIGIT4; Object letter = javafx.scene.input.KeyCode.L; }',
     'GameApis.java': 'import static java.lang.Math.hypot; import static java.lang.Math.PI; class GameApis { interface Distance { double measure(double x, double y); } void verify() { Distance d = Math::hypot; double length = hypot(3, 4) + d.measure(3, 4) + PI; java.util.ArrayList<String> list = new java.util.ArrayList<>(); list.add("first"); list.remove((Object) "first"); list.isEmpty(); javafx.scene.input.MouseButton middle = javafx.scene.input.MouseButton.MIDDLE; javafx.scene.input.MouseButton secondary = javafx.scene.input.MouseButton.SECONDARY; } }'
   });
   assert.equal(result.status, 'passed');
@@ -141,10 +151,10 @@ test('game APIs support resolved static imports and references without admitting
     'CollectionOwner.java': 'class CollectionOwner { boolean unused(java.util.List<String> values) { return values.remove("first"); } }',
     'CollectionBulk.java': 'class CollectionBulk { boolean unused(java.util.ArrayList<String> values) { return values.removeAll(values); } }',
     'ColorOverload.java': 'class ColorOverload { Object unused() { return javafx.scene.paint.Color.rgb(1, 2, 3, .5); } }',
-    'KeyNeighbor.java': 'class KeyNeighbor { Object unused() { return javafx.scene.input.KeyCode.DIGIT4; } }'
+    'KeyMethod.java': 'class KeyMethod { Object unused() { return javafx.scene.input.KeyCode.getKeyCode("L"); } }'
   };
   await assert.rejects(check({ 'Main.java': app(''), ...denied }), error => {
-    for (const [file, api] of [['MathOverload.java', 'java.lang.Math#abs(long)'], ['MathReference.java', 'java.lang.Math#abs(long)'], ['CollectionOwner.java', 'java.util.List#remove(java.lang.Object)'], ['CollectionBulk.java', 'java.util.ArrayList#removeAll(java.util.Collection)'], ['ColorOverload.java', 'javafx.scene.paint.Color#rgb(int,int,int,double)'], ['KeyNeighbor.java', 'javafx.scene.input.KeyCode#DIGIT4']]) {
+    for (const [file, api] of [['MathOverload.java', 'java.lang.Math#abs(long)'], ['MathReference.java', 'java.lang.Math#abs(long)'], ['CollectionOwner.java', 'java.util.List#remove(java.lang.Object)'], ['CollectionBulk.java', 'java.util.ArrayList#removeAll(java.util.Collection)'], ['ColorOverload.java', 'javafx.scene.paint.Color#rgb(int,int,int,double)'], ['KeyMethod.java', 'javafx.scene.input.KeyCode#getKeyCode(java.lang.String)']]) {
       assert.match(error.message, new RegExp(file.replace('.', '\\.') + ':\\d+:\\d+:'));
       assert.ok(error.message.includes(api), api + '\n' + error.message);
     }

@@ -149,10 +149,19 @@ with the game loop. `ArrayList.isEmpty()` and `ArrayList.remove(Object)` work wi
 ordinary Java semantics: object removal deletes the first equal item and returns
 whether it found one; `remove(int)` still removes by index and returns the item.
 The declared receiver must be an `ArrayList`; approval does not extend to every
-`List` implementation. Number-row `KeyCode.DIGIT1`, `DIGIT2`, `DIGIT3` and
-`KeyCode.ESCAPE` are verified through real browser key events. `Color.rgb(int,
+`List` implementation. The browser profile supports `KeyCode` letters A–Z,
+number-row and keypad digits, keypad operators, common punctuation, arrows,
+editing and navigation keys, Space, Enter, Escape and standard modifiers.
+When the canvas has focus, games can query these keys with `keyPressed` and
+`keyDown`. Tab and Shift+Tab continue to move focus. Browsers and operating
+systems may intercept shortcuts and special keys. WebFX combines the left
+and right Shift, Control and Meta keys into one value each, so releasing
+either physical key can clear the shared held state. WebFX reports right Alt
+as `ALT_GRAPH`. On a US layout, Shift+1 reports `SHIFT` and `DIGIT1`.
+
+`Color.rgb(int,
 int, int)` accepts channels from 0 through 255 and creates an opaque color.
-Other overloads and neighboring key constants remain outside this verified subset.
+Other overloads and key members still need browser verification.
 The same math and collection assertion source runs on the native JDK and in the
 pinned browser build; browser checks also verify RGB pixels and invalid channels.
 Some unsupported signatures include concrete alternatives in Problems, such as
