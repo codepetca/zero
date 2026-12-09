@@ -86,6 +86,14 @@ test('generated project uses pinned plugins and relative GWT directory overrides
   const pom = await fs.readFile(path.join(root, 'pom.xml'), 'utf8');
   assert.ok(!pom.includes('SNAPSHOT'));
   assert.ok(!pom.includes('<parent>'));
+  const managed = pom.match(/<dependencyManagement><dependencies>([\s\S]+?)<\/dependencies><\/dependencyManagement>/)[1];
+  const versionPins = [...managed.matchAll(/<groupId>([^<]+)<\/groupId><artifactId>([^<]+)<\/artifactId><version>([^<]+)<\/version>/g)]
+    .map(([, group, artifact, version]) => group.replaceAll('.', '/') + '/' + artifact + '/' + version + '/' + artifact + '-' + version);
+  const catalogue = require('../src/web-export/compatibility/maven-artifacts.json').artifacts.map(file => file.path);
+  const compilerJars = catalogue.filter(file => /^(org\/eclipse\/platform|org\/osgi)\//.test(file) && file.endsWith('.jar'));
+  assert.deepEqual(versionPins.map(pin => pin + '.jar').sort(), compilerJars.sort());
+  for (const pin of versionPins) assert.ok(catalogue.includes(pin + '.pom'), 'Missing reviewed POM: ' + pin);
+
   assert.ok(pom.includes('<zero.artifactRoot>' + path.join(root, 'artifacts') + '</zero.artifactRoot>'));
   assert.match(pom, /<version>1\.2\.0<\/version>/);
   assert.match(pom, /<version>3\.1\.0<\/version>/);

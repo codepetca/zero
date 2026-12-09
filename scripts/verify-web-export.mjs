@@ -6,7 +6,6 @@ import { spawnSync } from 'node:child_process';
 import { deflateSync } from 'node:zlib';
 import {executionIdentity,persistJavaEvidence,browserExecutionRecords,hash,loadJavaEvidence,requireTargetEvidence,javaToolFiles} from './api-evidence.mjs';
 import {parseFixtureSelection, selectFixtureReceipts, runSelectedFixtures} from './web-fixture-selection.mjs';
-import {seedMavenRangeMetadata} from './ci-browser-maven-metadata.mjs';
 const mobileOnly = process.argv.includes('--mobile-only');
 const explicitSelection=process.argv.some(arg=>arg==='--only'||arg.startsWith('--only='));
 const parsedSelection=parseFixtureSelection(process.argv.slice(2));
@@ -202,10 +201,6 @@ async function fixture(name, example) {
     await fs.copyFile(path.join(root, 'student-template/examples/hello-app/theme.css'), path.join(directory, 'src/main/resources/hello-app/theme.css'));
   }
   return directory;
-}
-if (!browserOnly && process.env.ZERO_CI_PIN_BROWSER_MAVEN_RANGES === '1') {
-  const catalogue = require('../extension/src/web-export/compatibility/maven-artifacts.json');
-  await seedMavenRangeMetadata(path.join(cacheRoot, 'repository'), catalogue);
 }
 const results = browserOnly
   ? selectFixtureReceipts(JSON.parse(await fs.readFile(path.join(base, 'builds.json'), 'utf8')), selectedFixtures)
