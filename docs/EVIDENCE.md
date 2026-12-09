@@ -1,3 +1,19 @@
+# Browser keyboard publishing and cold exports — 2026-12-09
+
+Zero 0.5.103 includes the reviewed keyboard mapping for L and other supported
+JavaFX key codes. Chrome exercised the released key mappings and WebKit
+verified representative input. An older Coin Game built and played after
+applying the ordinary browser-tools update. The published tutorial scaffolds
+keep their verified digests. [Keyboard PR](https://github.com/codepetca/zero/pull/501)
+
+The compiler POM pins 15 Eclipse and OSGi dependencies already covered by the
+artifact catalogue. A local cold run of the packaged 0.5.103 VSIX built
+without seeded Maven metadata and verified the resulting browser app.
+The full local browser and publishing suite passed 480 tests with one skip.
+The hosted Project → New receipt verified the packaged VSIX, public starter,
+native JavaFX and Chrome. [Compiler PR](https://github.com/codepetca/zero/pull/504)
+· [Canonical release preparation](https://github.com/codepetca/zero/actions/runs/48380998212)
+
 # Automatic reports for lock incidents — 2026-12-05
 
 Zero reports failed project lock cleanup, confirmed abandoned Windows project

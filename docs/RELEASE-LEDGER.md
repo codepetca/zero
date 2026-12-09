@@ -1,18 +1,56 @@
 # Zero release ledger
 
-Last reconciled 2026-12-06 (America/Toronto). This is a dated working record,
+Last reconciled 2026-12-09 (America/Toronto). This is a dated working record,
 not proof of current live status. Before reporting or releasing, check the live
 service, exact source revision and applicable release gates. Do not infer
 permission to publish from this ledger.
 
 | Surface | Last verified state | What's next |
 | --- | --- | --- |
-| GitHub manual kit | [Zero 0.5.101](https://github.com/codepetca/zero/releases/tag/v0.5.101) is public. All three downloads match preparation run 47655090035. | Preserve the published kit, starter, and VSIX. |
-| Website | [PR #498](https://github.com/codepetca/zero/pull/498) records both 0.5.101 Portable ZIPs. The signed Mac appcast carries 0.5.99 at build 98. | Verify the deployed appcast and [downloads](https://zero.codepet.ca/downloads) against the public assets. |
-| Mac installer | [0.5.99](https://github.com/codepetca/zero/releases/tag/setup-v0.5.99) is public. Its signed, stapled DMG and both Git source archives match the sealed files. | Preserve the published DMG and source archives. |
-| Windows Store | Zero Studio 1.5.101.0 x64 is public. A clean Windows runner installed the Store-signed package, matched the executable to the submitted candidate, and completed first-run setup with Git. [Public install](https://github.com/codepetca/zero/actions/runs/47658606605) | Verify the live desktop update manifest reports 0.5.101. |
-| Windows Portable | The [0.5.101 Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.101) and [school staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.101) are public. Both match the sealed candidates. | The school stages its preferred ZIP under its existing device policy. |
+| GitHub manual kit | Zero 0.5.103 is public. All three downloads match preparation run 48380998212. [Release](https://github.com/codepetca/zero/releases/tag/v0.5.103) | Preserve the published kit, starter, and VSIX. |
+| Website | The live desktop manifest advertises 0.5.103 on Mac and Windows Portable. The signed Mac appcast carries build 102. [Downloads](https://zero.codepet.ca/downloads) · [Metadata PR](https://github.com/codepetca/zero/pull/506) | Verify the Store version after Microsoft publishes it. |
+| Mac installer | The signed and stapled 0.5.103 DMG and both Git source archives match the seal. [Release](https://github.com/codepetca/zero/releases/tag/setup-v0.5.103) | Preserve the published DMG and source archives. |
+| Windows Store | Zero Studio 1.5.101.0 x64 is public. Microsoft validated the 1.5.103.0 package and submission 34 is in certification. [Candidate trial](https://github.com/codepetca/zero/actions/runs/48377084614) | Verify public installation after Microsoft publishes the update. |
+| Windows Portable | The 0.5.103 Complete and school staging ZIPs match their sealed files. [Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.103) · [Staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.103) | The school stages its preferred ZIP under its existing device policy. |
 | Windows standalone download | [0.5.77 unsigned preview](https://github.com/codepetca/zero/releases/tag/windows-preview-v0.5.77) and its [matching manual kit](https://github.com/codepetca/zero/releases/tag/windows-manual-v0.5.77) are public. | Hosted setup and JavaFX passed. Physical and school-managed Windows devices remain untested. |
+
+## Zero 0.5.103 desktop release — 2026-12-09
+
+[PR #501](https://github.com/codepetca/zero/pull/501) aligns browser keyboard
+input with the supported JavaFX key codes, including L. Existing projects can
+use **Update Browser Tools** before exporting or publishing again. The four
+previously published tutorial scaffolds retain their verified content.
+
+The 0.5.102 release check caught a Maven dependency outside the reviewed
+compiler inventory on a fresh export. [PR #504](https://github.com/codepetca/zero/pull/504)
+pins the compiler to previously reviewed dependency versions. Zero
+0.5.103 supersedes the earlier Mac download. A packaged cold-cache export and
+the older Coin Game upgrade passed with the real browser compiler.
+
+[Preparation run 48380998212](https://github.com/codepetca/zero/actions/runs/48380998212)
+sealed the kit and both Portable ZIPs from `9d8debd1a`. Project → New verified
+the public starter and ran the sample with JavaFX and Chrome. The
+[exact Windows trial](https://github.com/codepetca/zero/actions/runs/48381006094)
+passed first launch and reopen with the Complete ZIP. The bundle contains
+5,895 unchanged third-party files and an updated source link. All 68
+corresponding-source archives match their recorded hashes.
+
+Apple accepted notarization `9d66635a-54a3-4b02-a47a-e644ac26f50e`. The public
+DMG and both Git source archives match seal `7c6c979898e2`. The downloaded DMG
+passes staple validation and Gatekeeper. The live build 102 appcast matches
+the signed bytes promoted in [PR #505](https://github.com/codepetca/zero/pull/505).
+
+The [Windows Store candidate](https://github.com/codepetca/zero/actions/runs/48377084614)
+passed installation and first run with Git using a separately test-signed
+copy. Microsoft validated and accepted the original MSIX after its upload
+endpoint recovered. Submission 34 is in certification and will publish
+automatically when approved. The public catalog serves Zero Studio 1.5.101.0.
+Store metadata can advance after the published package is verified.
+
+The three public kit files, two staging assets and five Complete release
+assets match the sealed files on anonymous download. Physical Windows and
+school-managed devices were outside these checks. The website metadata
+matches the public releases. [Downloads promotion](https://github.com/codepetca/zero/pull/506)
 
 ## Zero 0.5.101 Windows release — 2026-12-06
 
