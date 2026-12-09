@@ -3,22 +3,22 @@
   "publication": {
     "status": "published"
   },
-  "kitVersion": "0.5.99",
-  "buildNumber": 98,
+  "kitVersion": "0.5.102",
+  "buildNumber": 101,
   "feedURL": "https://zero.codepet.ca/updates/macos/appcast.xml",
   "publicKeySha256": "ea2fff0ee6537c05038f011272d466711afe633ba3950eb875a3928aa01bc60e",
-  "sourceRevision": "72a3761425e40812684b6ac2f9afd0af613a5034",
-  "createdAt": "2026-12-04T03:06:21.000Z",
+  "sourceRevision": "71621474d2628c8feb9a624a88bcda47cbe708e5",
+  "createdAt": "2026-12-09T18:00:33.000Z",
   "asset": {
-    "filename": "Zero-0.5.99-macos.dmg",
-    "size": 12742394,
-    "sha256": "64cf8b7ac66ef8233be03be58272a64e9e926c31f5fdebc0a10ec5e63f59a62b",
-    "url": "https://github.com/codepetca/zero/releases/download/setup-v0.5.99/Zero-0.5.99-macos.dmg",
-    "edSignature": "OPeXIPL2HGGxzisAtKOcdXlaP1VaG4qRo2ndvKTVWENrX77DSHDIBM76kPkIKg8jpXJ1o8vl8/jGAsdwxNnAAQ=="
+    "filename": "Zero-0.5.102-macos.dmg",
+    "size": 12747766,
+    "sha256": "736643ce26dd3d7a80f41aa2a20a8f1678a4ab7afae3de7ee8fb0da17c687bfe",
+    "url": "https://github.com/codepetca/zero/releases/download/setup-v0.5.102/Zero-0.5.102-macos.dmg",
+    "edSignature": "p0DkplNCNFEqUswCme8yLEBo+ToZvQbBWjzDiUwPoBVWfLrD0+hfWpHO9jfAibO7vn/hTJsxdgXW9zxMp5D9CQ=="
   },
   "feed": {
     "filename": "appcast.xml",
-    "size": 1179,
-    "sha256": "c16a69064316b8fcac2125748d337428eaacf54f35bff51948f93aa60fa5307d"
+    "size": 1184,
+    "sha256": "0f4d78655b87253b41b29f033264105558f5a6c9df0e19cade2d05ea5bce784a"
   }
 }
