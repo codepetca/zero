@@ -598,6 +598,11 @@ advanced JavaFX interoperability path for additional keys.
 These GameApp methods are public and final. Use after canvas creation.
 Use `zero.Key` for arrows, W/A/S/D, Space, Enter, Escape and R. For advanced JavaFX input, import
 `KeyCode` and `MouseButton` from `javafx.scene.input`.
+The publishing tools in Zero 0.5.102 and later support A–Z, number-row and keypad digits, keypad operators,
+common punctuation, arrows, editing and navigation keys, Space, Enter, Escape and
+standard modifiers with both `KeyCode` queries. On a US layout, Shift+1 reports
+`SHIFT` and `DIGIT1`. Tab and Shift+Tab move focus. Browser and system shortcuts
+can take priority over game controls.
 
 | Signature | Result |
 | --- | --- |

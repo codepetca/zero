@@ -1,3 +1,38 @@
+# Ordinary game keys in browser exports — 2026-12-09
+
+The contract shipped in Mac 0.5.99 and kit 0.5.101 rejected `KeyCode.L` during
+browser attribution. The same checker accepted `KeyCode.R`. This change groups
+81 exact JavaFX key constants in the browser contract. The saved builder inventory
+changes only the contract and generated `builder.json`.
+
+DevQ job 1825 compiled the helpers and Zero UI fixtures with pinned WebFX.
+Job 1829 reran the final Chrome checks with 86 press, hold and release cases,
+covering the 81 constants, four physical aliases and L with Shift held. The
+checks also verified focus traversal, text entry, and clearing input on blur.
+WebKit job 1828 verified L, 4, numpad 3, semicolon, Left arrow, Tab, Shift+Tab,
+and typing in a focused control. The web test suite in job 1830 passed 480 tests.
+The case-sensitive filesystem test was skipped on this Mac. Twelve
+fixture-selection tests and twenty-five API and documentation tests passed.
+Local `/docs` rendered the expanded support and the L and Shift examples.
+
+Job 1831 put Java bindings for L and 4 in a copy of the Zero 0.5.91 Coin Game
+before opening it with the candidate tools. The original tools produced an
+update-required result. After the project tool updater ran, the same Java
+source built with WebFX, and each key collected a coin in Chrome. Both project
+copies retained the exact Java source throughout the update and replay. The
+standard older Coin Game check in job 1832 also passed with the Right arrow
+and restart after the tool update.
+
+The release build retains the exact previously published compatibility
+contract in the tutorial scaffold overlay. All four tutorial digests still
+match their published templates, and the installed browser builder includes
+the expanded key set.
+
+Independent review requested GPT-6.2 Astra at high effort on the patch based on
+`ea6188952`. The final review accepted corrections to the action-key test
+boundary, the blur precondition and the keyboard documentation. Testing used
+local fixtures. The change is pending a release.
+
 # Compact Game Jam calendar in the main card — 2026-12-03
 
 Chrome and WebKit exercised the local Game Jam detail route with fixture data.

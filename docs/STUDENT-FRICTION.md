@@ -79,10 +79,9 @@ WebFX/GWT compilation:
 Angles use radians. Object removal deletes the first equal item and returns a
 boolean; index removal returns the removed item. Approval follows the resolved
 declaring type and overload. For example, `Math.abs(long)`, `List.remove(Object)`,
-`ArrayList.removeAll(Collection)`, four-argument `Color.rgb(...)` and
-`KeyCode.DIGIT4` remain rejected. Other existing members are documented in the
-[browser export guide](WEB-EXPORT.md); this is a verified teaching subset of Java
-and JavaFX.
+`ArrayList.removeAll(Collection)` and four-argument `Color.rgb(...)` are rejected.
+The browser profile now supports `KeyCode.DIGIT4` with the rest of the number row.
+See the [browser export guide](WEB-EXPORT.md) for the current keyboard support.
 
 ## Maintainer acceptance limits
 

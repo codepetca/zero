@@ -12,6 +12,25 @@ import zero.SpriteAnimation;
 
 /** Release check: exercise the supported canvas API through the real exporter. */
 public final class Main extends GameApp {
+    // This order matches the browser event sequence in scripts/web-browser-checks.js.
+    private static final KeyCode[] BROWSER_KEYS = {
+        KeyCode.A, KeyCode.B, KeyCode.C, KeyCode.D, KeyCode.E, KeyCode.F, KeyCode.G, KeyCode.H, KeyCode.I,
+        KeyCode.J, KeyCode.K, KeyCode.L, KeyCode.M, KeyCode.N, KeyCode.O, KeyCode.P, KeyCode.Q, KeyCode.R,
+        KeyCode.S, KeyCode.T, KeyCode.U, KeyCode.V, KeyCode.W, KeyCode.X, KeyCode.Y, KeyCode.Z,
+        KeyCode.DIGIT0, KeyCode.DIGIT1, KeyCode.DIGIT2, KeyCode.DIGIT3, KeyCode.DIGIT4,
+        KeyCode.DIGIT5, KeyCode.DIGIT6, KeyCode.DIGIT7, KeyCode.DIGIT8, KeyCode.DIGIT9,
+        KeyCode.NUMPAD0, KeyCode.NUMPAD1, KeyCode.NUMPAD2, KeyCode.NUMPAD3, KeyCode.NUMPAD4,
+        KeyCode.NUMPAD5, KeyCode.NUMPAD6, KeyCode.NUMPAD7, KeyCode.NUMPAD8, KeyCode.NUMPAD9,
+        KeyCode.ADD, KeyCode.SUBTRACT, KeyCode.MULTIPLY, KeyCode.DIVIDE, KeyCode.DECIMAL,
+        KeyCode.MINUS, KeyCode.EQUALS, KeyCode.OPEN_BRACKET, KeyCode.CLOSE_BRACKET, KeyCode.SEMICOLON,
+        KeyCode.QUOTE, KeyCode.BACK_QUOTE, KeyCode.BACK_SLASH, KeyCode.COMMA, KeyCode.PERIOD, KeyCode.SLASH,
+        KeyCode.LEFT, KeyCode.RIGHT, KeyCode.UP, KeyCode.DOWN, KeyCode.HOME, KeyCode.END,
+        KeyCode.PAGE_UP, KeyCode.PAGE_DOWN, KeyCode.INSERT, KeyCode.DELETE,
+        KeyCode.BACK_SPACE, KeyCode.ENTER, KeyCode.ESCAPE, KeyCode.SPACE,
+        KeyCode.SHIFT, KeyCode.CONTROL, KeyCode.ALT, KeyCode.ALT_GRAPH, KeyCode.META,
+    };
+    private final int[] browserKeyPresses = new int[BROWSER_KEYS.length];
+
     private Image sheet;
     private ImageRegion region;
     private ImageRegion fullRegion;
@@ -89,6 +108,9 @@ public final class Main extends GameApp {
         if (keyPressed(KeyCode.DIGIT2)) digits = digits * 10 + 2;
         if (keyPressed(KeyCode.DIGIT3)) digits = digits * 10 + 3;
         if (keyPressed(KeyCode.ESCAPE)) escapes++;
+        for (int index = 0; index < BROWSER_KEYS.length; index++) {
+            if (keyPressed(BROWSER_KEYS[index])) browserKeyPresses[index]++;
+        }
         if (mousePressed(MouseButton.PRIMARY)) clicks++;
         if (mousePressed(MouseButton.MIDDLE)) middleClicks++;
         if (mousePressed(MouseButton.SECONDARY)) rightClicks++;
@@ -100,6 +122,11 @@ public final class Main extends GameApp {
     }
     @Override public void draw() {
         text(ApiProof.events(),-10000,-10000);
+        String keyStates = "Browser keys:";
+        for (int index = 0; index < BROWSER_KEYS.length; index++) {
+            keyStates += "," + browserKeyPresses[index] + (keyDown(BROWSER_KEYS[index]) ? "+" : "-");
+        }
+        text(keyStates, -10000, -10000);
         background(Color.WHITE); fill(Color.BLACK); textSize(20);
         text("Web helpers ready", 15, 30);
         text("Mobile state: " + clicks + "," + middleClicks + "," + rightClicks + ","

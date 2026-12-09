@@ -1,9 +1,9 @@
 {
-  "reason": "Baseline verified against Zero 0.5.92.",
+  "reason": "Permit the WebFX-mapped ordinary game keys together so existing JavaFX key bindings can publish without per-key tool updates.",
   "files": {
     ".gitattributes": "705fd4d6451a31d36b3df7de96f83f30ac976c9b4a6d1e51671d8e2f33e2d0da",
     "README.md": "f01a4057f33f4edd7691e680f2787828ae207749ad50bae6988cf17bb0401158",
-    "builder.json": "4fb30c990a6d5c3f745c3ab6f42108ce459626ccff8b91fbd83e1f32da9898cd",
+    "builder.json": "440433d71bf0146622ca468f4c3a9986fb70cb889ad6c29753f24855666dcedd",
     "media/sharing-config.json": "e4c417da43d5ffc422dc24b8003c883de3b387a9cebbda20ccf716ceac24eea4",
     "run.cjs": "4c395d770c3639cd504c23cb1d45cf87618bc4604c9ed2e5d163590f81ef01ec",
     "runtime-lock.json": "026744b75f8af74672fc0bbb4ee203afa88d49970cf429570590fbd18637d483",
@@ -42,7 +42,7 @@
     "src/web-export/compatibility/README.md": "119fff9f1c130299c4223d7e50c459d066ad4ec063c51f2546dbff928da57ce6",
     "src/web-export/compatibility/cache.js": "7ec1b81d8e4c48cab5581059271c74508ceb4d2d8b6ab64db86d203d37145ed8",
     "src/web-export/compatibility/cached-project.js": "d6f9ecca373c2e9160088dc7356735632c3fda4fb3474c03aa257ac73673ae47",
-    "src/web-export/compatibility/contract.json": "ba599b785b14c285ff6fddbc0976eaf8221c16d298d39bd7943653ea379f035a",
+    "src/web-export/compatibility/contract.json": "71359900610eff2ab86488e2551cc8b801772d7efb766c9c67df6a090768b2cb",
     "src/web-export/compatibility/index.js": "43ebc3149b08d8fbbf0f9b11b97cf95c737dd797d5c73e9cd02943859e622ef6",
     "src/web-export/compatibility/maven-artifacts.json": "1940c36a67055249f6023f74e970df39de8642286677cd029152d455a136c0c8",
     "src/web-export/compatibility/maven-distribution.js": "be96b3038ef129722afca91ac46a860349f97265c76c3073959314a5eae9b68f",
