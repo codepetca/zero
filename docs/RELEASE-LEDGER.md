@@ -8,9 +8,9 @@ permission to publish from this ledger.
 | Surface | Last verified state | What's next |
 | --- | --- | --- |
 | GitHub manual kit | Zero 0.5.103 is public. All three downloads match preparation run 48380998212. [Release](https://github.com/codepetca/zero/releases/tag/v0.5.103) | Preserve the published kit, starter, and VSIX. |
-| Website | The live desktop manifest advertises 0.5.103 on Mac and Windows Portable. The signed Mac appcast carries build 102. [Downloads](https://zero.codepet.ca/downloads) · [Metadata PR](https://github.com/codepetca/zero/pull/506) | Verify the Store version after Microsoft publishes it. |
+| Website | The live Mac update and both Portable downloads are 0.5.103. The signed Mac appcast carries build 102. Store update metadata records 0.5.103. [Downloads](https://zero.codepet.ca/downloads) · [Store metadata](https://github.com/codepetca/zero/pull/508) | Check the deployed desktop manifest against the public downloads. |
 | Mac installer | The signed and stapled 0.5.103 DMG and both Git source archives match the seal. [Release](https://github.com/codepetca/zero/releases/tag/setup-v0.5.103) | Preserve the published DMG and source archives. |
-| Windows Store | Zero Studio 1.5.101.0 x64 is public. Microsoft validated the 1.5.103.0 package and submission 34 is in certification. [Candidate trial](https://github.com/codepetca/zero/actions/runs/48377084614) | Verify public installation after Microsoft publishes the update. |
+| Windows Store | Zero Studio 1.5.103.0 x64 is public. A hosted Windows runner installed the Store-signed package, matched its executable to the tested candidate, and completed first run with Git. [Public install](https://github.com/codepetca/zero/actions/runs/48415657591) | Verify the live desktop update manifest reports 0.5.103. |
 | Windows Portable | The 0.5.103 Complete and school staging ZIPs match their sealed files. [Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.103) · [Staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.103) | The school stages its preferred ZIP under its existing device policy. |
 | Windows standalone download | [0.5.77 unsigned preview](https://github.com/codepetca/zero/releases/tag/windows-preview-v0.5.77) and its [matching manual kit](https://github.com/codepetca/zero/releases/tag/windows-manual-v0.5.77) are public. | Hosted setup and JavaFX passed. Physical and school-managed Windows devices remain untested. |
 
@@ -42,10 +42,11 @@ the signed bytes promoted in [PR #505](https://github.com/codepetca/zero/pull/50
 
 The [Windows Store candidate](https://github.com/codepetca/zero/actions/runs/48377084614)
 passed installation and first run with Git using a separately test-signed
-copy. Microsoft validated and accepted the original MSIX after its upload
-endpoint recovered. Submission 34 is in certification and will publish
-automatically when approved. The public catalog serves Zero Studio 1.5.101.0.
-Store metadata can advance after the published package is verified.
+copy. Microsoft accepted the exact original MSIX after its upload endpoint
+recovered. Submission 34 passed certification and published automatically.
+The public catalog lists Zero Studio 1.5.103.0 x64. A clean Windows runner
+installed the Store-signed package, matched its executable to the tested
+candidate, and completed first run with Git. [Public Store proof](https://github.com/codepetca/zero/actions/runs/48415657591)
 
 The three public kit files, two staging assets and five Complete release
 assets match the sealed files on anonymous download. Physical Windows and
