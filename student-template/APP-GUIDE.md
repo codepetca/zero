@@ -839,7 +839,7 @@ methods include held input, frame edges and window focus (see the helper guide a
 | `boolean windowFocused()` | Whether the app window has focus, including native controls. |
 
 Use `keyPressed(KeyCode.L)` for one action per L press in `update(seconds)`.
-Use `keyDown(KeyCode.L)` to act while L is held. The current publishing tools
+Use `keyDown(KeyCode.L)` to act while L is held. The publishing tools in Zero 0.5.102 and later
 also support the other letters, number-row and keypad digits, keypad operators,
 common punctuation, arrows, editing and navigation keys, Space, Enter, Escape
 and standard modifiers.

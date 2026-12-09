@@ -394,7 +394,7 @@ test('Zero arrows and Row have exact owners, overload anchors and explicit const
     assert.equal(entry(`${method}-zero-key`).parameters[0].type, 'Key');
     assert.match(entry(`${method}-zero-key`).example, /Key.LEFT/);
   }
-  assert.match(category('input').notes, /The current publishing tools support A–Z, number-row and keypad digits/);
+  assert.match(category('input').notes, /The publishing tools in Zero 0\.5\.102 and later support A–Z, number-row and keypad digits/);
   assert.match(category('input').notes, /Tab and Shift\+Tab move focus/);
   assert.match(entry('keyPressed').example, /keyPressed\(KeyCode\.L\)/);
   assert.equal(entry('ui-row-constructor').parameters[0].type, 'Element...');

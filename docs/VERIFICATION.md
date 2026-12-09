@@ -23,6 +23,11 @@ copies retained the exact Java source throughout the update and replay. The
 standard older Coin Game check in job 1832 also passed with the Right arrow
 and restart after the tool update.
 
+The release build retains the exact previously published compatibility
+contract in the tutorial scaffold overlay. All four tutorial digests still
+match their published templates, and the installed browser builder includes
+the expanded key set.
+
 Independent review requested GPT-6.2 Astra at high effort on the patch based on
 `ea6188952`. The final review accepted corrections to the action-key test
 boundary, the blur precondition and the keyboard documentation. Testing used
