@@ -39,7 +39,7 @@ jobs:
           & $winget install --id 9MXKD6DQLFGX --exact --source msstore --silent --disable-interactivity --authentication-mode silent --accept-source-agreements --accept-package-agreements
           if ($LASTEXITCODE -ne 0) { throw "Public Store installation failed with exit $LASTEXITCODE." }
           $package = Get-AppxPackage -Name $app
-          $packageVersion = '1.5.102.0'
+          $packageVersion = '1.5.103.0'
           $expectedName = "${app}_${packageVersion}_x64__g62pw1js6rhjp"
           if ($package.PackageFullName -ne $expectedName -or $package.PackageFamilyName -ne $family -or $package.SignatureKind -ne 'Store' -or $package.Status -ne 'Ok') { throw 'Expected the exact Microsoft Store-signed Zero Studio release.' }
           $expectedSha256 = $env:ZERO_CANDIDATE_EXE_SHA256
@@ -60,7 +60,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $result = [ordered]@{ schema = 1; kitVersion = '0.5.103'; packageVersion = '1.5.102.0'; firstRun = 'failed'; requireGit = $true; runId = $env:GITHUB_RUN_ID }
+          $result = [ordered]@{ schema = 1; kitVersion = '0.5.103'; packageVersion = '1.5.103.0'; firstRun = 'failed'; requireGit = $true; runId = $env:GITHUB_RUN_ID }
           try {
             & .\scripts\test-msix-first-run.ps1 -PackageFamily 'Codepet.zerostudio_g62pw1js6rhjp' -KitVersion '0.5.103' -RequireGit
             $result.firstRun = 'passed'
