@@ -196,11 +196,31 @@ async function generateProject(root, adapted, resources, artifactRoot) {
     ['org.jresearch.gwt.time', 'org.jresearch.gwt.time', '2.0.12']
   ])
     dependencies.push(dep(g, a, v));
+  // GWT's JDT dependency uses version ranges internally. Manage its reviewed
+  // transitive versions so Maven never explores new Central POMs on a cold build.
+  const compilerPins = [
+    ['org.eclipse.platform', 'org.eclipse.core.commands', '3.10.300'],
+    ['org.eclipse.platform', 'org.eclipse.core.contenttype', '3.8.200'],
+    ['org.eclipse.platform', 'org.eclipse.core.expressions', '3.8.200'],
+    ['org.eclipse.platform', 'org.eclipse.core.filesystem', '1.9.500'],
+    ['org.eclipse.platform', 'org.eclipse.core.jobs', '3.13.200'],
+    ['org.eclipse.platform', 'org.eclipse.core.resources', '3.18.200'],
+    ['org.eclipse.platform', 'org.eclipse.core.runtime', '3.26.100'],
+    ['org.eclipse.platform', 'org.eclipse.equinox.app', '1.6.200'],
+    ['org.eclipse.platform', 'org.eclipse.equinox.common', '3.17.0'],
+    ['org.eclipse.platform', 'org.eclipse.equinox.preferences', '3.10.100'],
+    ['org.eclipse.platform', 'org.eclipse.equinox.registry', '3.11.200'],
+    ['org.eclipse.platform', 'org.eclipse.osgi', '3.18.300'],
+    ['org.eclipse.platform', 'org.eclipse.text', '3.12.300'],
+    ['org.osgi', 'org.osgi.service.prefs', '1.1.2'],
+    ['org.osgi', 'osgi.annotation', '8.0.1']
+  ];
   await put(
     'pom.xml',
     `<?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><groupId>school.zero</groupId><artifactId>zero-web</artifactId><version>1.0.0</version><packaging>gwt-app</packaging>
 <properties><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding><maven.main.skip>true</maven.main.skip><zero.artifactRoot>${xml(artifactRoot)}</zero.artifactRoot><maven.test.skip>true</maven.test.skip></properties>
+<dependencyManagement><dependencies>${compilerPins.map(([g, a, v]) => dep(g, a, v)).join('\n')}</dependencies></dependencyManagement>
 <dependencies>${dependencies.join('\n')}</dependencies><build><plugins>
 <plugin><groupId>net.ltgt.gwt.maven</groupId><artifactId>gwt-maven-plugin</artifactId><version>${lock.gwtPlugin}</version><extensions>true</extensions><configuration><moduleName>zero_web</moduleName><moduleShortName>zero_web</moduleShortName><failOnError>true</failOnError><sourceLevel>17</sourceLevel><style>OBF</style><optimize>9</optimize><localWorkers>2</localWorkers>
 <!-- Plugin 1.2.0 quotes absolute compiler paths containing spaces as literal

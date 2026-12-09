@@ -89,12 +89,11 @@ It never caches exported builds, lock state, logs or credentials. The existing
 exporter still verifies its artifact/distribution inventory. Cache misses use
 normal downloads; cache service failure does not omit verification.
 
-The Browser export compatibility workflow seeds Maven Central's Eclipse and
-OSGi range metadata in its verification caches from each builder's reviewed POM
-catalogue. Both the pinned older Coin Game and current WebFX fixtures use that
-builder's versions for real Maven builds and Chrome playback. Maven still
-downloads missing artifacts and the exporter still verifies every POM and JAR.
-The seed is scoped to CI verification and is outside the saved browser tools.
+The generated browser POM pins GWT's transitive Eclipse and OSGi dependencies
+to the reviewed compiler versions. Current WebFX fixtures and updated Coin Game
+projects use the same Maven resolution as student builds. The original 0.5.91
+Coin Game can use its historical CI metadata fixture only when the installed
+editor accepts that exact saved builder.
 
 ## Run and verify
 

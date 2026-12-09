@@ -1,9 +1,9 @@
 {
-  "reason": "Permit the WebFX-mapped ordinary game keys together so existing JavaFX key bindings can publish without per-key tool updates.",
+  "reason": "Pin GWT compiler transitive versions so fresh Maven caches resolve only reviewed dependencies.",
   "files": {
     ".gitattributes": "705fd4d6451a31d36b3df7de96f83f30ac976c9b4a6d1e51671d8e2f33e2d0da",
     "README.md": "f01a4057f33f4edd7691e680f2787828ae207749ad50bae6988cf17bb0401158",
-    "builder.json": "440433d71bf0146622ca468f4c3a9986fb70cb889ad6c29753f24855666dcedd",
+    "builder.json": "c975118bbc1f3e1b6cee0731da2b51bd3126d0b4a8765a266e5d1a4be0bd4512",
     "media/sharing-config.json": "e4c417da43d5ffc422dc24b8003c883de3b387a9cebbda20ccf716ceac24eea4",
     "run.cjs": "4c395d770c3639cd504c23cb1d45cf87618bc4604c9ed2e5d163590f81ef01ec",
     "runtime-lock.json": "026744b75f8af74672fc0bbb4ee203afa88d49970cf429570590fbd18637d483",
@@ -57,7 +57,7 @@
     "src/web-export/notices/THIRD-PARTY-NOTICES.txt": "cb29fa97976bc038161eacdafd3fecb44e52773ab59b7e076f20a99b67661ce6",
     "src/web-export/notices/ZERO-LICENSE.txt": "fd45ea5242e7550a8ba127f1e602488f392d79f2475299be0aadb4f400719fa4",
     "src/web-export/notices/Zero-MIT.txt": "a7c5bf5f4c37804435c8c763c4e7e7b08dca4b2af128f22e5a543cf8eee7d96f",
-    "src/web-export/project.js": "a9763f3447c6a240dc1a7f3b418bb320d0156c6a3f8a0c8fb6ba1a36407732b8",
+    "src/web-export/project.js": "4dc1328c99e81a123315909fd86fedbd919784be68c8adabcd2a2279da30f14e",
     "src/web-export/snapshot.js": "906deb04fafdac3545f54733276bbebaba870ce365aa37cca0eecc67dd12aa01",
     "src/web-export/template/FxEvents.java": "9c4a0281018d1882cf2b8c9f68cdcb2e285dad677929c5100f027363bb4918ab",
     "src/web-export/template/GwtEmbedResourcesBundle.java": "39846157c44bd08a68e0959e3f098d45857bd6bf01e1e89294841dc310441349",

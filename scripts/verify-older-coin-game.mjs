@@ -22,7 +22,8 @@ export async function verifyCopies({work, extensionPath, report, build, play = p
   const candidate = await upgrade.loadBundledBuilder(extensionPath);
   const host = projectBuilder.createProjectBuilder({isTrusted: () => true, extensionPath});
   const exportProject = build ?? (async projectRoot => {
-    if (process.env.ZERO_CI_PIN_BROWSER_MAVEN_RANGES === '1') {
+    // Only an editor that still accepts the original 0.5.91 builder may seed its historical ranges.
+    if (candidate.profileHash === releasedHash && process.env.ZERO_CI_PIN_BROWSER_MAVEN_RANGES === '1') {
       const saved = await projectBuilder.readSavedBuilder(projectRoot);
       const builderCache = projectBuilder._test.builderCacheRoot(cacheRoot, saved, process.platform);
       const catalogue = saved.files.find(file => file.path === 'src/web-export/compatibility/maven-artifacts.json');
