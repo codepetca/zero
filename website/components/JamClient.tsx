@@ -285,7 +285,7 @@ export function JamDiscovery() {
       <div className={styles.search}><Icon name="search"/><input type="search" aria-label="Search jams" placeholder="Search jams" maxLength={200} value={search} onChange={event=>setSearch(event.target.value)}/></div>
         <select aria-label="Jam type" value={type} onChange={e=>setType(e.target.value)}><option value="all">All jams</option><option value="game">Game Jams</option><option value="app">App Jams</option></select>
       </div>
-      {user&&Boolean(data?.hosted?.length)&&<section aria-labelledby="hosted-jams-heading">
+      {user&&Boolean(data?.hosted?.length)&&<section className="jam-hosted-section" aria-labelledby="hosted-jams-heading">
         <h2 id="hosted-jams-heading">Your jams</h2>
         <p className="jam-muted">Only you see this list. It includes jams that are not listed on ZeroHub.</p>
         <ul className="jam-hosted">{data!.hosted!.map(jam=>{const visibility=jamVisibilityStatus(jam);return <li key={jam.id}><Link href={`/hub/jams/${jam.id}`}>{jam.title}</Link> · {kindLabel(jam.type)} · {jam.participantCount} participants<p className="jam-status">{visibility.headline}</p><p className="jam-muted">{visibility.details.join(' ')}</p></li>;})}</ul>
