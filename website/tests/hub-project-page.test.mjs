@@ -291,7 +291,9 @@ test('custom-domain listing DTO retains its protected cover when canonical Play 
 test('verified directory serves all three sources without providers and enforces current visibility and expiry',async()=>{
   const initialTime=Date.now();
   let time=initialTime, generation=0, held=[], calls=[], authorityAvailable=true, listingPublic=true, maintainedPublic=true;
-  const row={repositoryId:'701',accountId:'7',order:'10',commit,runId:'42',runCreatedAt:new Date(time),
+  let jamDeleted=false;
+  const jamId='jam-zero-'+'a'.repeat(32);
+  const row={jamReleaseKey:jamId+':'+'b'.repeat(64),repositoryId:'701',accountId:'7',order:'10',commit,runId:'42',runCreatedAt:new Date(time),
     title:'Listed game',author:'student',repositoryUrl:'https://github.com/student/game-701',pagesUrl:'https://student.github.io/game-701/'};
   let listed=[row];
   const records=new Map();
@@ -317,7 +319,9 @@ test('verified directory serves all three sources without providers and enforces
     catalogReader:async()=>{calls.push('catalog');return catalog([game(402)]);},
     visibilityReader:async()=>{
       if(!authorityAvailable) throw new Error('Jam database unavailable');
-      return {...visibility(held),observedAt:time,heldRepositoryIds:()=>held};
+      return {...visibility(held),observedAt:time,heldRepositoryIds:()=>held,
+        deletedGameJamIds:()=>jamDeleted?[jamId]:[],
+        isProjectListingHeld:entry=>held.includes(entry.repositoryId) || jamDeleted && entry.jamReleaseKey===row.jamReleaseKey};
     },
     destinationReader:async(url,opts)=>{
       calls.push(url);
@@ -348,6 +352,10 @@ test('verified directory serves all three sources without providers and enforces
   assert.equal(warm.body.verifiedForMs,90_000);
   assert.deepEqual(calls,[]);
   assert.deepEqual((await request(opts,{q:'402'})).body.catalog.releases.map(item=>item.title),['Game 402']);
+  jamDeleted=true;
+  assert.deepEqual((await request(opts)).body.order,warm.body.order.filter(key=>key!=='l:701'));
+  assert.deepEqual(calls,[],'The deleted Jam card is hidden without refreshing its cached record');
+  jamDeleted=false;
   held=['402'];
   listed=[];
   const filtered=await request(opts);
