@@ -175,6 +175,8 @@ function createGameJamPublish({authentication,repositories,globalState,onChange=
   async function recover(destination,options={}) {
     const pending=pendingFor(destination.account,destination.repositoryId);
     if (!pending) return null;
+    if (options.operationId && pending.item.body.operationId!==options.operationId)
+      throw Error('The saved Game Jam submission changed. Check the current submission.');
     if (pending.item.id!==destination.id) throw Error('A previous submission for this repository still needs confirmation. Choose Publish again.');
     return send(destination,pending.key,pending.item,options);
   }

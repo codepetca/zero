@@ -25,7 +25,9 @@ const runConclusions = new Set(['action_required','cancelled','failure','neutral
 const compiledWorkflow=pagesWorkflow;
 const {pack}=require('./web-publish-bundle');
 const {committedThumbnail,withThumbnail,thumbnailNote}=require('./web-publish-thumbnail');
-function action(message, url, kind) { return {status:'action-required',action:{message,url,...(kind?{kind}:{})}}; }
+function action(message, url, permissions) {
+  return {status:'action-required',action:{message,url,...(permissions?{kind:'permissions',permissions}:{})}};
+}
 function uncertainDispatch(repository,message='GitHub may have started publishing. Recheck this attempt before starting another publish.') {
   return {status:'dispatch-uncertain',message,action:{message:'Open GitHub Actions',url:repository+'/actions'}};
 }
@@ -201,9 +203,11 @@ function createGitHubPagesPublisher({authentication,repositories,fetch:request=g
     const ticket=await authentication.capture();
     const slug=plan.page.slice('https://github.com/'.length);
     const state={root:plan.root,plan,ticket,slug};
-    try {await access(state,{contents:'write',actions:'write',pages:'write'},signal);}
+    const publishPermissions={contents:'write',actions:'write',pages:'write'};
+    try {await access(state,publishPermissions,signal);}
     catch(error) {
-      if(error.code==='permission-required')return action('Approve Zero’s updated GitHub permissions.',error.actionUrl || 'https://github.com/apps/codepet-zero/installations/new','permissions');
+      if(error.code==='permission-required' && error.actionUrl)
+        return action('Approve Zero’s updated GitHub permissions.',error.actionUrl,publishPermissions);
       throw error;
     }
     const repo=await api(state,'GET','',null,{signal});
@@ -332,11 +336,12 @@ function createGitHubPagesPublisher({authentication,repositories,fetch:request=g
     if(remote.object?.sha!==state.plan.head)throw new Error('GitHub main changed after review. Commit & push or sync your project and review publishing again.');
     let pages=await api(state,'GET','/pages',null,{allow404:true,signal});
     if(pages && (!state.pages || pages.build_type!=='workflow' || pages.public!==true || pages.html_url!==state.pages.html_url || pages.cname!==state.pages.cname))throw new Error('Pages settings changed after review. Review publishing again.');
+    const pagesSetupPermissions={pages:'write',administration:'write'};
     if(!pages) {
       if(state.pages)throw Error('Pages settings changed after review. Review publishing again.');
-      try {await access(state,{pages:'write',administration:'write'},signal);}
+      try {await access(state,pagesSetupPermissions,signal);}
       catch(error) {
-        if(error.code==='permission-required' || error.status===403)return action('Approve Zero’s updated GitHub permissions, then choose Publish again. This lets Zero set up the app page automatically.',error.actionUrl || 'https://github.com/apps/codepet-zero/installations/new','permissions');
+        if(error.actionUrl || error.status===403)return action('Approve Zero’s updated GitHub permissions, then choose Publish again. This lets Zero set up the app page automatically.',error.actionUrl || 'https://github.com/apps/codepet-zero/installations/new',pagesSetupPermissions);
         throw error;
       }
     }
@@ -355,7 +360,7 @@ function createGitHubPagesPublisher({authentication,repositories,fetch:request=g
       let creationError;
       try {await api(state,'POST','/pages',{build_type:'workflow'},{signal});}
       catch(error) {
-        if(error.code==='permission-required' || error.status===403)return action('Approve Zero’s updated GitHub permissions, then choose Publish again. This lets Zero set up the app page automatically.',error.actionUrl || 'https://github.com/apps/codepet-zero/installations/new','permissions');
+        if(error.actionUrl || error.status===403)return action('Approve Zero’s updated GitHub permissions, then choose Publish again. This lets Zero set up the app page automatically.',error.actionUrl || 'https://github.com/apps/codepet-zero/installations/new',pagesSetupPermissions);
         creationError=error;
       }
       // A timed-out creation can have succeeded. Reconcile with one read; never

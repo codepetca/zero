@@ -3247,7 +3247,15 @@ function activate(context, services = {}) {
       if (target && (target.account !== String(ticket.session.accountId) || target.repository.toLowerCase() !== plan.page.toLowerCase())) throw changed();
     };
     await check();
-    const preview = await previewPublication();
+    if (plan.changes.length && plan.changes.every(change=>change.path.startsWith('.zero-build/'))) {
+      const tooling=await require('./project-builder-upgrade').planUpgrade({
+        projectRoot:root,extensionPath:context.extensionPath||path.resolve(__dirname,'..')
+      });
+      await check();
+      if(tooling.repairing)await updateProject(root,{signal,required:true,
+        restart:expected=>actions['zero.publishAndOpenWeb'](expected)});
+    }
+    const preview = await previewPublication(plan.status ? undefined : plan.head);
     if (!preview) return false;
     if (preview.review.sha !== plan.head || preview.review.repository !== plan.page ||
         preview.review.account !== ticket.session.accountId) throw changed();
@@ -3282,9 +3290,8 @@ function activate(context, services = {}) {
     };
     await assertReview();
     await assertRetainedPublishDetails(root,plan.head,details,changes,core.git);
-    if ((await dirtyProjectDocuments(vscode,root)).length) throw changed();
     if (!changes.length) {
-      await confirmPublication(preview.review);
+      await confirmPublication(preview.review,{metadataChanged:false});
       await assertReview();
       return {sha:plan.head};
     }
@@ -3298,7 +3305,7 @@ function activate(context, services = {}) {
       throw error;
     });
     if (ignored) throw new Error('Allow Git to track your zerohub publish files before choosing Publish again.');
-    const review = await confirmPublication(preview.review);
+    const review = await confirmPublication(preview.review,{metadataChanged:true});
     await assertReview();
     if ((await dirtyProjectDocuments(vscode,root)).length) throw changed();
     await commitProvenance.withLocalMutation(root,binding=>writePublishDetails(root,changes,assertWriteTarget,()=>{

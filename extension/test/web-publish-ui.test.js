@@ -30,11 +30,52 @@ function fixture(t,{resolveProject,connectedRepository=()=>'https://github.com/s
   };
   const api=createWebPublishCommands(vscode,{onToolingDecision,onReportFailure,onReportStage,onReportSuccess,project:resolveProject || (async()=>active),connectedRepository,connectedAccount,assertProjectNow:expected=>{if(active!==expected)throw Error('The project changed.');},authentication:auth,repositories,workspaceState,beforeBuildReview,reviewPublishDetails,listPublication,gameJam:gameJam&&{recover:async()=>null,...gameJam},isSimulation:()=>simulation,isBusy:()=>busy,setBusy:v=>{busy=v;},setState:message=>states.push(message),setProgress:value=>progress.push(value),publisherFactory:()=>publisher,uploadChanges:async(_auth,options)=>{assert.equal(busy,false);assert.equal(options.forPublish,true);assert.equal(options.expectedRoot,active);assert.equal(options.expectedPlan,uploadPlan);assert.equal(options.expectedAccount,'1');await options.assertPublishCurrent();await onUpload(options);uploaded++;setup=false;upgrade=false;if(uploadError)throw uploadError;if(cancelUpload)return;sha=uploadResult.head;return uploadResult;},pollIntervalMs:0,maxChecks:2});
   t.after(()=>api.disposables.forEach(d=>d.dispose()));
-  return {api,auth,progress,choices,pickers,vscode,workspaceState,stored,messages,states,copied,opened,calls,authCalls,set simulation(v){simulation=v;},set setup(v){setup=v;},set upgrade(v){upgrade=v;},set active(v){active=v;},set sha(v){sha=v;},get busy(){return busy;},get reviewed(){return reviewed;},get published(){return published;},get checks(){return checks;},get uploaded(){return uploaded;},publisher};
+  return {api,auth,progress,choices,pickers,vscode,workspaceState,stored,messages,states,copied,opened,calls,authCalls,repositories,set simulation(v){simulation=v;},set setup(v){setup=v;},set upgrade(v){upgrade=v;},set active(v){active=v;},set sha(v){sha=v;},get busy(){return busy;},get reviewed(){return reviewed;},get published(){return published;},get checks(){return checks;},get uploaded(){return uploaded;},publisher};
 }
 const ordinaryTarget={root:'/student',account:'1',repository:'https://github.com/student/game',repositoryId:'24'};
 const linkedJam={root:'/student',id:'jam-42',entryRevision:'',title:'Toast to the Moon',revision:'b'.repeat(64),account:'1',
   repository:'https://github.com/student/game',repositoryId:'24',submissionsOpen:true,submissionsCloseAt:'2030-11-30T12:00:00Z'};
+
+test('the combined form keeps a known unchanged publication on the read-only path',async t=>{
+  const sha='a'.repeat(40),url='https://student.github.io/game/';
+  const h=fixture(t,{reviewPublishDetails:async(_root,{previewPublication,confirmPublication})=>{
+    const preview=await previewPublication(sha);
+    assert.equal(preview.publication.url,url);
+    await confirmPublication(preview.review,{metadataChanged:false});
+    return {sha};
+  }});
+  const current=await h.publisher.check();
+  h.stored.set('zero.webPublish.lastLive',{root:'/student',account:'1',url,sha,resume:current.resume});
+  h.publisher.review=async()=>assert.fail('an unchanged receipt must not require write access');
+  h.publisher.verifyUnchanged=async(_root,_saved,{beforeFinalCheck,onCurrent})=>{
+    await beforeFinalCheck();onCurrent(current);return current;
+  };
+  await h.api.publishAndOpen();
+  assert.equal(h.published,0);
+  assert.deepEqual(h.opened,[url]);
+  assert.deepEqual(h.messages,[]);
+});
+
+test('rechecking a Pages permission requires the exact denied grant',async t=>{
+  const h=fixture(t,{connectedAccount:()=>'1'});
+  const url='https://github.com/apps/codepet-zero/installations/new';
+  const permissions={pages:'write',administration:'write'};
+  h.publisher.review=async()=>({status:'action-required',action:{kind:'permissions',permissions,url}});
+  const recovery=()=>h.api.recoveryAction(ordinaryTarget);
+  const choose=()=>{const {command,publishToken}=recovery();return h.api.commands[command](publishToken);};
+  await h.api.publishAndOpen();
+  await choose();
+  assert.equal(recovery().command,'zero.recheckPublishPermissions');
+  h.repositories.access=async(repository,options)=>{
+    assert.equal(repository,ordinaryTarget.repository);
+    assert.deepEqual(options.permissions,permissions);
+    throw Object.assign(Error('Admin access required'),{code:'permission-required',actionUrl:url});
+  };
+  await choose();
+  assert.equal(recovery().command,'zero.openPublishPermissions');
+  assert.doesNotMatch(h.states.at(-1),/ready/);
+  assert.equal(h.published,0);
+});
 
 test('Publish to Jam submits the verified Pages build and never replaces a ZeroHub listing',async t=>{
   const submissions=[];
