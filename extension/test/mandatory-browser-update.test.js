@@ -58,7 +58,12 @@ async function fixture(t,{current=false,connected=false,jam=false,onPrompt=async
  if(id==='./web-publish-ui')return {createWebPublishCommands:(editor,deps)=>createWebPublishCommands(editor,{...deps,publisherFactory:()=>({
   review:async()=>{publicationReviews++;return {status:'review',root,account:'1',repository,repositoryId,publicUrl:'https://student.github.io/game/',sha:head};},
   verifyCurrent:async()=>({status:'stale'}),
-  publish:async()=>{publications++;return {status:'action-required',message:'Test stops before deployment.'};}
+  publish:async()=>{
+   const approval=publishState.get(jam?'zero.webPublish.jamApproval':'zero.webPublish.approval');
+   assert.equal(approval?.account,'1');assert.equal(approval?.repository,repository);
+   if(jam)assert.equal(approval.jamId,'jam-1');
+   publications++;return {status:'action-required',message:'Test stops before deployment.'};
+  }
  })})};
  const value=originalLoad.call(this,id,...args);if(id==='./project-builder')return {...value,createProjectBuilder:()=>({ensureValidatedExport:async()=>{attempts++;if(!current&&(await readSavedBuilder(root)).profileHash===old.profileHash)throw Object.assign(Error('Update required'),{code:'ZERO_BUILDER_UPDATE_REQUIRED'});completed++;return {sitePath:path.join(root,'site'),buildId:'test'};},validateExport:async()=>{},validateRetainedExport:async()=>{},assertBuildInputsAtCommit:async()=>{}})};return value;};
  let extension;try{extension=require(filename);}finally{Module._load=originalLoad;}
