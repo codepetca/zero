@@ -25,7 +25,7 @@ const runConclusions = new Set(['action_required','cancelled','failure','neutral
 const compiledWorkflow=pagesWorkflow;
 const {pack}=require('./web-publish-bundle');
 const {committedThumbnail,withThumbnail,thumbnailNote}=require('./web-publish-thumbnail');
-function action(message, url) { return {status:'action-required',action:{message,url}}; }
+function action(message, url, kind) { return {status:'action-required',action:{message,url,...(kind?{kind}:{})}}; }
 function uncertainDispatch(repository,message='GitHub may have started publishing. Recheck this attempt before starting another publish.') {
   return {status:'dispatch-uncertain',message,action:{message:'Open GitHub Actions',url:repository+'/actions'}};
 }
@@ -201,7 +201,11 @@ function createGitHubPagesPublisher({authentication,repositories,fetch:request=g
     const ticket=await authentication.capture();
     const slug=plan.page.slice('https://github.com/'.length);
     const state={root:plan.root,plan,ticket,slug};
-    await access(state,{contents:'write',actions:'write',pages:'write'},signal);
+    try {await access(state,{contents:'write',actions:'write',pages:'write'},signal);}
+    catch(error) {
+      if(error.code==='permission-required')return action('Approve Zero’s updated GitHub permissions.',error.actionUrl || 'https://github.com/apps/codepet-zero/installations/new','permissions');
+      throw error;
+    }
     const repo=await api(state,'GET','',null,{signal});
     if(repo.full_name?.toLowerCase()!==slug.toLowerCase() || repo.owner?.type!=='User' || String(repo.owner.id)!==String(ticket.session.accountId))throw new Error('Publish from your own personal GitHub repository using the same account signed in to Zero.');
     if(!Number.isSafeInteger(repo.id)||repo.id<1)throw Error('GitHub did not identify the publishing repository.');
@@ -224,7 +228,8 @@ function createGitHubPagesPublisher({authentication,repositories,fetch:request=g
     const needsSetup=pendingSetup||missing.length>0;
     if(pages && (pages.build_type!=='workflow' || needsSetup))return action('This repository already has a Pages site or a different publishing setup. Keep it and choose another repository for this game.',plan.page+'/settings/pages');
     if(pages && pages.public!==true)return action('This Pages site is not a public playable page. Review its access settings in GitHub and recheck.',plan.page+'/settings/pages');
-    const result=Object.freeze({status:'review',root:plan.root,repository:plan.page,repositoryId:repo.id,sha:plan.head,setup:needsSetup,upgrade:upgrade?Object.freeze({files:Object.freeze([...inspection.changed]),previousSha:plan.head}):undefined,needsPages:!pages,publicUrl:pages?.html_url ? safeUrl(pages.html_url,pages.cname):defaultDestination(repo.full_name).url,account:ticket.session.accountId});
+    const setupFiles=needsSetup ? Object.freeze(pendingSetup ? plan.changes.map(change=>change.path).sort() : [...missing].sort()) : undefined;
+    const result=Object.freeze({status:'review',root:plan.root,repository:plan.page,repositoryId:repo.id,sha:plan.head,setup:needsSetup,setupFiles,upgrade:upgrade?Object.freeze({files:Object.freeze([...inspection.changed]),previousSha:plan.head}):undefined,needsPages:!pages,publicUrl:pages?.html_url ? safeUrl(pages.html_url,pages.cname):defaultDestination(repo.full_name).url,account:ticket.session.accountId});
     reviews.set(result,{...state,files,missing,pendingSetup,pages,upgrade,original:inspection.original,approvedDestination:pages?pagesDestination(pages):defaultDestination(repo.full_name)});return result;
   }
   async function setup(reviewed,{signal}={}) {
@@ -331,7 +336,7 @@ function createGitHubPagesPublisher({authentication,repositories,fetch:request=g
       if(state.pages)throw Error('Pages settings changed after review. Review publishing again.');
       try {await access(state,{pages:'write',administration:'write'},signal);}
       catch(error) {
-        if(error.code==='permission-required' || error.status===403)return action('Approve Zero’s updated GitHub permissions, then choose Publish again. This lets Zero set up the app page automatically.',error.actionUrl || 'https://github.com/apps/codepet-zero/installations/new');
+        if(error.code==='permission-required' || error.status===403)return action('Approve Zero’s updated GitHub permissions, then choose Publish again. This lets Zero set up the app page automatically.',error.actionUrl || 'https://github.com/apps/codepet-zero/installations/new','permissions');
         throw error;
       }
     }
@@ -350,7 +355,7 @@ function createGitHubPagesPublisher({authentication,repositories,fetch:request=g
       let creationError;
       try {await api(state,'POST','/pages',{build_type:'workflow'},{signal});}
       catch(error) {
-        if(error.code==='permission-required' || error.status===403)return action('Approve Zero’s updated GitHub permissions, then choose Publish again. This lets Zero set up the app page automatically.',error.actionUrl || 'https://github.com/apps/codepet-zero/installations/new');
+        if(error.code==='permission-required' || error.status===403)return action('Approve Zero’s updated GitHub permissions, then choose Publish again. This lets Zero set up the app page automatically.',error.actionUrl || 'https://github.com/apps/codepet-zero/installations/new','permissions');
         creationError=error;
       }
       // A timed-out creation can have succeeded. Reconcile with one read; never

@@ -51,7 +51,7 @@ function sidebarClient() {
     const button = event.target.closest('button[data-command]');
     if (button && !button.disabled && button.getAttribute('aria-disabled') !== 'true') {
       for (const config of menus) if (menuElement(config)?.contains(button)) closeMenu(config,true);
-      api.postMessage({command:button.dataset.command,...(button.dataset.repairToken?{repairToken:button.dataset.repairToken}:{}),...(button.dataset.command==='zero.commitChanges'?{commitMessage:document.getElementById('commit-message')?.value || ''}:{}),...(button.dataset.recovery?{recovery:button.dataset.recovery}:{}),...(button.dataset.syncScope?{syncScope:button.dataset.syncScope}:{}),...(button.dataset.branchChoice?{branchChoice:button.dataset.branchChoice}:{})});
+      api.postMessage({command:button.dataset.command,...(button.dataset.repairToken?{repairToken:button.dataset.repairToken}:{}),...(button.dataset.publishToken?{publishToken:button.dataset.publishToken}:{}),...(button.dataset.command==='zero.commitChanges'?{commitMessage:document.getElementById('commit-message')?.value || ''}:{}),...(button.dataset.recovery?{recovery:button.dataset.recovery}:{}),...(button.dataset.syncScope?{syncScope:button.dataset.syncScope}:{}),...(button.dataset.branchChoice?{branchChoice:button.dataset.branchChoice}:{})});
     }
   });
   document.addEventListener('keydown', event => {
@@ -122,7 +122,7 @@ function sidebarClient() {
       if(publishingProgress.dataset.content!==progressMarkup){publishingProgress.innerHTML=progressMarkup;publishingProgress.dataset.content=progressMarkup;}
       const recovery = document.getElementById('recovery');
       const action = message.recoveryAction;
-      const recoveryMode = action ? `${action.command}:${action.repairToken || ''}` : '';
+      const recoveryMode = action ? `${action.command}:${action.repairToken || action.publishToken || ''}` : '';
       if (recovery.dataset.mode !== recoveryMode) {
         const actionHadFocus = recovery.contains(document.activeElement);
         recovery.dataset.mode = recoveryMode;recovery.replaceChildren();
@@ -131,6 +131,7 @@ function sidebarClient() {
           button.className = 'link';
           button.dataset.command = action.command;
           if (action.repairToken) button.dataset.repairToken = action.repairToken;
+          if (action.publishToken) button.dataset.publishToken = action.publishToken;
           button.textContent = action.label;
           recovery.append(button);
         }

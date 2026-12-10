@@ -6,7 +6,7 @@ function dirtyDocument({file='/student/src/main/java/Main.java',scheme='file',sa
   document.save=save||async function(){document.isDirty=false;return true;};
   return document;
 }
-function fixture(t,{resolveProject,connectedRepository=()=>'https://github.com/student/game',cancelUpload=false,uploadResult={uploaded:true,head:'a'.repeat(40)},uploadError,beforeBuildReview,onToolingDecision,listPublication,onReportFailure,onReportStage,onReportSuccess,gameJam,reviewPublishDetails,onUpload=async()=>{}}={}) {
+function fixture(t,{resolveProject,connectedRepository=()=>'https://github.com/student/game',connectedAccount,cancelUpload=false,uploadResult={uploaded:true,head:'a'.repeat(40)},uploadError,beforeBuildReview,onToolingDecision,listPublication,onReportFailure,onReportStage,onReportSuccess,gameJam,reviewPublishDetails,onUpload=async()=>{}}={}) {
   let simulation=false,busy=false,active='/student',reviewed=0,published=0,checks=0,setup=false,upgrade=false,uploaded=0,sha='a'.repeat(40);
   const progress=[],messages=[],states=[],copied=[],opened=[],authCalls=[],choices=[],pickers=[];
   const stored=new Map(),workspaceState={get:key=>stored.get(key),update:async(key,value)=>{if(value===undefined)stored.delete(key);else stored.set(key,JSON.parse(JSON.stringify(value)));}};
@@ -28,7 +28,7 @@ function fixture(t,{resolveProject,connectedRepository=()=>'https://github.com/s
     if(reviewed.sha!==sha)throw Error('The app changed while checking its published version.');
     const live=await publisher.check();if(live.status==='live')onCurrent?.(live);return live;
   };
-  const api=createWebPublishCommands(vscode,{onToolingDecision,onReportFailure,onReportStage,onReportSuccess,project:resolveProject || (async()=>active),connectedRepository,assertProjectNow:expected=>{if(active!==expected)throw Error('The project changed.');},authentication:auth,repositories,workspaceState,beforeBuildReview,reviewPublishDetails,listPublication,gameJam:gameJam&&{recover:async()=>null,...gameJam},isSimulation:()=>simulation,isBusy:()=>busy,setBusy:v=>{busy=v;},setState:message=>states.push(message),setProgress:value=>progress.push(value),publisherFactory:()=>publisher,uploadChanges:async(_auth,options)=>{assert.equal(busy,false);assert.equal(options.forPublish,true);assert.equal(options.expectedRoot,active);assert.equal(options.expectedPlan,uploadPlan);assert.equal(options.expectedAccount,'1');await options.assertPublishCurrent();await onUpload(options);uploaded++;setup=false;upgrade=false;if(uploadError)throw uploadError;if(cancelUpload)return;sha=uploadResult.head;return uploadResult;},pollIntervalMs:0,maxChecks:2});
+  const api=createWebPublishCommands(vscode,{onToolingDecision,onReportFailure,onReportStage,onReportSuccess,project:resolveProject || (async()=>active),connectedRepository,connectedAccount,assertProjectNow:expected=>{if(active!==expected)throw Error('The project changed.');},authentication:auth,repositories,workspaceState,beforeBuildReview,reviewPublishDetails,listPublication,gameJam:gameJam&&{recover:async()=>null,...gameJam},isSimulation:()=>simulation,isBusy:()=>busy,setBusy:v=>{busy=v;},setState:message=>states.push(message),setProgress:value=>progress.push(value),publisherFactory:()=>publisher,uploadChanges:async(_auth,options)=>{assert.equal(busy,false);assert.equal(options.forPublish,true);assert.equal(options.expectedRoot,active);assert.equal(options.expectedPlan,uploadPlan);assert.equal(options.expectedAccount,'1');await options.assertPublishCurrent();await onUpload(options);uploaded++;setup=false;upgrade=false;if(uploadError)throw uploadError;if(cancelUpload)return;sha=uploadResult.head;return uploadResult;},pollIntervalMs:0,maxChecks:2});
   t.after(()=>api.disposables.forEach(d=>d.dispose()));
   return {api,auth,progress,choices,pickers,vscode,workspaceState,stored,messages,states,copied,opened,calls,authCalls,set simulation(v){simulation=v;},set setup(v){setup=v;},set upgrade(v){upgrade=v;},set active(v){active=v;},set sha(v){sha=v;},get busy(){return busy;},get reviewed(){return reviewed;},get published(){return published;},get checks(){return checks;},get uploaded(){return uploaded;},publisher};
 }
@@ -451,6 +451,32 @@ test('transient pending-run errors preserve tracking for a later retry',async t=
   const h=fixture(t),pending={root:'/student',value:{runId:42}};h.stored.set('zero.webPublish.pending',pending);
   h.publisher.restore=async()=>{throw Error('Connection unavailable');};
   await assert.rejects(h.api.publish(),/Connection unavailable/);assert.deepEqual(h.stored.get('zero.webPublish.pending'),pending);assert.equal(h.busy,false);
+});
+test('Check deployment resumes the scoped saved run without dispatching a new one',async t=>{
+  const h=fixture(t,{connectedAccount:()=> '1'});
+  const scope={root:'/student',repository:'https://github.com/student/game',account:'1'};
+  const value={runId:42,sha:'a'.repeat(40),repository:scope.repository,repositoryId:24};
+  h.stored.set('zero.webPublish.pending',{root:scope.root,account:scope.account,value});
+  let restores=0;
+  h.publisher.restore=async(root,saved)=>{restores++;assert.equal(root,scope.root);assert.deepEqual(saved,value);return {status:'live',url:'https://student.github.io/game/',sha:value.sha,resume:value};};
+  const action=h.api.recoveryAction(scope);
+  assert.equal(action.command,'zero.checkDeployment');assert.equal(action.label,'Check deployment');
+  assert.equal((await h.api.commands[action.command](action.publishToken)).status,'live');
+  assert.equal(restores,1);assert.equal(h.published,0);assert.equal(h.uploaded,0);assert.deepEqual(h.calls,[]);
+  assert.equal(h.stored.has('zero.webPublish.pending'),false);
+});
+test('stale Check deployment tokens and project scope do not resume a run',async t=>{
+  const h=fixture(t,{connectedAccount:()=> '1'});
+  const scope={root:'/student',repository:'https://github.com/student/game',account:'1'};
+  h.stored.set('zero.webPublish.pending',{root:scope.root,account:scope.account,value:{runId:42,repository:scope.repository}});
+  let restores=0;h.publisher.restore=async()=>{restores++;};
+  const action=h.api.recoveryAction(scope);
+  assert.equal(h.api.recoveryAction({...scope,root:'/other'}),undefined);
+  await h.api.commands[action.command]('stale-token');
+  h.active='/other';await h.api.commands[action.command](action.publishToken);
+  h.active='/student';h.stored.set('zero.webPublish.pending',{root:scope.root,account:scope.account,value:{runId:43,repository:scope.repository}});
+  await h.api.commands[action.command](action.publishToken);
+  assert.equal(restores,0);assert.equal(h.published,0);assert.equal(h.uploaded,0);assert.deepEqual(h.calls,[]);
 });
 test('a terminal saved run offers to open that run and requires a new Publish to retry',async t=>{
   const h=fixture(t),url='https://github.com/student/game/actions/runs/42';
@@ -1333,6 +1359,79 @@ test('cancelled details stop publication and recovered Jam receipts skip the for
   const recovered=fixture(t,{reviewPublishDetails:async()=>{count++;return true;},gameJam:{resolve:async()=>linkedJam,recover:async()=>({status:'submitted'})}});
   assert.equal((await recovered.api.publishAndOpen()).status,'submitted');
   assert.equal(count,1);
+});
+
+test('combined review confirms first setup once before uploading or publishing',async t=>{
+  let forms=0;
+  const h=fixture(t,{listPublication:async()=>({status:'listed'}),reviewPublishDetails:async(root,options)=>{
+    forms++;assert.equal(root,'/student');
+    const preview=await options.previewPublication();
+    assert.deepEqual(preview.publication,{url:'https://student.github.io/game/',setup:true,mayReplaceHub:true});
+    assert.equal(preview.review.repository,'https://github.com/student/game');
+    assert.equal(h.uploaded,0);assert.equal(h.published,0);assert.deepEqual(h.messages,[]);
+    const confirmed=await options.confirmPublication(preview.review);
+    assert.equal(confirmed.sha,preview.review.sha);
+    assert.equal(h.uploaded,0);assert.equal(h.published,0);
+    return {sha:confirmed.sha};
+  }});
+  h.setup=true;
+  assert.equal((await h.api.publishAndOpen()).status,'live');
+  assert.equal(forms,1);assert.equal(h.uploaded,1);assert.equal(h.published,1);
+  assert.equal(h.messages.filter(message=>message[1]?.modal).length,0);
+});
+
+test('cancelling combined review after preview causes no source or publishing mutations',async t=>{
+  let forms=0;
+  const h=fixture(t,{reviewPublishDetails:async(_root,options)=>{
+    forms++;assert.ok(await options.previewPublication());return false;
+  }});
+  h.setup=true;
+  const dirty=dirtyDocument({save:()=>assert.fail('Cancelled review must not save source')});
+  h.vscode.workspace.textDocuments=[dirty];
+  assert.equal(await h.api.publishAndOpen(),undefined);
+  assert.equal(forms,1);assert.equal(dirty.isDirty,true);
+  assert.equal(h.uploaded,0);assert.equal(h.published,0);assert.ok(!h.calls.includes('setup'));
+  assert.deepEqual(h.messages,[]);
+  assert.equal(h.stored.has('zero.webPublish.approval'),false);
+});
+
+test('combined review rejects repository or source drift before mutation',async t=>{
+  for(const drift of ['repository','source'])await t.test(drift,async t=>{
+    let reviews=0;
+    const h=fixture(t,{reviewPublishDetails:async(_root,options)=>{
+      const preview=await options.previewPublication();
+      if(drift==='source')h.sha='b'.repeat(40);
+      await options.confirmPublication(preview.review);
+      assert.fail('Changed review must not be confirmed');
+    }});
+    h.setup=true;
+    const originalReview=h.publisher.review;
+    h.publisher.review=async(...args)=>{
+      const review=await originalReview(...args);
+      if(++reviews===2 && drift==='repository')review.repository='https://github.com/student/other';
+      return review;
+    };
+    const dirty=dirtyDocument({save:()=>assert.fail('Changed review must not save source')});
+    h.vscode.workspace.textDocuments=[dirty];
+    await assert.rejects(h.api.publishAndOpen(),/Publishing details changed/);
+    assert.equal(dirty.isDirty,true);assert.equal(h.uploaded,0);assert.equal(h.published,0);
+    assert.ok(!h.calls.includes('setup'));assert.equal(h.stored.has('zero.webPublish.approval'),false);
+  });
+});
+
+test('combined Jam review confirms only its scoped submission without another modal',async t=>{
+  let forms=0,submissions=0;
+  const h=fixture(t,{reviewPublishDetails:async(_root,options)=>{
+    forms++;assert.equal(options.jam.id,linkedJam.id);
+    const preview=await options.previewPublication();
+    assert.equal(preview.publication.mayReplaceHub,false);
+    const confirmed=await options.confirmPublication(preview.review);
+    return {sha:confirmed.sha};
+  },gameJam:{resolve:async()=>linkedJam,submit:async()=>{submissions++;return {status:'submitted'};}}});
+  assert.equal((await h.api.publishAndOpen()).jamSubmission.status,'submitted');
+  assert.equal(forms,1);assert.equal(submissions,1);assert.equal(h.published,1);
+  assert.equal(h.messages.filter(message=>message[1]?.modal).length,0);
+  assert.equal(h.stored.get('zero.webPublish.jamApproval').jamId,linkedJam.id);
 });
 
 test('an ordinary publish hands off an already-verified Jam build only with listing consent',async t=>{

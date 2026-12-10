@@ -214,7 +214,11 @@ function createGameJamPublish({authentication,repositories,globalState,onChange=
     await remember(account,repository,id);
     if(POSITIVE.test(repositoryId))await remember(account,repositoryId,id);
   }
-  return {resolve,submit,recover,hasKnownLink,rememberJoined};
+  function pendingSubmissionId(account,repositoryId) {
+    if(!POSITIVE.test(account) || !POSITIVE.test(repositoryId))return;
+    try {return pendingFor(account,String(repositoryId))?.item.body.operationId;}catch{return;}
+  }
+  return {resolve,submit,recover,hasKnownLink,pendingSubmissionId,rememberJoined};
 }
 
 module.exports={createGameJamPublish};

@@ -285,14 +285,16 @@ until the gallery reveal. After submissions close, membership and entries
 retain the final competition state.
 
 A linked project shows **Publish to Jam** in Run options. In **Publish details**,
-students can set their game name and cover. Zero publishes or finds the current
+students set their game name and cover, review where the game will be public,
+and confirm the named Jam and any entry replacement. Zero publishes or finds the current
 GitHub Pages build, verifies it and submits it before the deadline. The
 accepted gallery title and screenshot come from the verified submission.
 The editor confirms
-when ZeroJams accepts the entry. If a repository is linked to multiple
+when ZeroJams accepts the entry, independently of the game going live on Pages.
+If a repository is linked to multiple
 available jams, the student chooses the destination before confirming
-publication. A pending submission can be checked again from the same action
-without rebuilding. The signed-in jam page gives students a private receipt
+publication. **Retry submission** checks an unconfirmed submission using the
+same operation and build. The signed-in jam page gives students a private receipt
 for their accepted submission. App Jam registration and
 participation are available on the website. Verified custom domains qualify.
 Coursework links still go separately to Pika.
@@ -344,6 +346,8 @@ arrow opens **Publish app** for connected, ready projects. Stop the app before
 publishing; the arrow is unavailable while running or stopping.
 
 Current unreleased source replaces that menu item with **Publish & open app**.
+The name, cover and public publishing decision share a single review. The
+review explains when Zero will commit and sync generated publishing files.
 It saves editor buffers and checks the clean uploaded main version, exact retained
 browser inputs/tooling, account/destination and verified public version marker.
 A current publication opens without compiling or uploading. Otherwise the existing
