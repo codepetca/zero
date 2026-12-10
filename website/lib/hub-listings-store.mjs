@@ -73,13 +73,11 @@ export function createHubListingsStore(pool) {
     const retiredJam = saved?.jam_release_key && deletedJamIds.includes(saved.jam_release_key.split(':')[0]);
     if (restore && (!saved || retiredJam)) return {status:'missing'};
     const order = saved ? comparePublication(saved, incoming) : 1;
-    // Ordinary retries stay idempotent. Listing explicitly, or publishing
-    // a retired Jam game independently, can place an existing exact run.
-    const duplicate = order === 0 && !restore && !jam && !retiredJam;
+    // Ordinary retries stay idempotent. An independent publish can claim a
+    // listed Jam game or place an existing run after its Jam is deleted.
+    const claimingJamListing = saved?.jam_release_key && saved.queue_position !== null;
+    const duplicate = order === 0 && !restore && !jam && !retiredJam && !claimingJamListing;
     if (order < 0 || duplicate) {
-      if (duplicate && saved.queue_position !== null && saved.jam_release_key) {
-        await client.query(`UPDATE ${table} SET jam_release_key=NULL WHERE account_id=$1 AND repository_id=$2`, args);
-      }
       return {status:saved.queue_position === null ? 'unlisted' : 'listed', alreadyRecorded:true};
     }
 

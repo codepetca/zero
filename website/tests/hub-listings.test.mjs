@@ -734,10 +734,13 @@ test('Postgres withdraws a deleted Jam listing and can list the verified game in
   assert.equal((await store.owned(sharedAccount,'213')).jamReleaseKey,firstOrigin.sourceKey);
   await store.retireJamPublications([otherJam]);
   assert.equal((await store.owned(sharedAccount,'213')).listed,true);
-  assert.equal((await store.savePublication(sharedAccount,1,alternate)).status,'listed');
+  const independentPages='https://new-destination.example.org/';
+  assert.equal((await store.savePublication(sharedAccount,1,{...alternate,pagesUrl:independentPages})).status,'listed');
   assert.equal((await store.owned(sharedAccount,'213')).jamReleaseKey,undefined);
   await store.retireJamPublications(deletedJamIds);
-  assert.equal((await store.owned(sharedAccount,'213')).listed,true);
+  const shared=await store.owned(sharedAccount,'213');
+  assert.equal(shared.listed,true);
+  assert.equal(shared.pagesUrl,independentPages);
 
   const protectedAccount='76142007';
   const olderOrigin={...candidate,accountId:protectedAccount,sourceKey:deletedJam+':'+'c'.repeat(64)};
