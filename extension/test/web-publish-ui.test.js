@@ -56,6 +56,37 @@ test('the combined form keeps a known unchanged publication on the read-only pat
   assert.deepEqual(h.messages,[]);
 });
 
+test('the combined form keeps unchanged Jam and Pages-only builds on the read-only path',async t=>{
+  for(const webOnly of [false,true])await t.test(webOnly?'Pages only':'Game Jam',async t=>{
+    const sha='a'.repeat(40),url='https://student.github.io/game/';
+    const h=fixture(t,{gameJam:{
+      resolve:async()=>{
+        if(!webOnly)return linkedJam;
+        throw Object.assign(Error('Game Jams unavailable'),{code:'ZERO_JAM_STATUS_UNKNOWN',publishTarget:ordinaryTarget});
+      },
+      submit:async()=>{
+        assert.equal(webOnly,false,'Pages-only must not submit');
+        return {status:'submitted'};
+      }
+    },reviewPublishDetails:async(_root,{previewPublication,confirmPublication})=>{
+      const preview=await previewPublication(sha);
+      await confirmPublication(preview.review,{metadataChanged:false});
+      return {sha};
+    }});
+    const current=await h.publisher.check();
+    h.stored.set('zero.webPublish.lastLive',{root:'/student',account:'1',url,sha,resume:current.resume});
+    if(webOnly)h.choices.push('Publish to web only');
+    h.publisher.review=async()=>assert.fail('a verified build must not need write access');
+    h.publisher.verifyUnchanged=async(_root,_saved,{beforeFinalCheck,onCurrent})=>{
+      await beforeFinalCheck();onCurrent(current);return current;
+    };
+    await h.api.publishAndOpen();
+    assert.deepEqual(h.opened,[url]);
+    assert.equal(h.published,0);
+    assert.equal(h.messages.length,webOnly?1:0);
+  });
+});
+
 test('rechecking a Pages permission requires the exact denied grant',async t=>{
   const h=fixture(t,{connectedAccount:()=>'1'});
   const url='https://github.com/apps/codepet-zero/installations/new';

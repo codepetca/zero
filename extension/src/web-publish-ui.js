@@ -82,12 +82,14 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
     assertPublishCurrentNow(expected);
   }
   async function saveBuildDocuments(expected) {
-    for(const document of dirtyBuildDocuments(vscode,expected)) {
+    const documents=dirtyBuildDocuments(vscode,expected);
+    for(const document of documents) {
       await stillPublishable(expected);
       if(!await document.save())throw Error('Save your project before publishing its browser app.');
       await stillPublishable(expected);
     }
     if(dirtyBuildDocuments(vscode,expected).length)throw Error('Save your project before publishing its browser app.');
+    return documents.length>0;
   }
   async function uploadForPublish(expected,review,expectedPlan,target,jam,{commitMessage,assertCommitTree}={}) {
     await stillPublishable(expected);
@@ -645,9 +647,9 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
         JSON.stringify(first.setupFiles)===JSON.stringify(second.setupFiles);
       let savedPreview;
       const previewPublication=async sha=>{
-        // A previously verified ordinary site can use the existing read-only
+        // A previously verified site can use the existing read-only
         // reuse path. Fresh targets and metadata uploads need a full review.
-        if(reuse && publisher.verifyUnchanged && !jam && !webOnly && sha && reusable && !needsHubHandoff &&
+        if(reuse && publisher.verifyUnchanged && sha && reusable && !needsHubHandoff &&
            previous!==stalePreviewReceipt && sha===previous.sha &&
            hasPublishedApp({root:expected,repository:previous.resume?.repository,account:previous.account}) &&
            previous.resume?.repositoryId && safePagesUrl(previous.url,previous.resume.destination?.cname)) {
@@ -681,6 +683,7 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
         if(preview===savedPreview && !metadataChanged) {
           await assertReviewedRoute();
           await stillPublishable(expected);
+          if(jam)await approveJam(jam,expected,preview.publicUrl,preview.setup,true);
           confirmedReview=preview;
           return preview;
         }
@@ -706,7 +709,7 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
         if(!accepted)return;
         if(details){details.reviewed=true;details.sha=accepted.sha;details.confirmedReview=confirmedReview;}
       }
-      await saveBuildDocuments(expected);
+      const savedEdits=await saveBuildDocuments(expected);
       await stillPublishable(expected);
       if(reuse && reusable && (!details?.sha || previous.sha===details.sha) &&
          (!details?.confirmedReview || details.confirmedReview.publicUrl===previous.url) && publisher.verifyUnchanged) {
@@ -719,6 +722,7 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
         if(current.status!=='stale'){await showAction(current);return current;}
         if(cachedConfirmation) {
           stalePreviewReceipt=previous;
+          if(savedEdits)return sourceUploadRequired(jam);
           throw changed();
         }
       }
