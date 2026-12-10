@@ -1,32 +1,31 @@
 {
   "schema": 1,
-  "kitVersion": "0.5.103",
+  "kitVersion": "0.5.104",
   "publication": {
-    "status": "published",
+    "status": "local",
     "repository": "codepetca/zero",
-    "tag": "setup-v0.5.103"
+    "tag": "setup-v0.5.104"
   },
-  "sourceRevision": "9d8debd1a7462c494106fb890b939040740390bf",
+  "sourceRevision": "7c03fdc0407c6f2f94e45acf5da7b15dfbc4b131",
   "kit": {
     "filename": "zero-bootstrap.zip",
-    "size": 5497017,
-    "sha256": "3b610cc3bc70acca69cb228172998119108662c919856cfc99e95c17620ce2f5"
+    "size": 5503234,
+    "sha256": "1f38e68e1def30735d249f341ea91795b68bb8ca4e8e6107f42e03d7bf86494b"
   },
   "asset": {
-    "filename": "Zero-0.5.103-macos.dmg",
+    "filename": "Zero-0.5.104-macos.dmg",
     "platform": "macos",
     "architectures": [
       "arm64",
       "x86_64"
     ],
     "minimumOS": "12.0",
-    "size": 12748159,
-    "sha256": "4510e7abf7b0f2455dbde935b572ed787a735d0e278332ffda63c4f4fb226b22",
-    "url": "https://github.com/codepetca/zero/releases/download/setup-v0.5.103/Zero-0.5.103-macos.dmg"
+    "size": 12757889,
+    "sha256": "2d7db487b431ddccf92435fd70bca087b0285f7725b609f69da621d0562f86ba"
   },
   "signing": {
     "identitySha1": "ACE8EE40F3615C5062CBBD5F085E299E049BAE08",
     "teamIdentifier": "88FT6QZJP8"
   },
-  "notarizationSubmissionId": "9d66635a-54a3-4b02-a47a-e644ac26f50e"
+  "notarizationSubmissionId": "859c48bc-e00b-44fb-9c85-9b8457f66d91"
 }
