@@ -35,7 +35,7 @@ async function fixture(t,{installed=true,publisherOptions={},sourceFiles,memoize
     onFetch(url,options);calls.push({url,options});assert.equal(options.redirect,'error');
     if(url.startsWith('https://student.github.io/') || url.startsWith('https://play.example.org/')){assert.equal(options.headers,undefined);return new Response(marker,{status:publicStatus});}
     assert.equal(options.headers.Authorization,'Bearer TEST_SECRET');assert.equal(options.headers['X-GitHub-Api-Version'],'2026-03-10');
-    if(url.startsWith('https://uploads.github.com/')) {asset={id:8,digest:'sha256:'+require('../src/web-publish-bundle').hash(options.body),size:options.body.length,state:'uploaded',name:'zero-web-bundle.json.gz',...assetPatch};await afterUpload();return response(asset,201);}
+    if(url.startsWith('https://uploads.github.com/')) {asset={id:8,digest:'sha256:'+require('../src/web-publish-bundle').hash(options.body),size:options.body.length,state:'uploaded',name:'zero-web-bundle.json.gz',...assetPatch};return (await afterUpload()) || response(asset,201);}
     const suffix=url.slice('https://api.github.com/repos/student/game'.length);
     if(suffix==='')return response(repo);
     if(suffix==='/git/ref/heads/main')return remoteHead?response({object:{sha:remoteHead}}):response({},404);
@@ -602,6 +602,31 @@ test('binary app upload has its own bounded slower-network timeout while API rea
   const h=await fixture(t,{publisherOptions:{timeoutMs:10,uploadTimeoutMs:200}}),reviewed=await h.publisher.review(h.root);
   h.afterUpload=async()=>{await new Promise(resolve=>setTimeout(resolve,30));const upload=h.calls.find(call=>call.url.startsWith('https://uploads.github.com/'));assert.equal(upload.options.signal.aborted,false);assert.equal(h.calls[0].options.signal.aborted,true);};
   assert.equal((await h.publisher.publish(reviewed)).status,'pending');
+});
+
+test('a lost bundle response is retryable only after cleanup and without dispatching a run',async t=>{
+  for(const mode of ['lost response','interrupted response body','failed cleanup'])await t.test(mode,async t=>{
+    const cleanupFails=mode==='failed cleanup';
+    const h=await fixture(t,{onFetch:(url,options)=>{
+      if(cleanupFails && options.method==='DELETE')throw Error('Cleanup connection lost');
+    }});
+    h.afterUpload=async()=>{
+      if(mode==='interrupted response body')return {ok:true,status:201,json:async()=>{throw new TypeError('terminated');}};
+      throw Error('Upload response lost');
+    };
+    const review=await h.publisher.review(h.root);
+    let staged;
+    const attempt=h.publisher.publish(review,{onStaging:async value=>{staged=value;}});
+    if(cleanupFails) {
+      await assert.rejects(attempt,/cleanup is incomplete/);
+      assert.equal(staged.phase,'staging');
+      assert.ok(h.release);
+    } else {
+      assert.equal((await attempt).status,'retry-upload');
+      assert.equal(staged,undefined);assert.equal(h.release,undefined);
+    }
+    assert.ok(!h.calls.some(call=>call.url.endsWith('/dispatches')));
+  });
 });
 
 

@@ -3975,8 +3975,9 @@ function activate(context, services = {}) {
       void webview.postMessage({type:'sidebar.update',controls,fileActions,status,recoveryAction,publishingProgress}); return;
     }
     renderedWebviews.add(webview);
-    const recoveryMode = recoveryAction ? `${recoveryAction.command}:${recoveryAction.repairToken || recoveryAction.publishToken || ''}` : '';
-    const recoveryButton = recoveryAction ? `<button class="link" data-command="${recoveryAction.command}"${recoveryAction.repairToken ? ` data-repair-token="${escape(recoveryAction.repairToken)}"` : ''}${recoveryAction.publishToken ? ` data-publish-token="${escape(recoveryAction.publishToken)}"` : ''}>${escape(recoveryAction.label)}</button>` : '';
+    const recoveryActions = [recoveryAction,recoveryAction?.secondary].filter(Boolean);
+    const recoveryMode = recoveryActions.map(action=>`${action.command}:${action.repairToken || action.publishToken || ''}`).join('|');
+    const recoveryButton = recoveryActions.map(action=>`<button class="link" data-command="${action.command}"${action.repairToken ? ` data-repair-token="${escape(action.repairToken)}"` : ''}${action.publishToken ? ` data-publish-token="${escape(action.publishToken)}"` : ''}>${escape(action.label)}</button>`).join('');
     webview.html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';"><style nonce="${nonce}">${sidebarStyles()}</style></head><body><div id="controls">${controls}</div><div class="feedback"><p id="run-status" tabindex="-1" class="muted status" role="status" aria-live="polite">${escape(status)}</p><div id="publishing-progress">${publishingProgress}</div><div id="recovery" data-mode="${escape(recoveryMode)}" ${recoveryAction ? '' : 'hidden'}>${recoveryButton}</div></div><div id="file-actions" class="file-actions">${fileActions}</div><script nonce="${nonce}">${sidebarScript()}</script></body></html>`;
   }
   const controlsProvider={resolveWebviewView(candidate) {
@@ -3994,7 +3995,7 @@ function activate(context, services = {}) {
       }
       if(typeof message.publishToken==='string'){
         const current=webPublish.recoveryAction?.({root:projectRoot,repository,account:auth.accountId});
-        if(current?.command===message.command && current.publishToken===message.publishToken)
+        if([current,current?.secondary].some(action=>action?.command===message.command && action.publishToken===message.publishToken))
           vscode.commands.executeCommand(message.command,message.publishToken);
         return;
       }

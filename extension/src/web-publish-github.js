@@ -31,6 +31,9 @@ function action(message, url, permissions) {
 function uncertainDispatch(repository,message='GitHub may have started publishing. Recheck this attempt before starting another publish.') {
   return {status:'dispatch-uncertain',message,action:{message:'Open GitHub Actions',url:repository+'/actions'}};
 }
+function githubUnreachable() {
+  return Object.assign(new Error('GitHub could not be reached. Check your connection and recheck publishing.'),{code:'WEB_PUBLISH_GITHUB_UNREACHABLE'});
+}
 function stageReceipt(state,staging,phase) {
   return Object.freeze({
     sha:state.plan.head,repository:state.plan.page,repositoryId:state.repositoryId,
@@ -185,11 +188,16 @@ function createGitHubPagesPublisher({authentication,repositories,fetch:request=g
     // Cancellation can arrive while authentication and repository guards await.
     if(signal?.aborted)throw Error('Web publishing cancelled. An already dispatched GitHub run may continue.');
     try {onRequest?.();response=await request(uploadUrl || 'https://api.github.com/repos/'+review.slug+suffix,{method,redirect:'error',signal:AbortSignal.any([AbortSignal.timeout(uploadUrl?uploadTimeoutMs:timeoutMs),...(signal?[signal]:[])]),headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+token,'X-GitHub-Api-Version':'2026-03-10',...(body?{'Content-Type':uploadUrl?'application/octet-stream':'application/json'}:{})},...(body?{body:uploadUrl?body:JSON.stringify(body)}:{})});}
-    catch {throw new Error('GitHub could not be reached. Check your connection and recheck publishing.');}
+    catch {throw githubUnreachable();}
     await authentication.assertCurrent(review.ticket);
     if(allow404 && response.status===404)return null;
     if(!response.ok) {const error=new Error(response.status===401?'GitHub sign-in expired. Sign in and review publishing again.':response.status===403?'GitHub blocked publishing. Check repository Pages and Actions permissions, then recheck.':`GitHub could not complete publishing (HTTP ${response.status}). Recheck the repository before retrying.`);error.status=response.status;throw error;}
-    return response.status===204 ? null : await response.json();
+    if(response.status===204)return null;
+    try {return await response.json();}
+    catch(error) {
+      if(error instanceof TypeError || ['AbortError','TimeoutError'].includes(error?.name))throw githubUnreachable();
+      throw error;
+    }
   }
   async function review(root,{signal}={}) {
     if(isSimulation())return simulation();
@@ -377,7 +385,7 @@ function createGitHubPagesPublisher({authentication,repositories,fetch:request=g
     const destination=await api(state,'GET','',null,{signal});
     if(destination.id!==state.repositoryId||String(destination.owner?.id)!==String(state.ticket.session.accountId)||destination.owner?.type!=='User'||destination.default_branch!=='main'||!destination.permissions?.push)throw Error('The repository or account permissions changed. Review publishing again.');
     const staging={tag:'zero-web-stage-'+crypto.randomBytes(16).toString('hex'),sourceSha:state.plan.head};
-    let creationSent=false, dispatchSent=false, dispatchRejected=false, dispatch;
+    let creationSent=false, uploadingBundle=false, dispatchSent=false, dispatchRejected=false, dispatch;
     async function persistStaging(phase) {
       const saved=stageReceipt(state,staging,phase);
       unresolvedStages.set(state.root,saved);
@@ -395,7 +403,9 @@ function createGitHubPagesPublisher({authentication,repositories,fetch:request=g
       if(release.upload_url!==expected+'{?name,label}')throw Error('GitHub returned an unexpected app upload destination.');
       await validateExport({projectRoot:state.root,result:resultBuild,signal});
       onProgress('Uploading the validated local app bundle to GitHub…');
-      const asset=await api(state,'POST','/releases/'+release.id,bundle.bytes,{signal,uploadUrl:expected+'?name=zero-web-bundle.json.gz'});
+      const asset=await api(state,'POST','/releases/'+release.id,bundle.bytes,{signal,
+        uploadUrl:expected+'?name=zero-web-bundle.json.gz',onRequest:()=>{uploadingBundle=true;}});
+      uploadingBundle=false;
       if(!Number.isSafeInteger(asset?.id)||asset.id<1||asset.digest!=='sha256:'+bundle.digest||asset.size!==bundle.bytes.length||asset.state!=='uploaded'||asset.name!=='zero-web-bundle.json.gz')throw Error('GitHub did not confirm the exact app bundle.');
       staging.assetId=asset.id;staging.digest=bundle.digest;
       await validateExport({projectRoot:state.root,result:resultBuild,signal});
@@ -438,7 +448,13 @@ function createGitHubPagesPublisher({authentication,repositories,fetch:request=g
       try {
         if(creationSent && (staging.releaseId || ![401,403,404,409,422].includes(error.status)))await cleanupStaging(state,staging);
         unresolvedStages.delete(state.root);await onStaging(undefined);
-      } catch(cleanupError) {error.message+=' Temporary app cleanup is incomplete; check repository draft Releases. '+cleanupError.message;}
+      } catch(cleanupError) {
+        error.message+=' Temporary app cleanup is incomplete; check repository draft Releases. '+cleanupError.message;
+        throw error;
+      }
+      if(uploadingBundle && !signal?.aborted &&
+         (error.code==='WEB_PUBLISH_GITHUB_UNREACHABLE' || [408,429,500,502,503,504].includes(error.status)))
+        return {status:'retry-upload',message:error.message};
       throw error;
     }
   }

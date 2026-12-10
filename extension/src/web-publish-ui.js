@@ -6,14 +6,17 @@ const {createHash}=require('node:crypto');
 const {createGitHubPagesPublisher} = require('./web-publish-github');
 const {safePagesUrl}=require('./web-pages-verification');
 const {parseRepositoryUrl}=require('./core');
+const {gameJamPage}=require('./game-jam-publish');
 
 const recoveryLabels = {
   openPublishPermissions:'Open GitHub permissions',
   recheckPublishPermissions:'Recheck GitHub permissions',
   checkDeployment:'Check deployment',
+  checkPublishUpload:'Check upload',
   openPublishingRun:'Open GitHub run',
-  retryPublish:'Retry publish',
+  retryPublish:'Retry publishing',
   retryJamSubmission:'Retry submission',
+  viewJamSubmission:'View submission',
   viewPublishedWeb:'View published app'
 };
 
@@ -108,9 +111,9 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
   }
   const progress=(message,detail=message)=>{setState(message);output?.appendLine(detail);};
   const publishLabel=jam=>jam ? 'Publish to Jam' : 'Publish & open app';
-  function offer(kind,url,permissions) {
+  function offer(kind,url,permissions,publication) {
     if(!connectedAccount)return false;
-    recovery={kind,url,permissions,root,repository:connectedRepository(),account:connectedAccount()};
+    recovery={kind,url,permissions,publication,root,repository:connectedRepository(),account:connectedAccount()};
     return true;
   }
   function scopedRecovery({root:expected,repository,account}) {
@@ -122,7 +125,8 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
     const saved=pending || staged;
     if(saved?.root===expected && saved.value?.repository===repository &&
        (saved.account ?? saved.value?.account)===account)
-      return {kind:'checkDeployment',run:saved.value.runId,sha:saved.value.sha,tag:saved.value.staging?.tag};
+      return {kind:!pending && saved.value.phase==='staging'?'checkPublishUpload':'checkDeployment',
+        run:saved.value.runId,sha:saved.value.sha,tag:saved.value.staging?.tag};
     if(hasPublishedApp({root:expected,repository,account})) {
       const live=lastLive || workspaceState?.get('zero.webPublish.lastLive');
       const submission=gameJam?.pendingSubmissionId?.(account,live.resume.repositoryId);
@@ -133,7 +137,12 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
     const action=scopedRecovery(scope);
     if(!action)return;
     const publishToken=createHash('sha256').update(JSON.stringify([scope.root,scope.repository,scope.account,action])).digest('hex');
-    return {command:'zero.'+action.kind,label:recoveryLabels[action.kind],publishToken};
+    const live=lastLive || workspaceState?.get('zero.webPublish.lastLive');
+    const accepted=action.publication;
+    const openGame=action.kind==='viewJamSubmission' && accepted && hasPublishedApp(scope) &&
+      live.url===accepted.url && live.sha===accepted.sha && String(live.resume.runId)===accepted.runId;
+    return {command:'zero.'+action.kind,label:recoveryLabels[action.kind],publishToken,
+      ...(openGame ? {secondary:{command:'zero.viewPublishedWeb',label:'Open game',publishToken}} : {})};
   }
   async function showAction(result,{allowRecheck=true}={}) {
     clearProgress();
@@ -200,7 +209,7 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
   async function updateHubListing(saved, expected) {
     if (!listPublication || !saved?.listingPending) return saved;
     await stillPublishable(expected);
-    progress('Updating app listing on ZeroHub…');
+    progress('App is live · Updating ZeroHub listing…');
     const result = await listPublication(saved, {signal:controller.signal, beforeSend:()=>assertPublishCurrentNow(expected)});
     if (controller.signal.aborted || disposed) return saved;
     let listingMessage;
@@ -223,9 +232,9 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
     await workspaceState?.update('zero.webPublish.lastLive', lastLive);
     return lastLive;
   }
-  async function verifyAndOpen(reviewed,saved,expected,{fast=false,retryListing=false,target,jam,webOnly=false,reviewChangedDestination=false}={}) {
+  async function verifyAndOpen(reviewed,saved,expected,{fast=false,retryListing=false,target,jam,webOnly=false,reviewChangedDestination=false,justPublished=false}={}) {
     let opening;
-    stage('verifying');progress('Checking live app…');
+    stage('verifying');progress(justPublished ? 'App is live · Checking latest version…' : 'Checking live app…');
     const verify=fast?publisher.verifyUnchanged.bind(publisher,expected):publisher.verifyCurrent.bind(publisher,reviewed);
     const current=await verify(saved,{
       signal:controller.signal,
@@ -234,24 +243,23 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
       // Called synchronously after the publisher's final source/session proof.
       // Request the browser here: no awaited project lookup may follow the proof.
       onCurrent:verified=>{
-        if(openingRequested){stage('opening');progress('Opening in browser…');}
         assertPublishCurrentNow(expected);
         assertPublishTarget(target,{...verified.resume,root:expected,account:reviewed?.account ?? saved?.account},jam);
         if(dirtyBuildDocuments(vscode,expected).length)throw Error(`Your app changed while publishing. Choose ${publishLabel(jam)} again.`);
-        if(openingRequested) {
-          if(jam) {
-            // A browser failure must not interrupt submission of a verified build.
-            try {opening=Promise.resolve(vscode.env.openExternal(vscode.Uri.parse(verified.url))).catch(()=>false);}
-            catch {opening=false;}
-          } else opening=vscode.env.openExternal(vscode.Uri.parse(verified.url));
+        if(openingRequested && !jam) {
+          stage('opening');progress('App is live · Opening in browser…',`Your playable app is live: ${verified.url}`);
+          assertPublishCurrentNow(expected);
+          try {opening=Promise.resolve(vscode.env.openExternal(vscode.Uri.parse(verified.url))).catch(()=>false);}
+          catch {opening=false;}
         }
       }
     });
     if(current.status!=='live')return current;
     assertPublishTarget(target,{...current.resume,root:expected,account:reviewed?.account ?? saved?.account},jam);
+    if(jam)return {...current,opened:false};
     const opened=await opening;
     let listing;
-    if(!jam&&!webOnly) {
+    if(!webOnly) {
       if(retryListing && listPublication && saved && saved.listingPending!==false) {
         // A previous Jam or Pages-only publication has never been handed off
         // to Projects. Its already-verified run can now be listed as requested.
@@ -304,13 +312,19 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
     return true;
   }
 
-  function reportJamResult(jam,result,{recovered=false,opened,verifiedUrl}={}) {
+  function reportJamResult(jam,result,{recovered=false,verifiedUrl}={}) {
     const canView=()=>hasPublishedApp({root,repository:jam.repository,account:jam.account});
     if(result.status==='submitted') {
       const message=recovered ? `Earlier submission to ${jam.title} confirmed. Choose Publish to Jam again to submit new changes.` :
         `${connectedAccount?'Game is live · ':''}Submitted to ${jam.title}`;
-      if(canView())offer('viewPublishedWeb');
-      progress(message,verifiedUrl ? `${message}\nGame: ${verifiedUrl}${opened===false&&openingRequested?'\nThe browser could not be opened.':''}` : message);
+      const receiptUrl=gameJamPage(jam.id);
+      if(receiptUrl && root===jam.root && connectedAccount?.()===jam.account &&
+         connectedRepository()===jam.repository && offer('viewJamSubmission',receiptUrl,undefined,result.publication)) {
+        progress(message,`${message}${verifiedUrl ? '\nGame: '+verifiedUrl : ''}\nSubmission: ${receiptUrl}`);
+      } else {
+        if(canView())offer('viewPublishedWeb');
+        progress(message,verifiedUrl ? `${message}\nGame: ${verifiedUrl}` : message);
+      }
     } else if(result.status==='pending') {
       const separateAction=canView() && gameJam?.pendingSubmissionId?.(jam.account,jam.repositoryId) && offer('retryJamSubmission');
       progress(separateAction ? `${recovered?'Earlier submission to ': 'Game is live · submission to '}${jam.title} pending.` :
@@ -326,12 +340,12 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
     if(!jam)return live;
     await stillPublishable(expected);
     assertPublishTarget(jam,{...live.resume,root:expected,account:jam.account},jam);
-    progress(`Submitting to ${jam.title}…`);
+    progress(`Game is live · Submitting to ${jam.title}…`);
     let result;
     try {result=await gameJam.submit(jam,live,jamRequest(expected));}
     catch(error) {result={status:'pending',message:error.message};}
     await stillPublishable(expected);
-    reportJamResult(jam,result,{opened:live.opened,verifiedUrl:live.url});
+    reportJamResult(jam,result,{verifiedUrl:live.url});
     return {...live,jamSubmission:result};
   }
 
@@ -439,6 +453,7 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
           webOnly=true;
         }
       }
+      if(jam)openingRequested=false;
       const reuse=open || Boolean(jam);
       const details={reviewed:false};
       // A resumed older deployment may finish while a newer local version exists.
@@ -474,7 +489,7 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
           if(reviewed.status!=='review'){await showAction(reviewed);return reviewed;}
           assertPublishTarget(target,reviewed,jam);
           if(jam&&!await approveJam(jam,expected,reviewed.publicUrl))return;
-          current=await verifyAndOpen(reviewed,lastLive,expected,{target,jam,webOnly});
+          current=await verifyAndOpen(reviewed,lastLive,expected,{target,jam,webOnly,justPublished:true});
           if(current.status==='stale') {
             if(attempt===0)continue;
             throw Error(`Your app changed while publishing. Choose ${publishLabel(jam)} again for the latest version.`);
@@ -485,6 +500,18 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
         return await submitJam(jam,current,expected);
       }
     } catch(error) {
+      if(['WEB_PUBLISH_GITHUB_UNREACHABLE','network-error'].includes(error.code) && connectedAccount && !disposed && !controller.signal.aborted) {
+        const savedAction=scopedRecovery({root,repository:connectedRepository(),account:connectedAccount()})?.kind;
+        if(savedAction==='checkDeployment' || savedAction==='checkPublishUpload') {
+          await stillPublishable(root);
+          clearProgress();
+          const message=savedAction==='checkPublishUpload' ?
+            'The upload stopped before deployment. Choose Check upload to finish checking the temporary bundle on GitHub.' :
+            'Zero could not check publishing on GitHub. Choose Check deployment to see where it left off.';
+          progress(message,error.message);
+          return {status:'pending',message};
+        }
+      }
       if (!(error instanceof BrowserToolingDecision) && !controller?.signal.aborted) onReportFailure(error,root);
       throw error;
     } finally {
@@ -602,7 +629,7 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
         await workspaceState?.update('zero.webPublish.staging',undefined);
         if(recovering) {
           const separateAction=offer('retryPublish');
-          progress(`No deployment was started. Choose ${separateAction?'Retry publish':publishLabel(jam)} to start again.`);
+          progress(`No deployment was started. Choose ${separateAction?'Retry publishing':publishLabel(jam)} to start again.`);
           return {status:'reset'};
         }
         result=undefined;
@@ -801,8 +828,8 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
           });
           if(!uploaded?.uploaded) {
             if(updating)return;
-          const separateAction=offer('retryPublish');
-          const message='Zero could not sync the publishing files. Finish any Git operation already in progress, then choose '+(separateAction?'Retry publish.':'Publish again.');
+            const separateAction=offer('retryPublish');
+            const message='Zero could not sync the publishing files. Finish any Git operation already in progress, then choose '+(separateAction?'Retry publishing.':'Publish again.');
             await showAction({message});
             return {status:'upload-required',message};
           }
@@ -848,9 +875,10 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
         ...(listingPending ? {listingPending:true} : {})};
       await workspaceState?.update('zero.webPublish.lastLive',lastLive);
       if(!recovering || !savedRoute.jamConsent)await workspaceState?.update('zero.webPublish.pending',undefined);
+      stage('verifying');
+      progress('App is live',`Your playable app is live: ${result.url}`);
       if (listingPending) await updateHubListing(lastLive, expected);
-      if(openingRequested){stage('verifying');progress('Checking live app…');}
-      else {
+      if(!openingRequested && !jam) {
         clearProgress();
         offer('viewPublishedWeb');
         progress(lastLive.listingMessage ? `App published · ${lastLive.listingMessage}` : 'App published',`Your playable app is live: ${result.url}`);
@@ -865,6 +893,13 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
       progress(`${status} Choose ${separateAction?'Check deployment':publishLabel(jam)+' again'} to recheck this run.`);
     }
     else if(result.status==='dispatch-uncertain')return await showDispatchAction(result,expected) || result;
+    else if(result.status==='retry-upload') {
+      clearProgress();
+      const message='Your project is saved on GitHub. The app upload stopped before deployment.';
+      offer('retryPublish');
+      progress(message,`${message}\n${result.message}`);
+      return {...result,message};
+    }
     else {
       if(result.reportCode==='WEB_PUBLISH_DEPLOYMENT_FAILED') {
         onReportFailure(Object.assign(new Error(),{code:result.reportCode}),expected);
@@ -891,7 +926,7 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
     const saved=scopedRecovery(scope);
     if(typeof publishToken!=='string' || saved?.kind!==kind || recoveryAction(scope)?.publishToken!==publishToken)return;
     if(kind==='retryPublish')return publishAndOpen(expected);
-    if(kind==='checkDeployment')return publish({expectedRoot:expected,recheckRoot:expected});
+    if(kind==='checkDeployment' || kind==='checkPublishUpload')return publish({expectedRoot:expected,recheckRoot:expected});
     publishing=true;setBusy(true);controller=new AbortController();root=expected;openingRequested=false;
     const assertScope=()=>{
       assertPublishCurrentNow(expected);
@@ -930,9 +965,10 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
         await authentication.assertCurrent(ticket);
         assertScope();
         offer('retryPublish');
-        progress('GitHub permissions are ready. Choose Retry publish to continue.');
+        progress('GitHub permissions are ready. Choose Retry publishing to continue.');
         return;
       }
+      if(kind==='viewJamSubmission')return await vscode.env.openExternal(vscode.Uri.parse(saved.url));
       const url=new URL(saved.url);
       if(url.origin!=='https://github.com' || url.username || url.password ||
          (kind==='openPublishingRun' && !saved.url.startsWith(scope.repository+'/actions/runs/')))return;
@@ -943,11 +979,11 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
         progress('After approving publishing permissions in GitHub, choose Recheck GitHub permissions.');
       } else if(kind==='openPublishingRun' && opened!==false) {
         offer('retryPublish');
-        progress('Review the failed run on GitHub, then choose Retry publish.');
+        progress('Review the failed run on GitHub, then choose Retry publishing.');
       }
     } finally {clearProgress();controller=undefined;publishing=false;setBusy(false);}
   }
-  async function viewPublishedApp() {
+  async function viewPublishedApp(publishToken) {
     if(disposed || publishing || isBusy())return;
     publishing=true;setBusy(true);controller=new AbortController();openingRequested=false;
     try {
@@ -957,10 +993,17 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
       if(isSimulation(expected)){progress('Simulation only — no published app was opened.');return;}
       const saved=lastLive || workspaceState?.get('zero.webPublish.lastLive');
       const account=connectedAccount ? connectedAccount() : saved?.account;
-      if(!hasPublishedApp({root:expected,repository:connectedRepository(),account}) ||
+      const scope={root:expected,repository:connectedRepository(),account};
+      if(typeof publishToken==='string') {
+        const action=recoveryAction(scope);
+        if(![action,action?.secondary].some(item=>item?.command==='zero.viewPublishedWeb' && item.publishToken===publishToken))return;
+      }
+      if(!hasPublishedApp(scope) ||
          !safePagesUrl(saved.url,saved.resume?.destination?.cname) ||
          (saved.resume?.destination && saved.resume.destination.url!==saved.url))throw Error('Publish this project before viewing its published app.');
-      startProgress(['opening']);progress('Opening in browser…');
+      const fromJamResult=scopedRecovery(scope)?.kind==='viewJamSubmission';
+      startProgress(['opening']);
+      if(!fromJamResult)progress('Opening in browser…');
       // The saved URL is data from a successful publication. No source checks,
       // authentication, remote verification, saving or publishing precede opening.
       assertProjectNow(expected);
@@ -969,7 +1012,9 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
         throw Error('The connected account or repository changed. Choose View published app again.');
       const opened=await vscode.env.openExternal(vscode.Uri.parse(saved.url));
       await stillCurrent(expected);clearProgress();
-      progress(opened===false?'The browser could not be opened. See Zero Output for the published app link.':'Published app opened',`Published site: ${saved.url}`);
+      const detail=`Published site: ${saved.url}`;
+      if(fromJamResult)output?.appendLine(opened===false ? `The browser could not be opened. ${detail}` : detail);
+      else progress(opened===false?'The browser could not be opened. See Zero Output for the published app link.':'Published app opened',detail);
       return {status:opened===false?'failed':'opened',url:saved.url,opened:opened!==false};
     }finally{clearProgress();controller=undefined;publishing=false;setBusy(false);}
   }

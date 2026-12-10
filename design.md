@@ -271,10 +271,13 @@ when adding features; a new feature does not reset the agreed interaction style.
   main.”** or **“Choose a merged local branch to delete”**. A concise
   message must still describe the actual outcome accurately.
 - In publishing feedback, offer the next relevant action, such as **Check
-  deployment**, **Recheck GitHub permissions**, **Open GitHub run**, **Retry
-  publish**, or **Retry submission**. Show the live game and Jam submission
-  outcome separately. After a verified success, the feedback can offer **View
-  published app**.
+  deployment**, **Check upload**, **Recheck GitHub permissions**, **Open GitHub run**, **Retry
+  publishing**, or **Retry submission**. When an upload stops before deployment
+  and Zero has cleaned up the temporary bundle, say that the project is saved
+  on GitHub. Show when the public build is verified, including during browser
+  handoff. After ZeroJams accepts the submission, show **View submission** and
+  **Open game** in the feedback. Opening the browser is a separate action for
+  Jam entries.
 - Keep **Publish & open app** in Run options and **Preview export / Save ZIP /
   Share export** for completed exports. The browser address shares the app; saved-link
   palette commands remain available without duplicate sidebar or overflow controls.

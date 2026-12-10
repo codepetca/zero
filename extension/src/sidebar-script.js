@@ -121,12 +121,12 @@ function sidebarClient() {
       const publishingProgress=document.getElementById('publishing-progress'),progressMarkup=message.publishingProgress || '';
       if(publishingProgress.dataset.content!==progressMarkup){publishingProgress.innerHTML=progressMarkup;publishingProgress.dataset.content=progressMarkup;}
       const recovery = document.getElementById('recovery');
-      const action = message.recoveryAction;
-      const recoveryMode = action ? `${action.command}:${action.repairToken || action.publishToken || ''}` : '';
+      const actions = [message.recoveryAction,message.recoveryAction?.secondary].filter(Boolean);
+      const recoveryMode = actions.map(action=>`${action.command}:${action.repairToken || action.publishToken || ''}`).join('|');
       if (recovery.dataset.mode !== recoveryMode) {
         const actionHadFocus = recovery.contains(document.activeElement);
         recovery.dataset.mode = recoveryMode;recovery.replaceChildren();
-        if (action) {
+        for (const action of actions) {
           const button = document.createElement('button');
           button.className = 'link';
           button.dataset.command = action.command;
@@ -137,7 +137,7 @@ function sidebarClient() {
         }
         if (actionHadFocus) status.focus({preventScroll:true});
       }
-      recovery.hidden = !action;
+      recovery.hidden = !actions.length;
     }
   });
   document.getElementById('controls').dataset.content = document.getElementById('controls').innerHTML;

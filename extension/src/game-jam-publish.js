@@ -16,6 +16,7 @@ const changed = 'The Game Jam publishing account or repository changed. Choose P
 const retryMessage = 'Your Pages site is live. Choose Publish to Jam again to check the submission.';
 const knownKey = (account,repository) => 'zero.gameJam.link:'+account+':'+repository.toLowerCase();
 const pendingPrefix = (account,repositoryId) => 'zero.gameJam.submission:'+account+':'+repositoryId+':';
+const gameJamPage = id => typeof id==='string' && JAM.test(id) ? ORIGIN+'/hub/jams/'+id : undefined;
 function validDestination(result) {
   return result && JAM.test(result.id) && REVISION.test(result.revision) && validEntryRevision(result.entryRevision) &&
     (result.projectRevision===undefined||validEntryRevision(result.projectRevision)) &&
@@ -169,7 +170,7 @@ function createGameJamPublish({authentication,repositories,globalState,onChange=
     const rejected=result?.configured===true && [400,403,404,409,413,429].includes(response.status);
     if (!accepted && !rejected) return {status:'pending',message:retryMessage};
     if(globalState.get(key)?.body?.operationId===record.body.operationId) await globalState.update(key,undefined);
-    return accepted ? {status:'submitted'} :
+    return accepted ? {status:'submitted',publication:{url:record.body.pagesUrl,sha:record.body.commit,runId:record.body.runId}} :
       {status:'rejected',message:typeof result.error==='string' ? result.error.slice(0,400) : 'ZeroJams declined this submission.'};
   }
   async function recover(destination,options={}) {
@@ -223,4 +224,4 @@ function createGameJamPublish({authentication,repositories,globalState,onChange=
   return {resolve,submit,recover,hasKnownLink,pendingSubmissionId,rememberJoined};
 }
 
-module.exports={createGameJamPublish};
+module.exports={createGameJamPublish,gameJamPage};

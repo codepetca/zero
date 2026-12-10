@@ -81,7 +81,7 @@ test('the combined form keeps unchanged Jam and Pages-only builds on the read-on
       await beforeFinalCheck();onCurrent(current);return current;
     };
     await h.api.publishAndOpen();
-    assert.deepEqual(h.opened,[url]);
+    assert.deepEqual(h.opened,webOnly?[url]:[]);
     assert.equal(h.published,0);
     assert.equal(h.messages.length,webOnly?1:0);
   });
@@ -158,6 +158,7 @@ test('Publish to Jam submits the verified Pages build and never replaces a ZeroH
       beforeSend();assert.equal(destination,linkedJam);submissions.push(live);return {status:'submitted'};
     }
   }});
+  h.vscode.env.openExternal=()=>assert.fail('Jam submission must not open the browser');
   h.choices.push('Publish to Jam');
   const first=await h.api.publishAndOpen();
   assert.equal(first.jamSubmission.status,'submitted');
@@ -166,11 +167,47 @@ test('Publish to Jam submits the verified Pages build and never replaces a ZeroH
   assert.equal(h.states.at(-1),'Submitted to Toast to the Moon');
   assert.equal(h.messages[0][0],'Publish to Toast to the Moon?');
   assert.equal(h.published,1);
-  assert.deepEqual(h.opened,[submissions[0].url]);
+  assert.equal(first.opened,false);
   assert.equal((await h.api.publishAndOpen()).alreadyCurrent,true);
   assert.equal(h.published,1);
   assert.equal(h.messages.length,1);
   assert.equal(submissions.length,2);
+});
+
+test('a confirmed Jam offers scoped receipt and game links without reopening submission',async t=>{
+  let account='1',submissions=0;
+  const h=fixture(t,{connectedAccount:()=>account,gameJam:{resolve:async()=>linkedJam,submit:async(_jam,live)=>{
+    submissions++;return {status:'submitted',publication:{url:live.url,sha:live.sha,runId:String(live.resume.runId)}};
+  }}});
+  h.choices.push('Publish to Jam');
+  assert.equal((await h.api.publishAndOpen()).jamSubmission.status,'submitted');
+  assert.deepEqual(h.opened,[]);
+  const action=h.api.recoveryAction(ordinaryTarget);
+  assert.equal(action.label,'View submission');
+  assert.equal(action.secondary.label,'Open game');
+  const openReceipt=()=>h.api.commands[action.command](action.publishToken);
+  const openGame=()=>h.api.commands[action.secondary.command](action.secondary.publishToken);
+  account='2';await openReceipt();assert.deepEqual(h.opened,[]);
+  account='1';await openReceipt();
+  assert.deepEqual(h.opened,['https://zero.codepet.ca/hub/jams/jam-42']);
+  const openExternal=h.vscode.env.openExternal;
+  h.vscode.env.openExternal=async()=>false;
+  await openGame();
+  assert.match(h.states.at(-1),/Submitted to Toast to the Moon/);
+  assert.equal(submissions,1);assert.equal(h.published,1);
+
+  const sha='b'.repeat(40),url='https://play.example.org/';
+  h.sha=sha;h.choices.push('Publish to Jam');
+  const review=h.publisher.review;
+  h.publisher.review=async()=>({...await review(),publicUrl:url});
+  h.publisher.check=async()=>({status:'live',url,sha,resume:{runId:43,sha,repository:linkedJam.repository,repositoryId:24,
+    destination:{url,cname:'play.example.org'}}});
+  assert.equal((await h.api.publishAndOpen()).jamSubmission.status,'submitted');
+  h.vscode.env.openExternal=openExternal;
+  const before=h.opened.length;
+  await openGame();await openReceipt();assert.equal(h.opened.length,before);
+  await h.api.commands['zero.viewPublishedWeb']();
+  assert.equal(h.opened.at(-1),url);
 });
 
 test('earlier Jam submission recovery after close does not rebuild or deploy another version',async t=>{
@@ -185,7 +222,7 @@ test('earlier Jam submission recovery after close does not rebuild or deploy ano
   assert.match(h.states.at(-1),/Game published.*pending/);
   assert.equal((await h.api.publishAndOpen()).jamSubmission.status,'submitted');
   assert.equal(h.published,1);
-  assert.equal(h.opened.length,1);
+  assert.equal(h.opened.length,0);
   assert.match(h.states.at(-1),/Earlier submission.*confirmed/);
 });
 
@@ -565,6 +602,49 @@ test('transient pending-run errors preserve tracking for a later retry',async t=
   const h=fixture(t),pending={root:'/student',value:{runId:42}};h.stored.set('zero.webPublish.pending',pending);
   h.publisher.restore=async()=>{throw Error('Connection unavailable');};
   await assert.rejects(h.api.publish(),/Connection unavailable/);assert.deepEqual(h.stored.get('zero.webPublish.pending'),pending);assert.equal(h.busy,false);
+});
+test('a lost connection after dispatch offers Check deployment and keeps the same run',async t=>{
+  const h=fixture(t,{connectedAccount:()=> '1'}),value={runId:42,sha:'a'.repeat(40),repository:ordinaryTarget.repository,repositoryId:24};
+  h.choices.push('Publish app');
+  const publish=h.publisher.publish;
+  h.publisher.publish=async(review,options)=>{await publish(review,options);return {status:'pending',resume:value,message:'Deploying on GitHub'};};
+  h.publisher.check=async()=>{throw Object.assign(Error('Connection unavailable'),{code:'network-error'});};
+  assert.equal((await h.api.publishAndOpen()).status,'pending');
+  assert.match(h.states.at(-1),/Choose Check deployment/);
+  assert.deepEqual(h.stored.get('zero.webPublish.pending').value,value);
+  assert.equal(h.api.recoveryAction(ordinaryTarget).command,'zero.checkDeployment');
+  assert.equal(h.published,1);
+});
+test('an upload with unfinished cleanup offers Check upload until the receipt is cleared',async t=>{
+  const h=fixture(t,{connectedAccount:()=> '1'});
+  h.choices.push('Publish app');
+  const staged={phase:'staging',sha:'a'.repeat(40),account:'1',repository:ordinaryTarget.repository,
+    staging:{tag:'zero-web-stage-'+'b'.repeat(32)}};
+  h.publisher.publish=async(_review,{onStaging})=>{
+    await onStaging(staged);
+    throw Object.assign(Error('Temporary app cleanup is incomplete'),{code:'WEB_PUBLISH_GITHUB_UNREACHABLE'});
+  };
+  assert.equal((await h.api.publishAndOpen()).status,'pending');
+  assert.match(h.states.at(-1),/upload stopped before deployment.*Check upload/);
+  const action=h.api.recoveryAction(ordinaryTarget);
+  assert.equal(action.label,'Check upload');
+  assert.equal(h.stored.has('zero.webPublish.pending'),false);
+  h.publisher.restoreDispatch=async(_root,saved)=>{assert.deepEqual(saved,staged);return {status:'staging-cleared'};};
+  assert.equal((await h.api.commands[action.command](action.publishToken)).status,'reset');
+  assert.equal(h.api.recoveryAction(ordinaryTarget).label,'Retry publishing');
+});
+test('a settled bundle upload failure shows Retry publishing and never asks for another Git sync',async t=>{
+  const h=fixture(t,{connectedAccount:()=> '1'}),original=h.publisher.publish;
+  h.setup=true;h.choices.push('Publish app');
+  h.publisher.publish=async()=>({status:'retry-upload',message:'GitHub could not be reached.'});
+  assert.equal((await h.api.publishAndOpen()).status,'retry-upload');
+  assert.match(h.states.at(-1),/Your project is saved on GitHub.*before deployment/);
+  const action=h.api.recoveryAction(ordinaryTarget);
+  assert.equal(action.label,'Retry publishing');
+  assert.equal(h.uploaded,1);assert.equal(h.stored.has('zero.webPublish.pending'),false);
+  h.publisher.publish=original;
+  assert.equal((await h.api.commands[action.command](action.publishToken)).status,'live');
+  assert.equal(h.uploaded,1);assert.equal(h.published,1);
 });
 test('Check deployment resumes the scoped saved run without dispatching a new one',async t=>{
   const h=fixture(t,{connectedAccount:()=> '1'});
@@ -1140,6 +1220,17 @@ test('a browser launch failure preserves published success without republishing'
   const result=await h.api.publishAndOpen();assert.equal(result.status,'live');assert.equal(result.opened,false);assert.match(h.states.at(-1),/browser could not be opened/);assert.equal(h.published,1);assert.ok(h.stored.get('zero.webPublish.lastLive'));
 });
 
+test('ordinary publish feedback opens the verified app with its primary action token',async t=>{
+  const h=fixture(t,{connectedAccount:()=> '1'});
+  h.choices.push('Publish app');
+  await h.api.publishAndOpen();
+  const action=h.api.recoveryAction(ordinaryTarget);
+  assert.equal(action.command,'zero.viewPublishedWeb');
+  assert.equal((await h.api.commands[action.command](action.publishToken)).status,'opened');
+  assert.deepEqual(h.opened,Array(2).fill('https://student.github.io/game/'));
+  assert.equal(h.published,1);
+});
+
 test('an unavailable remembered page stops read-only and gives an explicit retry without starting a deployment',async t=>{
  const h=fixture(t);h.choices.push('Publish app');await h.api.publish();h.publisher.verifyCurrent=async()=>({status:'pending',message:'Public page not reachable'});
  const result=await h.api.publishAndOpen();assert.equal(result.status,'pending');assert.equal(h.published,1);assert.deepEqual(h.opened,[]);assert.match(h.states.at(-1),/could not be verified.*Try Publish & open/);assert.equal(h.busy,false);
@@ -1165,7 +1256,7 @@ test('publishing stages remain active through final verification and browser pro
   h.vscode.env.openExternal=()=>{dispatch.resolve();return opened.promise;};
   const operation=h.api.publishAndOpen();await dispatch.promise;
   assert.equal(h.busy,true);assert.equal(h.progress.at(-1).stages[h.progress.at(-1).index],'opening');
-  assert.match(h.states.at(-1),/Opening in browser/);assert.ok(!h.states.includes('App published'));assert.ok(!h.states.includes('App opened'));
+  assert.match(h.states.at(-1),/App is live.*Opening in browser/);assert.ok(!h.states.includes('App opened'));
   const actual=h.progress.filter(Boolean).map(value=>value.stages[value.index]);
   for(const name of ['building','uploading','deploying','verifying','opening'])assert.ok(actual.includes(name),name);
   opened.resolve(true);await operation;assert.equal(h.progress.at(-1),undefined);assert.equal(h.states.at(-1),'App opened');
@@ -1188,7 +1279,8 @@ test('all publishing exits clear active progress, including timeout, browser rej
     if(mode==='build')h.publisher.publish=async(_review,{onStage})=>{onStage('building');throw Error('Build failed');};
     if(mode==='access')h.publisher.review=async()=>{throw Error('Access removed');};
     if(mode==='source'){requireUploadOnce(h);h.vscode.workspace.textDocuments=[dirtyDocument({save:async()=>false})];}
-    if(['browser','build','access','source'].includes(mode))await assert.rejects(h.api.publishAndOpen());else await h.api.publishAndOpen();
+    if(['build','access','source'].includes(mode))await assert.rejects(h.api.publishAndOpen());
+    else {const result=await h.api.publishAndOpen();if(mode==='browser')assert.equal(result.opened,false);}
     assert.equal(h.progress.at(-1),undefined,mode);assert.equal(h.busy,false,mode);
     if(mode==='pending')assert.match(h.states.at(-1),/Choose Publish & open app again/);
   }

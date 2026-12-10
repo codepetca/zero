@@ -289,8 +289,8 @@ students set their game name and cover, review where the game will be public,
 and confirm the named Jam and any entry replacement. Zero publishes or finds the current
 GitHub Pages build, verifies it and submits it before the deadline. The
 accepted gallery title and screenshot come from the verified submission.
-The editor confirms
-when ZeroJams accepts the entry, independently of the game going live on Pages.
+The editor confirms when ZeroJams accepts the entry, then offers **View
+submission** and **Open game**. Opening either page is optional.
 If a repository is linked to multiple
 available jams, the student chooses the destination before confirming
 publication. **Retry submission** checks an unconfirmed submission using the

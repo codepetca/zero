@@ -1,3 +1,22 @@
+# Jam submission and publishing recovery — 2026-12-10
+
+The student editor submits the verified build before offering any browser
+action. The confirmed result offers the Jam receipt and, when the accepted
+build still matches the saved publication, the game. Both actions are scoped
+to the displayed project and submitted version.
+
+The focused publisher and sidebar fixtures cover browser-independent
+submission, stale publication buttons, the standalone browser action, and
+recovery from an interrupted upload, incomplete cleanup or a tracked run.
+The editor, Jam service and sidebar suites passed 183 tests with one
+case-sensitive filesystem skip. All three interrupted-upload cases passed
+with the Git publisher fixture. Astra High reviewed both changes and
+verified the follow-up corrections.
+
+Browser tools matched `origin/main` and the reviewed baseline. DevQ 1871
+built and played the pinned Zero 0.5.91 Coin Game in Chrome after its existing
+tool update requirement. The changed Jam ordering was exercised with fixtures.
+
 # One review for student publishing — 2026-12-10
 
 The editor now shows the name, cover, public destination and applicable
