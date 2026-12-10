@@ -162,8 +162,8 @@ export async function hubListingsResponse(request, {
     async function listingWasDeleted(entry, signal) {
       return Boolean(entry?.jamReleaseKey && (await readDeletedJams(signal)).includes(entry.jamReleaseKey.split(':')[0]));
     }
-    async function deletedJamsFor(account, signal) {
-      return await store.hasJamPublications?.(account) ? readDeletedJams(signal) : [];
+    async function deletedJamsFor(account, signal, repositoryId) {
+      return await store.hasJamPublications?.(account,repositoryId) ? readDeletedJams(signal) : [];
     }
     if (request.method === 'GET' && desktop) {
       const params = new URL(request.url).searchParams;
@@ -183,12 +183,12 @@ export async function hubListingsResponse(request, {
       if (!session) return authRequired();
       const before = new URL(request.url).searchParams.get('before');
       if (before !== null && !listingId(before)) return invalid();
-      const deletedJamIds = await deletedJamsFor(session.id,request.signal);
-      const page = await store.mine(session.id, before, ...(deletedJamIds.length ? [{deletedJamIds}] : []));
       // Management does not require an entitlement decision. Keep existing
       // cards removable during an authority outage without guessing a limit.
       let limit = null;
       try { limit = await effectiveListingLimit(session.id, env, getEntitlementsStore); } catch { /* unknown until authority recovers */ }
+      const deletedJamIds = await deletedJamsFor(session.id,request.signal);
+      const page = await store.mine(session.id, before, ...(deletedJamIds.length ? [{deletedJamIds}] : []));
       return json({account:session.id, limit, projects:page.projects.map(ownerDto), next:page.next});
     }
     if (request.method !== 'POST') return invalid();
@@ -233,7 +233,7 @@ export async function hubListingsResponse(request, {
       signal.throwIfAborted();
       const limit = await effectiveListingLimit(account, env, getEntitlementsStore);
       signal.throwIfAborted();
-      const deletedJamIds = await deletedJamsFor(account,signal);
+      const deletedJamIds = await deletedJamsFor(account,signal,publication.repositoryId);
       signal.throwIfAborted();
       return json(await store.savePublication(account, limit, publication, ...(deletedJamIds.length ? [{deletedJamIds,signal}] : [])));
     }
@@ -266,7 +266,7 @@ export async function hubListingsResponse(request, {
       signal.throwIfAborted();
       const limit = await effectiveListingLimit(account, env, getEntitlementsStore);
       signal.throwIfAborted();
-      const deletedJamIds = await deletedJamsFor(account,signal);
+      const deletedJamIds = await deletedJamsFor(account,signal,publication.repositoryId);
       signal.throwIfAborted();
       const result = await store.savePublication(account, limit, publication, {restore:true,...(deletedJamIds.length ? {deletedJamIds,signal} : {})});
       if (result.status === 'missing') return json({error:'This app is unavailable.'}, 404);

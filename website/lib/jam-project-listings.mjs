@@ -68,7 +68,7 @@ export async function reconcileJamProjectListings({env=process.env, signal,
                 return jamProjectListingsEnabled(env) && isDeepStrictEqual(current.get(candidate.sourceKey),candidate);
               } finally { confirmation.dispose(); }
             };
-            return listings.promoteJamPublication(candidate.accountId,limit,publication,candidate,{signal,confirmCurrent});
+            return listings.promoteJamPublication(candidate.accountId,limit,publication,candidate,{signal,confirmCurrent,deletedJamIds});
           });
         } catch {
           deadline.check();

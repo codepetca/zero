@@ -298,6 +298,13 @@ test('default local authority shares a real PostgreSQL registry across authentic
     observationReader:async()=>({siteStatus:'reachable'})
   });
   assert.equal((await play()).status,200);
+  const {recordOpen}=await import('../lib/hub-opens.mjs');
+  let recordedOpens=0;
+  const open=()=>recordOpen(post('student','/api/hub/opens',{ref}),{
+    env,getListingStore:()=>store,listingDestinationReader:async()=>true,
+    store:{increment:async()=>{recordedOpens++;}}
+  });
+  assert.equal((await open()).status,204);
   const mine=()=>hubListingsResponse(new Request(config.origin+'/api/hub/listings',{
     headers:{Cookie:sessions.student.cookie.split(';')[0]}
   }),{env,getStore:()=>store});
@@ -310,6 +317,8 @@ test('default local authority shares a real PostgreSQL registry across authentic
   assert.equal((await store.owned('33','202')).listed,true,'The recheck has not run yet');
   assert.deepEqual((await (await listings()).json()).projects,[]);
   assert.equal((await play()).status,404);
+  assert.equal((await open()).status,404);
+  assert.equal(recordedOpens,1);
   response=await mine();
   assert.equal(response.status,200,await response.clone().text());
   assert.equal((await response.json()).projects.some(project=>project.repositoryId==='202'),false);

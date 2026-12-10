@@ -262,11 +262,10 @@ after cancellation or the end of Pro access. After confirmation, the jam
 disappears from Your jams and discovery, and links to the jam and its gallery
 become unavailable. Deletion closes participation, frees its active hosting
 slot and removes any associated winner badge. Participants keep their GitHub
-repositories and published sites. A successfully listed Game Jam submission
-can appear under Projects before the deleted jam's scheduled gallery opening.
-The same exemption applies to its Projects card, Play link and artwork. Other
-listings, library releases and holds from other jams follow their own schedules.
-Zero keeps the internal records used for holds and accepted request receipts. The earlier creator-hosted website preparation and submission
+repositories and published sites. A deleted Game Jam also removes the Projects
+listings it created and lifts its own discovery holds. Other jams keep their
+holds. Deleted App Jam holds still expire at the scheduled gallery opening.
+Zero keeps the internal Jam record and accepted request receipts. The earlier creator-hosted website preparation and submission
 path is retained in source but temporarily unavailable for new proposals; existing
 records remain readable. The website shows **Register now**, **Rejoin in Zero**,
 or a project action according to the signed-in entrant's state. Students join,

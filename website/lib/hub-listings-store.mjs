@@ -75,13 +75,18 @@ export function createHubListingsStore(pool) {
     const order = saved ? comparePublication(saved, incoming) : 1;
     // Ordinary retries stay idempotent. Listing explicitly, or publishing
     // a retired Jam game independently, can place an existing exact run.
-    if (order < 0 || (order === 0 && !restore && !jam && !retiredJam)) {
+    const duplicate = order === 0 && !restore && !jam && !retiredJam;
+    if (order < 0 || duplicate) {
+      if (duplicate && saved.queue_position !== null && saved.jam_release_key) {
+        await client.query(`UPDATE ${table} SET jam_release_key=NULL WHERE account_id=$1 AND repository_id=$2`, args);
+      }
       return {status:saved.queue_position === null ? 'unlisted' : 'listed', alreadyRecorded:true};
     }
 
     const values = [...args, incoming.repositoryUrl, incoming.title, incoming.author,
       incoming.pagesUrl, incoming.commit, incoming.runId, incoming.runCreatedAt];
     const adopted = incoming.repositoryTitle === true;
+    const clearJamOrigin = !jam && saved?.jam_release_key;
     // New columns are required only for explicit adoption. Legacy publishes
     // remain compatible with the previous display-title schema.
     // Jam reconciliation revalidates the current destination even when the
@@ -92,7 +97,7 @@ export function createHubListingsStore(pool) {
       ON CONFLICT (account_id, repository_id) DO UPDATE SET
       repository_url=EXCLUDED.repository_url, title=EXCLUDED.title, author=EXCLUDED.author,
       pages_url=EXCLUDED.pages_url, source_commit=EXCLUDED.source_commit, run_id=EXCLUDED.run_id,
-      run_created_at=EXCLUDED.run_created_at${adopted ? ', repository_title=true, repository_display_title=EXCLUDED.repository_display_title, display_title=NULL' : ''}`, values);
+      run_created_at=EXCLUDED.run_created_at${adopted ? ', repository_title=true, repository_display_title=EXCLUDED.repository_display_title, display_title=NULL' : ''}${clearJamOrigin ? ', jam_release_key=NULL' : ''}`, values);
     // A one-slot account switches to the Jam project as a single change.
     // Keep older records available in My Projects and clear their protections.
     if (jam && limit === 1) {
@@ -138,9 +143,10 @@ export function createHubListingsStore(pool) {
     }
   }
 
-  async function hasJamPublications(account) {
+  async function hasJamPublications(account, repositoryId = null) {
     const {rows:[row]} = await pool.query(`SELECT EXISTS(SELECT 1 FROM ${table}
-      WHERE account_id=$1 AND ${jamRelease} IS NOT NULL) AS has_jam`, [account]);
+      WHERE account_id=$1 AND ${jamRelease} IS NOT NULL
+      AND ($2::text IS NULL OR repository_id=$2 OR queue_position IS NOT NULL)) AS has_jam`, [account,repositoryId]);
     return row.has_jam;
   }
 
@@ -170,7 +176,7 @@ export function createHubListingsStore(pool) {
     [candidate.sourceKey,candidate.accountId,candidate.eligibleAt]);
   }
 
-  async function promoteJamPublication(account, limit, publication, candidate, {signal,confirmCurrent}={}) {
+  async function promoteJamPublication(account, limit, publication, candidate, {signal,confirmCurrent,deletedJamIds=[]}={}) {
     if (candidate.accountId !== account || publication.repositoryId !== candidate.repositoryId ||
         publication.repositoryUrl !== candidate.repositoryUrl || publication.pagesUrl !== candidate.pagesUrl ||
         publication.runId !== candidate.runId || publication.commit !== candidate.commit) {
@@ -180,10 +186,12 @@ export function createHubListingsStore(pool) {
       const args = [candidate.sourceKey,account,candidate.eligibleAt];
       const {rows:[previous]} = await client.query(`SELECT done FROM ${jamPromotions} WHERE source_key=$1`, [candidate.sourceKey]);
       if (previous?.done) return {status:'already-processed'};
+      await retireAccountJamListings(client,account,deletedJamIds);
       // Inside the account lock, preserve any owner action later than this
       // eligibility date. For pre-migration listings use the verified run date.
       const {rows:[decision]} = await client.query(`WITH active AS (
-        SELECT repository_id, protected, queue_position, ${jamRelease} AS jam_release_key FROM ${table}
+        SELECT repository_id, protected, queue_position, repository_url, pages_url, source_commit, run_id,
+          ${jamRelease} AS jam_release_key FROM ${table}
         WHERE account_id=$1 AND queue_position IS NOT NULL
       ), replacement AS (
         SELECT repository_id FROM active WHERE NOT protected
@@ -198,9 +206,12 @@ export function createHubListingsStore(pool) {
             WHERE journal.account_id=$1 AND journal.applied AND journal.repository_id=project.repository_id
               AND journal.run_id=project.run_id)))) AS owner_changed,
         EXISTS(SELECT 1 FROM ${jamPromotions} WHERE account_id=$1 AND applied
+          AND split_part(source_key, ':', 1) <> ALL($10::text[])
           AND (eligible_at, source_key COLLATE "C") > ($2::timestamptz, $3::text COLLATE "C")) AS newer_jam,
-        EXISTS(SELECT 1 FROM active WHERE repository_id=$4 AND jam_release_key IS NULL) AS independently_listed`,
-      [account,candidate.eligibleAt,candidate.sourceKey,publication.repositoryId,limit]);
+        EXISTS(SELECT 1 FROM active WHERE repository_id=$4 AND (jam_release_key IS NULL OR
+          (repository_url=$6 AND pages_url=$7 AND source_commit=$8 AND run_id=$9))) AS keep_origin`,
+      [account,candidate.eligibleAt,candidate.sourceKey,publication.repositoryId,limit,
+        publication.repositoryUrl,publication.pagesUrl,publication.commit,publication.runId,deletedJamIds]);
       // An entrant can withdraw or a maintainer can suspend while this
       // transaction is waiting for the owner's listing lock.
       if (confirmCurrent && !await confirmCurrent(signal)) return {status:'changed'};
@@ -213,9 +224,9 @@ export function createHubListingsStore(pool) {
         result = await saveVerifiedPublication(client, account, limit, publication, {jam:true});
       }
       const applied = result.status === 'listed' && !result.alreadyRecorded;
-      // An existing independent listing already represents the player's
-      // choice to list this project. Deleting a Jam cannot withdraw it.
-      if (applied && !decision.independently_listed) {
+      // An existing independent listing belongs to the player. If the exact
+      // publication is already listed by another Jam, that Jam still owns it.
+      if (applied && !decision.keep_origin) {
         await client.query(`UPDATE ${table} SET jam_release_key=$3 WHERE account_id=$1 AND repository_id=$2`,
           [account,publication.repositoryId,candidate.sourceKey]);
       }

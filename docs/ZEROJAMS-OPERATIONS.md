@@ -119,9 +119,11 @@ delete it from its organizer controls even if the jam is cancelled or their Pro
 grant was revoked. The action writes a terminal `deleted` status and a safety
 receipt together in the existing registry. One terminal deletion can use up to
 1,024 additional bytes even when moderation slots are full. The record stays internal
-to preserve request recovery and rate limits. Its verified Game Jam
-submissions can be listed early through the Projects listing recheck.
-Other content keeps the original reveal deadline. GitHub and Pages need no write permissions. Disable the switch
+to preserve request recovery and rate limits. Deleted Game Jams have no
+remaining placement candidates, discovery holds or winner badges. Their
+automatic Projects cards disappear, and the recheck releases the occupied
+listing slots. App Jam holds remain in force until reveal. GitHub and Pages
+need no write permissions. Disable the switch
 to stop new deletions. After the first deletion, roll back only to a compatible
 build because earlier registry and Hub visibility readers reject the new status.
 

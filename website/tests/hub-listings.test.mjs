@@ -723,4 +723,41 @@ test('Postgres withdraws a deleted Jam listing and can list the verified game in
   assert.equal((await store.owned(account,'212')).jamReleaseKey,undefined);
   await store.retireJamPublications(deletedJamIds);
   assert.equal((await store.mine(account,null,{deletedJamIds})).projects[0].listed,true);
+
+  const alternate={...publication,repositoryId:'213',runId:'323',title:'Shared Jam game'};
+  const firstOrigin={...candidate,...alternate,sourceKey:deletedJam+':'+'b'.repeat(64)};
+  const otherJam='jam-zero-'+'d'.repeat(32);
+  const laterOrigin={...firstOrigin,sourceKey:otherJam+':'+'a'.repeat(64),eligibleAt:'2026-02-02T00:00:00.000Z'};
+  const sharedAccount='76142006';
+  assert.equal((await store.promoteJamPublication(sharedAccount,1,alternate,{...firstOrigin,accountId:sharedAccount})).status,'listed');
+  assert.equal((await store.promoteJamPublication(sharedAccount,1,alternate,{...laterOrigin,accountId:sharedAccount})).status,'listed');
+  assert.equal((await store.owned(sharedAccount,'213')).jamReleaseKey,firstOrigin.sourceKey);
+  await store.retireJamPublications([otherJam]);
+  assert.equal((await store.owned(sharedAccount,'213')).listed,true);
+  assert.equal((await store.savePublication(sharedAccount,1,alternate)).status,'listed');
+  assert.equal((await store.owned(sharedAccount,'213')).jamReleaseKey,undefined);
+  await store.retireJamPublications(deletedJamIds);
+  assert.equal((await store.owned(sharedAccount,'213')).listed,true);
+
+  const protectedAccount='76142007';
+  const olderOrigin={...candidate,accountId:protectedAccount,sourceKey:deletedJam+':'+'c'.repeat(64)};
+  await store.promoteJamPublication(protectedAccount,1,publication,olderOrigin);
+  const unrelated={...alternate,repositoryId:'214'};
+  await store.savePublication(protectedAccount,1,unrelated,{deletedJamIds});
+  await store.manage(protectedAccount,'214','protect');
+  const updated={...publication,runId:'324',runCreatedAt:new Date('2026-01-02T00:00:00Z')};
+  assert.deepEqual(await store.savePublication(protectedAccount,1,updated,{deletedJamIds}),{status:'unlisted',reason:'protected'});
+  const independent=(await store.mine(protectedAccount,null,{deletedJamIds})).projects.find(project=>project.repositoryId==='212');
+  assert.equal(independent.runId,'324');
+  assert.equal(independent.listed,false);
+  assert.equal(independent.jamReleaseKey,undefined);
+
+  const delayedAccount='76142008';
+  const deletedNewer={...candidate,accountId:delayedAccount,sourceKey:deletedJam+':'+'d'.repeat(64),eligibleAt:'2026-03-01T00:00:00.000Z'};
+  const completedEarlier={...laterOrigin,accountId:delayedAccount,sourceKey:otherJam+':'+'b'.repeat(64)};
+  await store.promoteJamPublication(delayedAccount,1,publication,deletedNewer);
+  assert.equal((await store.promoteJamPublication(delayedAccount,1,alternate,completedEarlier,{deletedJamIds})).status,'listed');
+  assert.equal((await store.owned(delayedAccount,'212')).listed,false);
+  assert.equal((await store.owned(delayedAccount,'213')).jamReleaseKey,completedEarlier.sourceKey);
+
 });
