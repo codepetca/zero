@@ -55,7 +55,7 @@ function reconciliation(initial, refresh=()=>initial, beforeLock=async()=>{}) {
     },
     deferJamPublication:async candidate=>writes.push({candidate}),
   };
-  const options={env:{...enabled}, listingsFactory:()=>store, jamFactory:async ()=>({listProjectPublications:async ({signal})=>{
+  const options={env:{...enabled}, listingsFactory:()=>store, jamFactory:async ()=>({listDeletedGameJams:async()=>[],listProjectPublications:async ({signal})=>{
     assert.equal(signal.aborted,false);
     reads.push(signal);
     return reads.length===1 ? initial : refresh();

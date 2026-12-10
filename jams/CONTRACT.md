@@ -101,11 +101,13 @@ Return methods:
   results. Detail reads return 404. The creator gets a deletion confirmation
   without the prior jam details.
 - `listProjectPublications({signal})` is for the server's Projects recheck.
-  It returns potential listing records from completed or deleted Zero-hosted
+  It returns potential listing records from completed Zero-hosted
   Game Jams, including the accepted entry revision, exact publishing receipt,
   and eligibility time. It excludes withdrawn submissions, moderation holds
   and repositories held by other jams. The listing worker rechecks current
   ownership and Pages proof before changing a listing.
+- `listDeletedGameJams({signal})` gives the Projects recheck the terminal
+  Game Jam IDs whose automatic listings can be retired.
 - `readWinnerSelection(id,actor)` -> `{winnerSelection:{currentRevision,entries}}`.
   Only the host of an active Zero-hosted Game Jam can read this view after the
   submission deadline. Entries expose the participant ID, exact submission
@@ -125,7 +127,9 @@ Return methods:
   uses one extra safety slot with a 1,024-byte allowance. The receipt is
   independent of the ordinary moderation slots. Pending joins and submissions
   cannot commit after deletion. Exact prior receipts remain recoverable.
-  Existing project holds expire at the scheduled reveal.
+  Deleting a Game Jam immediately lifts its own discovery holds and hides the
+  Projects listings it created. Separately published Projects and holds from
+  other jams remain. Deleted App Jam holds expire at the scheduled reveal.
   `edit-schedule` requires the current accepted event revision and a nonempty
   patch of UTC schedule fields. The organizer of an active, automatically
   approved Game Jam can change a field only when its old and new times are both

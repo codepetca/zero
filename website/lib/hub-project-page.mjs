@@ -210,6 +210,7 @@ export async function hubProjectPageResponse(request, {env=process.env, catalogR
 
     const eligible = candidates.filter(item=>(!after || comparePosition(item.position,after)>0) && hubTargetVisible(item.target,initial));
     const excluded = initial?.heldProjectListingRepositoryIds?.() ?? initial?.heldRepositoryIds?.() ?? [];
+    const deletedJamIds = initial?.deletedGameJamIds?.() ?? [];
     const listingRows = [];
     let nextListingCursor = listingBefore;
     let listingsExhausted = !store;
@@ -269,10 +270,13 @@ export async function hubProjectPageResponse(request, {env=process.env, catalogR
       const limit = Math.min(PROJECT_PAGE_SIZE+1-confirmed.length,SCAN_LIMIT-scanned);
       while (window.length < limit) {
         if (!listingRows.length && !listingsExhausted) {
-          const rows = await deadline.run(()=>store.discover(nextListingCursor,search,excluded,PROJECT_PAGE_SIZE+1,{byPublication:true,ownerBindings:!!directory}));
+          const rows = await deadline.run(()=>store.discover(nextListingCursor,search,excluded,PROJECT_PAGE_SIZE+1,{
+            byPublication:true,ownerBindings:!!directory,...(deletedJamIds.length ? {deletedJamIds} : {})
+          }));
           for (const entry of rows) {
-            const target = publicListing(entry);
-            if (hubTargetVisible(target,initial)) listingRows.push({key:listingKey(entry),position:listingPosition(entry),entry,target});
+            if (hubProjectListingVisible(entry,initial)) {
+              listingRows.push({key:listingKey(entry),position:listingPosition(entry),entry,target:publicListing(entry)});
+            }
           }
           listingsExhausted = rows.length < PROJECT_PAGE_SIZE+1;
           const last = rows.at(-1);

@@ -245,7 +245,7 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
     clearProgress();
     const detail=[
       'Your game and assets will be public on GitHub Pages. Zero will submit the verified build to this Game Jam.',
-      jam.listsEntriesInProjects===true&&'Your verified game can appear in ZeroHub Projects when the jam finishes or is deleted. If you have one listing slot, the game takes that slot until you publish another project.',
+      jam.listsEntriesInProjects===true&&'Your verified game can appear in ZeroHub Projects when the jam finishes. If you have one listing slot, the game takes that slot until you publish another project.',
       jam.replacesProject&&`This replaces your current entry from ${jam.replacesProject}.`,
       pagesUrl || jam.repository,
       jam.rules && `Current rules\n${jam.rules}`,

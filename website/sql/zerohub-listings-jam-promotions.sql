@@ -23,7 +23,7 @@ BEGIN
        OR NEW.repository_url IS DISTINCT FROM OLD.repository_url OR NEW.pages_url IS DISTINCT FROM OLD.pages_url
      )) THEN
     NEW.owner_changed_at := clock_timestamp();
-    IF NEW.listed_order IS DISTINCT FROM OLD.listed_order
+    IF (NEW.listed_order IS NOT NULL AND NEW.listed_order IS DISTINCT FROM OLD.listed_order)
        OR NEW.run_id IS DISTINCT FROM OLD.run_id
        OR NEW.source_commit IS DISTINCT FROM OLD.source_commit
        OR NEW.repository_url IS DISTINCT FROM OLD.repository_url

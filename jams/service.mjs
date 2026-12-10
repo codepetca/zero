@@ -182,7 +182,7 @@ function updatedJamSchedule(schedule,changes,time) {
   return result;
 }
 
-export function createJamService({store,verifySource,verifyRepository,pagesBindingReader,maintainerIds=[],now=Date.now,limits={},canCreateJam=()=>false,scheduleEditsEnabled=false,lateSubmissionEditsEnabled=false,jamDeletionEnabled=false,jamProjectListingsEnabled=false}={}) {
+export function createJamService({store,verifySource,verifyRepository,pagesBindingReader,maintainerIds=[],now=Date.now,limits={},canCreateJam=()=>false,scheduleEditsEnabled=false,lateSubmissionEditsEnabled=false,jamDeletionEnabled=false}={}) {
   if (!store?.snapshot || !store?.compareAndSwap || typeof verifySource !== 'function') fail(503,'ZeroJams is unavailable.');
   if (typeof canCreateJam!=='function') fail(503,'Jam creation access is unavailable.');
   if (store.transact!==undefined&&typeof store.transact!=='function') fail(503,'ZeroJams is unavailable.');
@@ -436,8 +436,15 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     const {snapshot,states}=await readRegistry(scope);
     const time=currentTime(now);
     const pinned={revision:snapshot.revision,ids:[...states.keys()],async read(id){return {state:structuredClone(states.get(id)||null)};}};
-    const visibility=await scope.run(()=>safeCall(()=>projectVisibility(pinned,time,{releaseDeletedEntries:jamProjectListingsEnabled})));
+    const visibility=await scope.run(()=>safeCall(()=>projectVisibility(pinned,time)));
     return {states,time,visibility,revision:snapshot.revision};
+  }
+  async function listDeletedGameJams(options={}) {
+    readOptions(options);
+    return withDiscoveryDeadline(options.signal,DISCOVERY_TIMEOUT_MS,async scope=>{
+      const {visibility}=await discovery(scope);
+      return visibility.deletedGameJamIds();
+    });
   }
   async function listProjectPublications(options={}) {
     readOptions(options);
@@ -978,7 +985,7 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     }
     return commitLoop(id,actor,op,payloadDigest,(next,time,stamp)=>{
       if(action==='delete-jam') {
-        // Preserve operation receipts and the original schedule's repository holds.
+        // Preserve private operation receipts and the terminal deletion record.
         next.moderation={status:'deleted',reason:'',updatedAt:stamp};
         next.history.push({action,actorId:actor.id,at:stamp});
         return {status:'deleted'};
@@ -1214,5 +1221,5 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     }
     fail(409,'Official records changed repeatedly. Keep the earlier request and retry closing it.');
   }
-  return {list,listSummaries,listProjectPublications,read,readOverview,readEditorJoin,projectDestination,readModeration,readWinnerSelection,readPage,readGalleryCards,readPublicPlayEntry,listPublicPlayEntries,readRepoLightEntries,readRepoLightSource,propose,mutate,settle:settlement};
+  return {list,listSummaries,listProjectPublications,listDeletedGameJams,read,readOverview,readEditorJoin,projectDestination,readModeration,readWinnerSelection,readPage,readGalleryCards,readPublicPlayEntry,listPublicPlayEntries,readRepoLightEntries,readRepoLightSource,propose,mutate,settle:settlement};
 }

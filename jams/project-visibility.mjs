@@ -1,19 +1,18 @@
 import {ACCOUNT, ID, LIMITS, SHA, fail, registrationRepositories, validateState} from './schema.mjs';
 import {gameJamWinningEntry} from './winner.mjs';
-import {publicationEntries} from './project-publications.mjs';
 
 /** Build a decision from one complete, trusted atomic store snapshot. The caller
  * must obtain a fresh snapshot and a trusted clock for each public response;
  * this function does not establish freshness or enforce any route/cache policy.
  * Any failure rejects the whole decision, so callers must deny discovery. */
-export async function projectVisibility(snapshot, now, {releaseDeletedEntries=false}={}) {
+export async function projectVisibility(snapshot, now) {
   try {
     if (!snapshot || !SHA.test(snapshot.revision || '') || !Array.isArray(snapshot.ids) ||
         snapshot.ids.length > LIMITS.events || typeof snapshot.read !== 'function' ||
         !Number.isSafeInteger(now) || now < 0) throw Error();
     const ids = [...snapshot.ids];
     if (ids.some(id => typeof id !== 'string' || !ID.test(id)) || new Set(ids).size !== ids.length) throw Error();
-    const held = new Set(), winners = new Set(), listingHolds = new Map();
+    const held = new Set(), winners = new Set(), deletedGameJams = new Set();
     for (const id of ids) {
       const result = await snapshot.read(id);
       const state = validateState(result?.state, id, LIMITS, {enforceReserve:false});
@@ -33,6 +32,10 @@ export async function projectVisibility(snapshot, now, {releaseDeletedEntries=fa
       for (const history of Object.values(state.entries)) {
         for (const entry of history) if (entry.repository) validRepositoryId(entry.repository);
       }
+      if(state.hosting==='zero'&&state.accepted?.manifest.type==='game'&&state.moderation.status==='deleted') {
+        deletedGameJams.add(id);
+        continue;
+      }
       const reveal = state.accepted?.manifest.schedule.galleryRevealAt;
       if (!reveal) continue;
       if (now >= Date.parse(reveal)) {
@@ -50,18 +53,7 @@ export async function projectVisibility(snapshot, now, {releaseDeletedEntries=fa
       for (const history of Object.values(state.entries)) {
         for (const entry of history) if (entry.repository) eventHeld.add(entry.repository.id);
       }
-      const exemptions=new Map();
-      if(releaseDeletedEntries&&state.moderation.status==='deleted')
-        for(const {entry} of publicationEntries(state,now)) {
-          const item={repositoryId:entry.repository.id,repositoryUrl:`https://github.com/${entry.repository.fullName}`,
-            accountId:entry.participantId,pagesUrl:entry.demoUrl,commit:entry.publicationReceipt.commit,
-            runId:entry.publicationReceipt.runId,jamReleaseKey:`${id}:${entry.revision}`};
-          const candidates=exemptions.get(item.repositoryId)??[];candidates.push(item);exemptions.set(item.repositoryId,candidates);
-        }
-      for(const repositoryId of eventHeld) {
-        held.add(repositoryId);
-        const holds=listingHolds.get(repositoryId)??[];holds.push(exemptions.get(repositoryId)??[]);listingHolds.set(repositoryId,holds);
-      }
+      for(const repositoryId of eventHeld) held.add(repositoryId);
     }
     return Object.freeze({revision:snapshot.revision, observedAt:now, heldRepositoryIds:()=>Object.freeze([...held]),
       isHeld(repositoryId) {
@@ -69,13 +61,13 @@ export async function projectVisibility(snapshot, now, {releaseDeletedEntries=fa
         return held.has(repositoryId);
       },
       heldProjectListingRepositoryIds() {
-        return Object.freeze([...listingHolds].filter(([,holds])=>holds.length!==1||!holds[0].length).map(([id])=>id));
+        return Object.freeze([...held]);
       },
+      deletedGameJamIds() { return Object.freeze([...deletedGameJams]); },
       isProjectListingHeld(entry) {
         if(typeof entry?.repositoryId!=='string'||!ACCOUNT.test(entry.repositoryId))fail(503,'Project visibility is unavailable.');
-        const holds=listingHolds.get(entry.repositoryId);
-        if(!holds)return false;
-        return !holds.every(candidates=>candidates.some(candidate=>Object.keys(candidate).every(key=>candidate[key]===entry[key])));
+        const match=typeof entry.jamReleaseKey==='string'&&/^(jam-(?:[1-9][0-9]{0,19}|zero-[a-f0-9]{32})):[a-f0-9]{64}$/.exec(entry.jamReleaseKey);
+        return held.has(entry.repositoryId)||!!(match&&deletedGameJams.has(match[1]));
       },
       isGameJamWinner(repositoryId, ownerId) {
         return !held.has(repositoryId) && winners.has(repositoryId + '/' + ownerId);

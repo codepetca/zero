@@ -317,12 +317,15 @@ from the jam gallery and the matching ZeroHub app.
 The gallery reveal lifts the jam's discovery hold on existing ZeroHub listings.
 When automatic Game Jam listings are enabled, ZeroHub lists the current
 verified desktop submission under its owner's account after both the gallery
-opening and final submission deadline have passed, or after the jam is deleted.
+opening and final submission deadline have passed.
 The game takes the sole slot on a one-game account, including when the previous
 listing was protected. On accounts with more slots, the regular listing queue
 and protection rules apply. The owner can publish another game or remove the
 Jam game from Projects. A background pass checks for eligible entries, so
 appearance in Projects can follow the Jam action by a scheduled interval.
+Deleting a Game Jam removes its directory page, gallery, awards and listings it
+created, and lifts its own discovery holds. Separately published Projects and
+the participants' GitHub repositories and Pages sites remain available.
 
 The owner authorized a 100-participant limit per jam, including departed
 registrations. New Pro jams are automatically approved; maintainers can moderate them. This source limit changes

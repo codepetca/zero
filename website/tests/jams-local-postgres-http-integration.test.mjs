@@ -91,7 +91,7 @@ test('default local authority shares a real PostgreSQL registry across authentic
   const {getJamsResponse,getJamResponse,postJamProposalResponse,postJamActionResponse,postDesktopJamJoinResponse,
     desktopJamProjectChangeResponse,getDesktopJamJoinResponse,postDesktopJamSubmitResponse}=await import('../lib/jams-http.mjs');
   const {catalogResponse}=await import('../lib/sharing-catalog.mjs');
-  const {hubPublicListingsResponse}=await import('../lib/hub-listings-http.mjs');
+  const {hubListingsResponse,hubPublicListingsResponse}=await import('../lib/hub-listings-http.mjs');
   const {createHubListingsStore}=await import('../lib/hub-listings-store.mjs');
   const {reconcileJamProjectListings}=await import('../lib/jam-project-listings.mjs');
   const {verifyJamListingPublication}=await import('../lib/hub-listings-verification.mjs');
@@ -237,64 +237,94 @@ test('default local authority shares a real PostgreSQL registry across authentic
   assert.equal((await getDesktopJamJoinResponse(desktopRequest('GET','join'),id,options)).status,404);
   assert.equal((await persisted()).moderation.status,'deleted');
   assert.equal((await (await listings()).json()).projects.length,1);
+  assert.equal((await store.owned('33','202')).jamReleaseKey,undefined);
 
-  // A second jam is deleted before its gallery opens. Its project takes the
-  // one slot even though an ordinary listing currently occupies it.
+  // Deletion before reveal removes the hold without creating a listing or
+  // replacing the independently published game in the student's one slot.
   time=Math.floor(time/hour)*hour+hour;
   const earlierListing={repositoryId:'203',repositoryUrl:'https://github.com/student/other-project',title:'Earlier project',
     author:'student',pagesUrl:'https://student.github.io/other-project/',commit,runId:'2',runCreatedAt:new Date(time-1000)};
   await store.savePublication('33',1,earlierListing);
-  const retiredPagesUrl='https://retired.example.org/';
-  // A listing may already have this run from the site's previous domain.
-  await admin.query(`UPDATE zero_hub_listings.projects SET pages_url=$1 WHERE account_id='33' AND repository_id='202'`,
-    [retiredPagesUrl]);
-  assert.equal((await store.owned('33','202')).runId,runId);
-  assert.equal((await store.owned('33','202')).pagesUrl,retiredPagesUrl);
-  const deletedManifest={...manifest,title:'Early deletion',schedule:{registrationOpensAt:at(-hour),registrationClosesAt:at(hour),
-    startsAt:at(-hour),submissionsOpenAt:at(0),submissionsCloseAt:at(2*hour),galleryRevealAt:at(3*hour)}};
-  response=await postJamProposalResponse(post('creator','/api/jams/proposals',{operationId:'pg-http-early-proposal',manifest:deletedManifest}),options);
-  assert.equal(response.status,200,await response.clone().text());
-  const early=await response.json(),earlyAction=`/api/jams/${early.eventId}/actions`;
-  response=await postDesktopJamJoinResponse(desktopRequest('POST','join',{operationId:'pg-http-early-join',
-    repositoryId:'202',revision:early.revision,repositoryUrl:'https://github.com/student/project'},early.eventId),early.eventId,options);
-  assert.equal(response.status,200,await response.clone().text());
-  const earlyProject=await (await getDesktopJamJoinResponse(desktopRequest('GET','join',undefined,early.eventId),early.eventId,options)).json();
-  response=await postDesktopJamSubmitResponse(desktopRequest('POST','submit',{operationId:'pg-http-early-submit',revision:early.revision,
-    repositoryId:'202',pagesUrl,commit,runId,entryRevision:'',projectRevision:earlyProject.projectRevision},early.eventId),early.eventId,{
-    ...options,readPublishedMarker:async()=>new Response(commit+'\n'+runId)
-  });
+  async function prepareGameJam(title, tag) {
+    const testManifest={...manifest,title,schedule:{registrationOpensAt:at(-hour),registrationClosesAt:at(hour),
+      startsAt:at(-hour),submissionsOpenAt:at(0),submissionsCloseAt:at(2*hour),galleryRevealAt:at(3*hour)}};
+    let result=await postJamProposalResponse(post('creator','/api/jams/proposals',{
+      operationId:`pg-http-${tag}-proposal`,manifest:testManifest
+    }),options);
+    assert.equal(result.status,200,await result.clone().text());
+    const event=await result.json(),eventId=event.eventId;
+    result=await postDesktopJamJoinResponse(desktopRequest('POST','join',{operationId:`pg-http-${tag}-join`,
+      repositoryId:'202',revision:event.revision,repositoryUrl:'https://github.com/student/project'},eventId),eventId,options);
+    assert.equal(result.status,200,await result.clone().text());
+    const project=await (await getDesktopJamJoinResponse(desktopRequest('GET','join',undefined,eventId),eventId,options)).json();
+    result=await postDesktopJamSubmitResponse(desktopRequest('POST','submit',{operationId:`pg-http-${tag}-submit`,revision:event.revision,
+      repositoryId:'202',pagesUrl,commit,runId,entryRevision:'',projectRevision:project.projectRevision},eventId),eventId,{
+      ...options,readPublishedMarker:async()=>new Response(commit+'\n'+runId)
+    });
+    assert.equal(result.status,200,await result.clone().text());
+    return () => postJamActionResponse(post('creator',`/api/jams/${eventId}/actions`,{
+      operationId:`pg-http-${tag}-delete`,action:'delete-jam'
+    }),eventId,options);
+  }
+
+  const deleteEarly=await prepareGameJam('Early deletion','early');
+  assert.equal((await promote()).status,'ok');
+  assert.equal((await store.owned('33','203')).listed,true);
+  assert.deepEqual((await (await hub()).json()).releases,[]);
+  response=await deleteEarly();
   assert.equal(response.status,200,await response.clone().text());
   assert.equal((await promote()).status,'ok');
   assert.equal((await store.owned('33','203')).listed,true);
-  response=await postJamActionResponse(post('creator',earlyAction,{operationId:'pg-http-early-delete',action:'delete-jam'}),early.eventId,options);
-  assert.equal(response.status,200,await response.clone().text());
+  assert.equal((await store.owned('33','202')).listed,false);
+  assert.deepEqual((await (await listings()).json()).projects,[]);
+  assert.equal((await (await hub()).json()).releases.length,1,'Deleting the Game Jam lifts its catalog hold');
+
+  const deleteReleased=await prepareGameJam('Deleted after release','released');
+  time+=3*hour;
+  for (const name of ['creator','student']) {
+    sessions[name]=newSession(sessions[name].session.token,actors[name],28800,config,time);
+  }
   assert.equal((await promote()).status,'ok');
   assert.equal((await store.owned('33','203')).listed,false);
-  assert.equal((await store.owned('33','202')).listed,true);
-  assert.equal((await store.owned('33','202')).pagesUrl,pagesUrl);
+  const [released]=await store.listedForPlay('202',runId);
+  assert.ok(released.jamReleaseKey);
   assert.deepEqual((await (await listings()).json()).projects.map(project=>project.id),['202']);
-  assert.deepEqual((await (await hub()).json()).releases,[], 'Other catalog records keep the original Jam hold');
+
+  const {hubPlayResponse}=await import('../lib/hub-play.mjs');
+  const {projectPlayRef}=await import('../lib/hub-play-reference.mjs');
+  const ref=projectPlayRef('listing',released);
+  const play=()=>hubPlayResponse(new Request(config.origin+'/api/hub/projects/play?ref='+encodeURIComponent(ref)),{
+    env,getStore:()=>store,listingDestinationReader:async()=>true,healthStore:null,
+    observationReader:async()=>({siteStatus:'reachable'})
+  });
+  assert.equal((await play()).status,200);
+  const mine=()=>hubListingsResponse(new Request(config.origin+'/api/hub/listings',{
+    headers:{Cookie:sessions.student.cookie.split(';')[0]}
+  }),{env,getStore:()=>store});
+  response=await mine();
+  assert.equal(response.status,200,await response.clone().text());
+  assert.equal((await response.json()).projects.some(project=>project.repositoryId==='202'),true);
+
+  response=await deleteReleased();
+  assert.equal(response.status,200,await response.clone().text());
+  assert.equal((await store.owned('33','202')).listed,true,'The recheck has not run yet');
+  assert.deepEqual((await (await listings()).json()).projects,[]);
+  assert.equal((await play()).status,404);
+  response=await mine();
+  assert.equal(response.status,200,await response.clone().text());
+  assert.equal((await response.json()).projects.some(project=>project.repositoryId==='202'),false);
   const {hubProjectPageResponse}=await import('../lib/hub-project-page.mjs');
   response=await hubProjectPageResponse(new Request(config.origin+'/api/hub/projects/discover'),{
-    env,projects:[],catalogReader:async()=>catalog(),getStore:()=>store,listingDestinationReader:async()=>true,
+    env,projects:[],catalogReader:async()=>catalog(),destinationReader,getStore:()=>store,listingDestinationReader:async()=>true,
     playReader:async()=>pagesUrl,opensStore:null
   });
   assert.equal(response.status,200,await response.clone().text());
   const projectPage=await response.json();
-  assert.deepEqual(projectPage.listings.map(project=>project.title),['Project']);
-  assert.deepEqual(projectPage.catalog.releases,[]);
-  assert.equal(Object.hasOwn(projectPage.listings[0],'jamReleaseKey'),false);
-
-  const {hubPlayResponse}=await import('../lib/hub-play.mjs');
-  const {projectPlayRef}=await import('../lib/hub-play-reference.mjs');
-  const [listed]=await store.listedForPlay('202',runId);
-  const ref=projectPlayRef('listing',listed);
-  response=await hubPlayResponse(new Request(config.origin+'/api/hub/projects/play?ref='+encodeURIComponent(ref)),{
-    env,getStore:()=>store,listingDestinationReader:async()=>true,healthStore:null,
-    observationReader:async()=>({siteStatus:'reachable'})
-  });
-  assert.equal(response.status,200,await response.clone().text());
-  assert.equal((await response.json()).url,pagesUrl);
+  assert.deepEqual(projectPage.listings,[]);
+  assert.equal(projectPage.catalog.releases.length,1);
+  assert.equal((await promote()).status,'ok');
+  assert.equal((await store.owned('33','202')).listed,false);
+  assert.equal((await store.owned('33','203')).listed,false);
 
   await admin.query('UPDATE zero_jams_registry_poc SET epoch=$1 WHERE singleton=1',['f'.repeat(24)]);
   response=await jam();assert.equal(response.status,503);response=await hub();assert.equal(response.status,503);

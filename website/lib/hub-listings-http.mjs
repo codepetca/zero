@@ -94,11 +94,12 @@ export async function readProjectListingPage({env = process.env, signal, search 
   const omit = [...new Set([...excluded.map(item => typeof item === 'string' ? item : item?.repositoryId ?? item?.id),
     ...(visibility?.heldProjectListingRepositoryIds?.() ?? visibility?.heldRepositoryIds?.() ?? [])].filter(Boolean))];
   const windowSize = Math.max(listingPageSize+1,limit+1);
+  const deletedJamIds = visibility?.deletedGameJamIds?.() ?? [];
   let order = before, exhausted = false;
   const observed = [];
   for (let attempt = 0; attempt < 4 && !exhausted && observed.length <= limit; attempt++) {
     signal?.throwIfAborted();
-    const candidates = await store.discover(order, search, omit, windowSize);
+    const candidates = await store.discover(order, search, omit, windowSize, ...(deletedJamIds.length ? [{deletedJamIds}] : []));
     exhausted = candidates.length < windowSize;
     order = candidates.at(-1)?.order ?? order;
     for (let offset = 0; offset < candidates.length && observed.length <= limit;) {
@@ -143,7 +144,7 @@ export async function effectiveListingLimit(account, env, getEntitlementsStore=c
 
 export async function hubListingsResponse(request, {
   env = process.env, getStore = configuredListingsStore, tokenOwner = checkListingToken,
-  verify = verifyListingPublication, getEntitlementsStore = configuredEntitlementStore
+  verify = verifyListingPublication, getEntitlementsStore = configuredEntitlementStore, visibilityReader = readJamHubVisibility
 } = {}) {
   try {
     const store = getStore(env);
@@ -153,6 +154,17 @@ export async function hubListingsResponse(request, {
     const authorization = request.headers.get('authorization');
     const desktop = authorization !== null;
     const session = desktop ? null : await readSession(request, config, Date.now(), env);
+    async function readDeletedJams(signal = request.signal) {
+      const visibility = await hubVisibilityDecision({env,signal,visibilityReader});
+      assertJamVisibilityTime(visibility,Date.now,env);
+      return visibility?.deletedGameJamIds?.() ?? [];
+    }
+    async function listingWasDeleted(entry, signal) {
+      return Boolean(entry?.jamReleaseKey && (await readDeletedJams(signal)).includes(entry.jamReleaseKey.split(':')[0]));
+    }
+    async function deletedJamsFor(account, signal) {
+      return await store.hasJamPublications?.(account) ? readDeletedJams(signal) : [];
+    }
     if (request.method === 'GET' && desktop) {
       const params = new URL(request.url).searchParams;
       const repositoryId = params.get('repositoryId');
@@ -164,13 +176,15 @@ export async function hubListingsResponse(request, {
       if (!account) return authRequired('github-user-token-rejected');
       const saved = await store.savedTitle(account, repositoryId);
       signal.throwIfAborted();
-      return saved ? json({repositoryId,title:saved.title}) : json({error:'This app is unavailable.'},404);
+      if (!saved || await listingWasDeleted(saved,signal)) return json({error:'This app is unavailable.'},404);
+      return json({repositoryId,title:saved.title});
     }
     if (request.method === 'GET') {
       if (!session) return authRequired();
       const before = new URL(request.url).searchParams.get('before');
       if (before !== null && !listingId(before)) return invalid();
-      const page = await store.mine(session.id, before);
+      const deletedJamIds = await deletedJamsFor(session.id,request.signal);
+      const page = await store.mine(session.id, before, ...(deletedJamIds.length ? [{deletedJamIds}] : []));
       // Management does not require an entitlement decision. Keep existing
       // cards removable during an authority outage without guessing a limit.
       let limit = null;
@@ -219,9 +233,13 @@ export async function hubListingsResponse(request, {
       signal.throwIfAborted();
       const limit = await effectiveListingLimit(account, env, getEntitlementsStore);
       signal.throwIfAborted();
-      return json(await store.savePublication(account, limit, publication));
+      const deletedJamIds = await deletedJamsFor(account,signal);
+      signal.throwIfAborted();
+      return json(await store.savePublication(account, limit, publication, ...(deletedJamIds.length ? [{deletedJamIds,signal}] : [])));
     }
     if (!manageActions.has(body?.action) || !listingId(body.repositoryId)) return invalid();
+    const existing = await store.owned?.(account,body.repositoryId);
+    if (await listingWasDeleted(existing,signal)) return json({error:'This app listing is unavailable.'},404);
     if (body.action === 'rename') {
       if (typeof body.title !== 'string' || typeof body.previousTitle !== 'string' ||
           !body.previousTitle || Array.from(body.previousTitle).length > 100 ||
@@ -237,7 +255,7 @@ export async function hubListingsResponse(request, {
       return json({status:'updated'});
     }
     if (body.action === 'list') {
-      const receipt = await store.owned(account, body.repositoryId);
+      const receipt = existing;
       if (!receipt) return json({error:'This app is unavailable.'}, 404);
       let publication = await verify(receipt, {account, token, signal});
       if (!publication) {
@@ -248,7 +266,9 @@ export async function hubListingsResponse(request, {
       signal.throwIfAborted();
       const limit = await effectiveListingLimit(account, env, getEntitlementsStore);
       signal.throwIfAborted();
-      const result = await store.savePublication(account, limit, publication, {restore:true});
+      const deletedJamIds = await deletedJamsFor(account,signal);
+      signal.throwIfAborted();
+      const result = await store.savePublication(account, limit, publication, {restore:true,...(deletedJamIds.length ? {deletedJamIds,signal} : {})});
       if (result.status === 'missing') return json({error:'This app is unavailable.'}, 404);
       return json(result);
     }
@@ -285,6 +305,7 @@ export async function hubPublicListingsResponse(request, {
     const visibility = await hubVisibilityDecision({env, signal, visibilityReader});
     const visible = hubProjectListingVisible;
     const excluded = visibility?.heldProjectListingRepositoryIds?.() ?? visibility?.heldRepositoryIds?.() ?? [];
+    const deletedJamIds = visibility?.deletedGameJamIds?.() ?? [];
     let order = cursor?.order ?? null;
     let exhausted = false;
     const observed = [];
@@ -292,7 +313,7 @@ export async function hubPublicListingsResponse(request, {
     // Find one extra authorized result before advertising another page.
     // Neither the count of hidden matches nor a raw row cursor leaves the server.
     for (let attempt = 0; attempt < 4 && !exhausted && observed.length <= listingPageSize; attempt++) {
-      const candidates = await store.discover(order, search, excluded);
+      const candidates = await store.discover(order, search, excluded, ...(deletedJamIds.length ? [listingPageSize+1,{deletedJamIds}] : []));
       exhausted = candidates.length <= listingPageSize;
       order = candidates.at(-1)?.order;
       for (let offset = 0; offset < candidates.length && observed.length <= listingPageSize; offset += 4) {

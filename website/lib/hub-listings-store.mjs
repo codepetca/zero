@@ -10,6 +10,7 @@ const adoption = "COALESCE((to_jsonb(projects)->>'repository_title')::boolean, f
 const authoredTitle = "COALESCE(to_jsonb(projects)->>'repository_display_title', display_title)";
 const displayTitle = `COALESCE(${authoredTitle}, title)`;
 const jamRelease = "to_jsonb(projects)->>'jam_release_key'";
+const listingJamId = `COALESCE(split_part(${jamRelease}, ':', 1), '')`;
 const ownerBindingsSql = `(SELECT string_agg(owner_row.listed_order::text, ',' ORDER BY owner_row.listed_order)
   FROM ${table} owner_row WHERE owner_row.repository_id=projects.repository_id AND owner_row.listed_order IS NOT NULL) AS owner_bindings`;
 const fields = `repository_id, repository_url, ${displayTitle} AS title, author, pages_url, source_commit, run_id, run_created_at, queue_position, listed_order, protected, display_title AS legacy_title, ${adoption} AS repository_title, ${jamRelease} AS jam_release_key`;
@@ -66,14 +67,15 @@ export function createHubListingsStore(pool) {
     }
   }
 
-  async function saveVerifiedPublication(client, account, limit, incoming, {restore=false, jam=false}={}) {
+  async function saveVerifiedPublication(client, account, limit, incoming, {restore=false, jam=false, deletedJamIds=[]}={}) {
     const args = [account, incoming.repositoryId];
     const {rows:[saved]} = await client.query(`SELECT ${fields} FROM ${table} WHERE account_id=$1 AND repository_id=$2`, args);
-    if (restore && !saved) return {status:'missing'};
+    const retiredJam = saved?.jam_release_key && deletedJamIds.includes(saved.jam_release_key.split(':')[0]);
+    if (restore && (!saved || retiredJam)) return {status:'missing'};
     const order = saved ? comparePublication(saved, incoming) : 1;
-    // A retried publish can neither bring back an unlisted card nor evict a
-    // second card. The explicit List action is allowed to retry placement.
-    if (order < 0 || (order === 0 && !restore && !jam)) {
+    // Ordinary retries stay idempotent. Listing explicitly, or publishing
+    // a retired Jam game independently, can place an existing exact run.
+    if (order < 0 || (order === 0 && !restore && !jam && !retiredJam)) {
       return {status:saved.queue_position === null ? 'unlisted' : 'listed', alreadyRecorded:true};
     }
 
@@ -116,8 +118,37 @@ export function createHubListingsStore(pool) {
     return {status:'listed', ...(replacement ? {replaced:replacement.title} : {})};
   }
 
-  async function savePublication(account, limit, incoming, {restore=false}={}) {
-    return transaction(account, client => saveVerifiedPublication(client, account, limit, incoming, {restore}));
+  async function retireAccountJamListings(client, account, deletedJamIds) {
+    if (!deletedJamIds.length) return;
+    // Keep the origin on the retired row so owner views can hide it. This
+    // server-side removal must not register as an owner's queue change.
+    await client.query("SELECT set_config('zero_hub_listings.jam_promotion','on',true)");
+    await client.query(`UPDATE ${table} SET queue_position=NULL, listed_order=NULL, protected=false
+      WHERE account_id=$1 AND queue_position IS NOT NULL AND ${listingJamId}=ANY($2::text[])`, [account,deletedJamIds]);
+    await client.query("SELECT set_config('zero_hub_listings.jam_promotion','off',true)");
+  }
+
+  async function retireJamPublications(deletedJamIds, {signal}={}) {
+    if (!deletedJamIds.length) return;
+    const {rows} = await pool.query(`SELECT DISTINCT account_id FROM ${table}
+      WHERE queue_position IS NOT NULL AND ${listingJamId}=ANY($1::text[])
+      ORDER BY account_id LIMIT 100`, [deletedJamIds]);
+    for (const {account_id} of rows) {
+      await transaction(account_id, client => retireAccountJamListings(client,account_id,deletedJamIds), {signal});
+    }
+  }
+
+  async function hasJamPublications(account) {
+    const {rows:[row]} = await pool.query(`SELECT EXISTS(SELECT 1 FROM ${table}
+      WHERE account_id=$1 AND ${jamRelease} IS NOT NULL) AS has_jam`, [account]);
+    return row.has_jam;
+  }
+
+  async function savePublication(account, limit, incoming, {restore=false, deletedJamIds=[], signal}={}) {
+    return transaction(account, async client => {
+      await retireAccountJamListings(client,account,deletedJamIds);
+      return saveVerifiedPublication(client, account, limit, incoming, {restore,deletedJamIds});
+    }, {signal});
   }
 
   async function pendingJamPublications(keys, limit) {
@@ -152,7 +183,7 @@ export function createHubListingsStore(pool) {
       // Inside the account lock, preserve any owner action later than this
       // eligibility date. For pre-migration listings use the verified run date.
       const {rows:[decision]} = await client.query(`WITH active AS (
-        SELECT repository_id, protected, queue_position FROM ${table}
+        SELECT repository_id, protected, queue_position, ${jamRelease} AS jam_release_key FROM ${table}
         WHERE account_id=$1 AND queue_position IS NOT NULL
       ), replacement AS (
         SELECT repository_id FROM active WHERE NOT protected
@@ -167,7 +198,8 @@ export function createHubListingsStore(pool) {
             WHERE journal.account_id=$1 AND journal.applied AND journal.repository_id=project.repository_id
               AND journal.run_id=project.run_id)))) AS owner_changed,
         EXISTS(SELECT 1 FROM ${jamPromotions} WHERE account_id=$1 AND applied
-          AND (eligible_at, source_key COLLATE "C") > ($2::timestamptz, $3::text COLLATE "C")) AS newer_jam`,
+          AND (eligible_at, source_key COLLATE "C") > ($2::timestamptz, $3::text COLLATE "C")) AS newer_jam,
+        EXISTS(SELECT 1 FROM active WHERE repository_id=$4 AND jam_release_key IS NULL) AS independently_listed`,
       [account,candidate.eligibleAt,candidate.sourceKey,publication.repositoryId,limit]);
       // An entrant can withdraw or a maintainer can suspend while this
       // transaction is waiting for the owner's listing lock.
@@ -181,7 +213,9 @@ export function createHubListingsStore(pool) {
         result = await saveVerifiedPublication(client, account, limit, publication, {jam:true});
       }
       const applied = result.status === 'listed' && !result.alreadyRecorded;
-      if (applied) {
+      // An existing independent listing already represents the player's
+      // choice to list this project. Deleting a Jam cannot withdraw it.
+      if (applied && !decision.independently_listed) {
         await client.query(`UPDATE ${table} SET jam_release_key=$3 WHERE account_id=$1 AND repository_id=$2`,
           [account,publication.repositoryId,candidate.sourceKey]);
       }
@@ -229,9 +263,9 @@ export function createHubListingsStore(pool) {
   }
 
   async function savedTitle(account, repositoryId) {
-    const {rows:[row]} = await pool.query(`SELECT ${authoredTitle} AS title FROM ${table}
+    const {rows:[row]} = await pool.query(`SELECT ${authoredTitle} AS title, ${jamRelease} AS jam_release_key FROM ${table}
       WHERE account_id=$1 AND repository_id=$2`, [account,repositoryId]);
-    return row ? {title:row.title ?? null} : null;
+    return row ? {title:row.title ?? null,...(row.jam_release_key ? {jamReleaseKey:row.jam_release_key} : {})} : null;
   }
 
   async function owned(account, repositoryId) {
@@ -240,21 +274,22 @@ export function createHubListingsStore(pool) {
     return row ? project(row) : null;
   }
 
-  async function mine(account, before = null) {
+  async function mine(account, before = null, {deletedJamIds=[]}={}) {
     const {rows} = await pool.query(`SELECT * FROM (
-      SELECT ${fields} FROM ${table} WHERE account_id=$1 AND queue_position IS NOT NULL
+      SELECT ${fields} FROM ${table} WHERE account_id=$1 AND queue_position IS NOT NULL AND ${listingJamId} <> ALL($3::text[])
       UNION ALL
       (SELECT ${fields} FROM ${table}
         WHERE account_id=$1 AND queue_position IS NULL AND ($2::text IS NULL OR repository_id < $2)
+          AND ${listingJamId} <> ALL($3::text[])
         ORDER BY repository_id DESC LIMIT 21)
-      ) listing ORDER BY queue_position NULLS LAST, repository_id DESC`, [account, before]);
+      ) listing ORDER BY queue_position NULLS LAST, repository_id DESC`, [account, before, deletedJamIds]);
     const firstUnlisted = rows.findIndex(row => row.queue_position === null);
     const more = firstUnlisted !== -1 && rows.length - firstUnlisted > 20;
     if (more) rows.pop();
     return {projects:rows.map(project), next:more ? rows.at(-1).repository_id : null};
   }
 
-  async function discover(before, search, excluded, limit = listingPageSize + 1, {byPublication = false, ownerBindings = false} = {}) {
+  async function discover(before, search, excluded, limit = listingPageSize + 1, {byPublication = false, ownerBindings = false, deletedJamIds=[]} = {}) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 25) throw new Error('Invalid discovery limit');
     const position = byPublication
       ? `($1::timestamptz IS NULL OR run_created_at < $1 OR
@@ -264,8 +299,10 @@ export function createHubListingsStore(pool) {
     const args = byPublication
       ? [before?.publishedAt ?? null, search, excluded, limit, before?.order ?? null]
       : [before, search, excluded, limit];
+    args.push(deletedJamIds);
     const {rows} = await pool.query(`SELECT account_id, ${fields}${ownerBindings ? `, ${ownerBindingsSql}` : ''} FROM ${table} WHERE listed_order IS NOT NULL
       AND ${position}
+      AND ${listingJamId} <> ALL($${args.length}::text[])
       AND ($2 = '' OR strpos(lower(COALESCE(display_title, '') || ' ' || title || ' ' || author), lower($2)) > 0)
       AND repository_id <> ALL($3::text[])
       ORDER BY ${sort} LIMIT $4`, args);
@@ -314,7 +351,7 @@ export function createHubListingsStore(pool) {
     return rows.map(row => ({...project(row), accountId:row.account_id, order:row.listed_order}));
   }
 
-  return {savePublication, pendingJamPublications, deferJamPublication, promoteJamPublication, manage, rename, savedTitle, owned, mine, discover, stillListed, listedPublication, listedForPlay, listHealthCandidates, projectDirectory:createProjectDirectoryStore(pool)};
+  return {savePublication, retireJamPublications, hasJamPublications, pendingJamPublications, deferJamPublication, promoteJamPublication, manage, rename, savedTitle, owned, mine, discover, stillListed, listedPublication, listedForPlay, listHealthCandidates, projectDirectory:createProjectDirectoryStore(pool)};
 }
 
 export function configuredListingsStore(env = process.env) {

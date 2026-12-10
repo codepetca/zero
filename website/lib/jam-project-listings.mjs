@@ -22,6 +22,8 @@ export async function reconcileJamProjectListings({env=process.env, signal,
     const listings = listingsFactory(env);
     const service = await deadline.run(()=>jamFactory({env}));
     if (!listings || !service) return {status:'unavailable'};
+    const deletedJamIds = await deadline.run(signal=>service.listDeletedGameJams({signal}));
+    if (deletedJamIds.length) await deadline.run(signal=>listings.retireJamPublications(deletedJamIds,{signal}));
     async function readCandidates(scope=deadline) {
       const candidates = await scope.run(signal=>service.listProjectPublications({signal}));
       const byKey = new Map(candidates.map(candidate=>{

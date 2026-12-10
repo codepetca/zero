@@ -493,7 +493,7 @@ destinations only, and reports aggregate results without project URLs. It
 defers a ref it cannot resolve for a day and prunes refs unseen for 30 days
 in bounded batches.
 
-### Automatic listings for completed or deleted Game Jams
+### Automatic listings for completed Game Jams
 
 Before enabling `ZERO_JAMS_PROJECT_LISTINGS_ENABLED=1`, apply
 `website/sql/zerohub-listings-jam-promotions.sql` to the existing listings
@@ -513,8 +513,12 @@ jam becomes eligible take precedence over a delayed automatic placement.
 A one-slot account lists only the verified Jam game when it takes the slot.
 Existing records stay available in My Projects. For multi-slot accounts,
 later changes to the candidate or its potential replacement take precedence.
-Unrelated cards use the normal queue and protection rules. Early release
-requires the exact publication recorded by a successful Projects placement.
+Unrelated cards use the normal queue and protection rules. Deleting a Game Jam
+hides its attributed cards immediately. The recheck releases their listing
+slots, and a later ordinary publication also releases any affected slots under
+the same account lock before placing the new publication. Keep the private Jam
+and placement records for retries. Independently published cards and their
+repositories and Pages sites remain available.
 
 Disable the workflow variable to stop scheduled verification and automatic
 Jam listing passes. Disable `ZERO_PLAY_HEALTH_ENABLED` to stop health reads

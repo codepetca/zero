@@ -625,7 +625,8 @@ test('Postgres gives the Jam the one-game slot and preserves later owner actions
   const next = item(14);
   assert.deepEqual(await store.savePublication(account,1,next),{status:'listed',replaced:'Game 12'});
   assert.deepEqual(await listed(),['14']);
-  assert.equal((await store.owned(account,'12')).jamReleaseKey,undefined);
+  assert.equal((await store.owned(account,'12')).jamReleaseKey,incoming.sourceKey);
+  assert.equal((await store.mine(account,null,{deletedJamIds:[incoming.sourceKey.split(':')[0]]})).projects.some(project=>project.repositoryId==='12'),false);
   const delayed = candidate(jam,'c','2026-03-01T00:00:00.000Z');
   await store.deferJamPublication(delayed);
   assert.deepEqual(await store.pendingJamPublications([delayed.sourceKey],1),[]);
@@ -690,4 +691,36 @@ test('Postgres checks current Jam eligibility under the listing lock', {skip:!da
   assert.equal(checks,1);
   assert.equal(await store.owned(account,publication.repositoryId),null);
   assert.deepEqual(await store.pendingJamPublications([candidate.sourceKey],1),[candidate.sourceKey]);
+});
+
+
+test('Postgres withdraws a deleted Jam listing and can list the verified game independently', {skip:!database}, async t => {
+  const pool = new Pool({connectionString:database});
+  t.after(()=>pool.end());
+  const store = createHubListingsStore(pool), account='76142005';
+  const deletedJam='jam-zero-'+'c'.repeat(32);
+  const publication={...receipt,repositoryId:'212',runId:'322',runCreatedAt:new Date('2026-01-01T00:00:00Z'),
+    title:'Jam-only game',author:'student'};
+  const candidate={...publication,accountId:account,eligibleAt:'2026-02-01T00:00:00.000Z',
+    sourceKey:deletedJam+':'+'a'.repeat(64)};
+  const deletedJamIds=[deletedJam];
+
+  assert.equal((await store.promoteJamPublication(account,1,publication,candidate)).status,'listed');
+  await store.manage(account,'212','protect');
+  assert.equal((await store.owned(account,'212')).jamReleaseKey,candidate.sourceKey);
+  assert.deepEqual(await store.discover(null,'Jam-only game',[],9,{deletedJamIds}),[]);
+  assert.deepEqual((await store.mine(account,null,{deletedJamIds})).projects,[]);
+
+  await store.retireJamPublications(deletedJamIds);
+  await store.retireJamPublications(deletedJamIds);
+  const retired=await store.owned(account,'212');
+  assert.equal(retired.listed,false);
+  assert.equal(retired.protected,false);
+  assert.equal(retired.jamReleaseKey,candidate.sourceKey);
+  assert.equal((await store.savePublication(account,1,publication,{restore:true,deletedJamIds})).status,'missing');
+
+  assert.deepEqual(await store.savePublication(account,1,publication,{deletedJamIds}),{status:'listed'});
+  assert.equal((await store.owned(account,'212')).jamReleaseKey,undefined);
+  await store.retireJamPublications(deletedJamIds);
+  assert.equal((await store.mine(account,null,{deletedJamIds})).projects[0].listed,true);
 });

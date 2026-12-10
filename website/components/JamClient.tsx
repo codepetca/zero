@@ -404,7 +404,7 @@ function CreatorCancel({id,event,onChanged,onConfirmed,confirmedByParent=false}:
   if(pending)return <details className="jam-review"><summary>Check previous cancellation</summary><form className="jam-form" onSubmit={e=>void cancel(e)}><p>{cancelled?'The jam is cancelled.':'Your earlier cancellation has not been confirmed.'} Check whether your earlier cancellation was confirmed by Zero.</p><p>Original public reason: {pending}</p><button disabled={mutation.busy}>{mutation.busy?'Checking cancellation…':'Check cancellation status'}</button><Feedback error={mutation.error} success={mutation.success}/></form></details>;
   return <details className="jam-review"><summary>Cancel this jam</summary><form className="jam-form" onSubmit={e=>void cancel(e)}><p>Cancellation closes the jam and stops participation. It cannot be undone. Existing project visibility holds remain until the scheduled gallery reveal.</p><label>Public reason<textarea required maxLength={256} value={reason} onChange={e=>setReason(e.target.value)} disabled={mutation.busy}/></label><p>The reason will be visible on the jam page.</p><button disabled={!reason.trim()||mutation.busy}>{mutation.busy?'Cancelling jam…':'Confirm cancellation'}</button><Feedback error={mutation.error} success={mutation.success}/></form></details>;
 }
-function DeleteJam({event,onDeleted,listsEntries=false}:{event:Event;onDeleted:()=>void;listsEntries?:boolean}) {
+function DeleteJam({event,onDeleted}:{event:Event;onDeleted:()=>void}) {
   const top=useTopLevel();
   const mutation=useMutation(`/api/jams/${encodeURIComponent(event.id)}/actions`);
   if(!top)return null;
@@ -419,8 +419,8 @@ function DeleteJam({event,onDeleted,listsEntries=false}:{event:Event;onDeleted:(
     <summary>Delete this jam</summary>
     <form className="jam-form" onSubmit={e=>void confirm(e)}>
       <p>Delete <strong>{event.title}</strong> from ZeroJams? Its page and gallery will become unavailable. This cannot be undone.</p>
-      <p>Participants keep their GitHub repositories and published sites. {listsEntries
-        ? 'Verified submissions can appear in ZeroHub Projects after deletion. Other project holds last until the scheduled gallery opening.'
+      <p>Participants keep their GitHub repositories and published sites. {event.type==='game'
+        ? 'Deletion also removes this jam’s winner badge and any Projects listings it created.'
         : 'Existing project visibility holds last until the scheduled gallery opening.'}</p>
       <button type="submit" disabled={mutation.busy}>{mutation.busy?'Deleting jam…':'Confirm deletion'}</button>
       <Feedback error={mutation.error}/>
@@ -821,7 +821,7 @@ export function JamOrganizer({id}:{id:string}) {
       <Proposal id={id} data={data} onChanged={refresh}/>
       {data.canMaintain&&<ModerationInbox id={id} onChanged={refresh}/>}
       <ApprovedVersions event={event}/>
-      {data.canDeleteJam&&<DeleteJam key={`delete:${identity}`} event={event} listsEntries={data.listsEntriesInProjects}
+      {data.canDeleteJam&&<DeleteJam key={`delete:${identity}`} event={event}
         onDeleted={()=>{setDeletedIdentity(identity);void directory.refresh();}}/>}
     </>}
   </>;
@@ -1018,7 +1018,7 @@ export function JamDetail({id}:{id:string}) {
         <summary>Theme and rules</summary>
         <h2>Theme</h2><p className="jam-prose">{event.theme}</p>
         <h2>Rules</h2><p>Use your own public project and choose Publish to Jam in Zero. You can update your entry until submissions close.</p>
-        {data.listsEntriesInProjects&&<p>When this jam finishes or is deleted, your verified submission can appear in ZeroHub Projects. If you have one listing slot, the game takes that slot until you publish something else.</p>}
+        {data.listsEntriesInProjects&&<p>When this jam finishes, your verified submission can appear in ZeroHub Projects. If you have one listing slot, the game takes that slot until you publish something else.</p>}
         {event.schedule.lateSubmissionsCloseAt&&<p>Late submissions close <time dateTime={event.schedule.lateSubmissionsCloseAt}>{jamExperienceTime(event.schedule.lateSubmissionsCloseAt,event.timezone)}</time> · {event.timezone}.</p>}
         <p className="jam-prose">{event.rules}</p>
         <h2>Who can take part</h2><p className="jam-prose">{event.eligibility}</p>

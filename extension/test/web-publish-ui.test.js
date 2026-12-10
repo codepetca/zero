@@ -52,7 +52,7 @@ test('Publish to Jam submits the verified Pages build and previews later automat
   assert.equal(submissions[0].url,'https://student.github.io/game/');
   assert.equal(h.states.at(-1),'Submitted to Toast to the Moon');
   assert.equal(h.messages[0][0],'Publish to Toast to the Moon?');
-  assert.match(h.messages[0][1].detail,/ZeroHub Projects when the jam finishes or is deleted/);
+  assert.match(h.messages[0][1].detail,/ZeroHub Projects when the jam finishes/);
   assert.equal(h.published,1);
   assert.deepEqual(h.opened,[submissions[0].url]);
   assert.equal((await h.api.publishAndOpen()).alreadyCurrent,true);

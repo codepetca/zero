@@ -10,7 +10,7 @@ const deleteRequest = (id, actor=creator) => ({id, actor, operationId:'delete-ja
 const propose = (service, operationId='create-jam-0001', type='game') =>
   service.propose({actor:creator, operationId, manifest:hostedManifest({type})});
 
-test('a revoked creator can delete a cancelled Zero-hosted jam without releasing its existing project hold', async () => {
+test('a revoked creator can delete a cancelled Zero-hosted game jam and its project hold', async () => {
   let pro = true;
   const {service, store} = fixture({jamDeletionEnabled:true, canCreateJam:() => pro});
   const proposal = await propose(service);
@@ -53,7 +53,7 @@ test('a revoked creator can delete a cancelled Zero-hosted jam without releasing
   await assert.rejects(service.mutate({...request, operationId:'delete-again'}), status(404));
 
   const snapshot = await store.snapshot();
-  assert.equal((await projectVisibility(snapshot, Date.parse('2030-01-04T23:59:59Z'))).isHeld('202'), true);
+  assert.equal((await projectVisibility(snapshot, Date.parse('2030-01-04T23:59:59Z'))).isHeld('202'), false);
   assert.equal((await projectVisibility(snapshot, Date.parse('2030-01-05T00:00:00Z'))).isHeld('202'), false);
 });
 
