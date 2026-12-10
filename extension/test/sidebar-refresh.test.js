@@ -78,3 +78,18 @@ test('the sidebar keeps one relevant action and moves focus to the status when t
  assert.equal(recovery.childElementCount,0);
  assert.equal(h.document.activeElement,h.nodes['run-status']);
 });
+
+test('a Jam receipt and its game are independently accessible from the sidebar',()=>{
+  const h=sidebarDOM(),recovery=h.nodes.recovery;
+  h.emit({type:'sidebar.update',status:'Game is live · Submitted to Toast to the Moon',recoveryAction:{
+    command:'zero.viewJamSubmission',label:'View submission',publishToken:'receipt-token',
+    secondary:{command:'zero.viewPublishedWeb',label:'Open game',publishToken:'receipt-token'}
+  }});
+  assert.equal(recovery.childElementCount,2);
+  const receipt=recovery.firstElementChild,game=recovery.querySelector('[data-command="zero.viewPublishedWeb"]');
+  assert.equal(receipt.textContent,'View submission');assert.equal(game.textContent,'Open game');
+  receipt.focus();h.clickCommand(receipt);
+  assert.equal(h.sent.at(-1).command,'zero.viewJamSubmission');assert.equal(h.sent.at(-1).publishToken,'receipt-token');
+  h.clickCommand(game);assert.equal(h.sent.at(-1).command,'zero.viewPublishedWeb');
+  assert.equal(h.sent.at(-1).publishToken,'receipt-token');
+});

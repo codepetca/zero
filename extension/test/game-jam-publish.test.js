@@ -45,7 +45,7 @@ test('publication uses the verified live build and fresh repository destination'
   assert.equal(route.repositoryId,'321');
   assert.equal(f.requests[0].url,'https://zero.codepet.ca/api/desktop/jams/project?repositoryId=321&includeDestinations=1');
   assert.ok(jam.hasKnownLink('123',repository));
-  assert.deepEqual(await jam.submit(route,live),{status:'submitted'});
+  assert.deepEqual(await jam.submit(route,live),{status:'submitted',publication:{url:live.url,sha:live.sha,runId:String(live.resume.runId)}});
   const post=f.requests.at(-1);
   assert.equal(post.url,'https://zero.codepet.ca/api/desktop/jams/jam-17/submit');
   assert.deepEqual(post.body,{operationId:post.body.operationId,revision:event.revision,entryRevision:'',

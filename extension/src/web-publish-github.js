@@ -25,9 +25,14 @@ const runConclusions = new Set(['action_required','cancelled','failure','neutral
 const compiledWorkflow=pagesWorkflow;
 const {pack}=require('./web-publish-bundle');
 const {committedThumbnail,withThumbnail,thumbnailNote}=require('./web-publish-thumbnail');
-function action(message, url) { return {status:'action-required',action:{message,url}}; }
+function action(message, url, permissions) {
+  return {status:'action-required',action:{message,url,...(permissions?{kind:'permissions',permissions}:{})}};
+}
 function uncertainDispatch(repository,message='GitHub may have started publishing. Recheck this attempt before starting another publish.') {
   return {status:'dispatch-uncertain',message,action:{message:'Open GitHub Actions',url:repository+'/actions'}};
+}
+function githubUnreachable() {
+  return Object.assign(new Error('GitHub could not be reached. Check your connection and recheck publishing.'),{code:'WEB_PUBLISH_GITHUB_UNREACHABLE'});
 }
 function stageReceipt(state,staging,phase) {
   return Object.freeze({
@@ -102,6 +107,32 @@ async function inspectFiles(root, files) {
   }
   return missing;
 }
+async function isPendingSetup(plan,files,git) {
+  if(plan.changes.length!==files.size||plan.changes.some(({path:name,kind})=>kind!=='??'||!files.has(name)))return false;
+  const names=[...files.keys()];
+  if(await git(plan.root,['ls-files','--stage','-z','--',...names])||
+     await git(plan.root,['ls-tree','-r','-z',plan.head,'--',...names]))return false;
+  const inspection=migration.inspect(plan.root,files);
+  if(inspection.upgrade||inspection.missing.length)return false;
+  if(process.platform!=='win32')for(const name of names) {
+    if((await fs.lstat(path.join(plan.root,name))).mode&0o111)return false;
+  }
+  return true;
+}
+async function publishingBlobMismatch(root,tree,files,git) {
+  if(!files.size)return;
+  const entries=new Set(String(await git(root,['ls-tree','-r','-z',tree,'--',...files.keys()])).split('\0').filter(Boolean));
+  for(const [name,bytes] of files) {
+    const blob=crypto.createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+    if(!entries.has(`100644 blob ${blob}\t${name}`))return name;
+  }
+}
+async function assertSetupTree(root,parent,tree,files,git) {
+  const changed=String(await git(root,['diff-tree','-r','-z','--name-only','--no-renames',parent,tree,'--'])).split('\0').filter(Boolean);
+  if(changed.length!==files.size||changed.some(name=>!files.has(name)))throw Error('Git staged files outside the publishing setup. Review the staged changes in Source Control.');
+  const changedFile=await publishingBlobMismatch(root,tree,files,git);
+  if(changedFile)throw Error(`Git did not stage the reviewed ${changedFile}. Check your Git attributes before publishing.`);
+}
 function createGitHubPagesPublisher({authentication,repositories,fetch:request=globalThis.fetch,git=core.git,isSimulation=()=>true,engineRoot=path.join(__dirname,'web-export'),files:providedFiles,timeoutMs=15000,uploadTimeoutMs=180000,cacheRoot,localBuild=options=>require('./web-export/snapshot').ensureValidatedExport(options),validateExport=options=>require('./web-export/snapshot').validateExport(options),assertBuildInputsAtCommit=options=>require('./project-builder').createProjectBuilder().assertBuildInputsAtCommit(options),dispatchReviewDelayMs=750}={}) {
   const reviews=new WeakMap(), resumptions=new WeakMap(), unresolvedStages=new Map(), activePublishes=new Set();
   function simulation() {return {status:'simulated',message:'Simulation only — no publishing files, sign-in, upload or public website changed.'};}
@@ -157,22 +188,36 @@ function createGitHubPagesPublisher({authentication,repositories,fetch:request=g
     // Cancellation can arrive while authentication and repository guards await.
     if(signal?.aborted)throw Error('Web publishing cancelled. An already dispatched GitHub run may continue.');
     try {onRequest?.();response=await request(uploadUrl || 'https://api.github.com/repos/'+review.slug+suffix,{method,redirect:'error',signal:AbortSignal.any([AbortSignal.timeout(uploadUrl?uploadTimeoutMs:timeoutMs),...(signal?[signal]:[])]),headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+token,'X-GitHub-Api-Version':'2026-03-10',...(body?{'Content-Type':uploadUrl?'application/octet-stream':'application/json'}:{})},...(body?{body:uploadUrl?body:JSON.stringify(body)}:{})});}
-    catch {throw new Error('GitHub could not be reached. Check your connection and recheck publishing.');}
+    catch {throw githubUnreachable();}
     await authentication.assertCurrent(review.ticket);
     if(allow404 && response.status===404)return null;
     if(!response.ok) {const error=new Error(response.status===401?'GitHub sign-in expired. Sign in and review publishing again.':response.status===403?'GitHub blocked publishing. Check repository Pages and Actions permissions, then recheck.':`GitHub could not complete publishing (HTTP ${response.status}). Recheck the repository before retrying.`);error.status=response.status;throw error;}
-    return response.status===204 ? null : await response.json();
+    if(response.status===204)return null;
+    try {return await response.json();}
+    catch(error) {
+      if(error instanceof TypeError || ['AbortError','TimeoutError'].includes(error?.name))throw githubUnreachable();
+      throw error;
+    }
   }
   async function review(root,{signal}={}) {
     if(isSimulation())return simulation();
     const plan=await prepareUpload(root,git);
     if(plan.branch!=='main')throw new Error('Finish your change with Merge to main before publishing the app.');
     const needsUpload=message=>{const error=new Error(message);error.code='WEB_PUBLISH_UPLOAD_REQUIRED';error.plan=plan;throw error;};
-    if(plan.status || !shaPattern.test(plan.head||''))needsUpload('Commit & push your changes on main before publishing. The public game must match your saved version.');
+    if(!shaPattern.test(plan.head||''))needsUpload('Commit & push your changes on main before publishing. The public game must match your saved version.');
+    const files=providedFiles || await publishingFiles(engineRoot);
+    const pendingSetup=Boolean(plan.status)&&await isPendingSetup(plan,files,git);
+    if(plan.status&&!pendingSetup)needsUpload('Commit & push your changes on main before publishing. The public game must match your saved version.');
     const ticket=await authentication.capture();
     const slug=plan.page.slice('https://github.com/'.length);
     const state={root:plan.root,plan,ticket,slug};
-    await access(state,{contents:'write',actions:'write',pages:'write'},signal);
+    const publishPermissions={contents:'write',actions:'write',pages:'write'};
+    try {await access(state,publishPermissions,signal);}
+    catch(error) {
+      if(error.code==='permission-required' && error.actionUrl)
+        return action('Approve Zero’s updated GitHub permissions.',error.actionUrl,publishPermissions);
+      throw error;
+    }
     const repo=await api(state,'GET','',null,{signal});
     if(repo.full_name?.toLowerCase()!==slug.toLowerCase() || repo.owner?.type!=='User' || String(repo.owner.id)!==String(ticket.session.accountId))throw new Error('Publish from your own personal GitHub repository using the same account signed in to Zero.');
     if(!Number.isSafeInteger(repo.id)||repo.id<1)throw Error('GitHub did not identify the publishing repository.');
@@ -181,22 +226,37 @@ function createGitHubPagesPublisher({authentication,repositories,fetch:request=g
     if(!repo.permissions?.push)throw new Error('Your signed-in account needs permission to upload to this repository.');
     const remote=await api(state,'GET','/git/ref/heads/main',null,{signal,allow404:true});
     if(remote?.object?.sha!==plan.head)needsUpload('Commit & push your main version first. GitHub currently has a different commit.');
-    const files=providedFiles || await publishingFiles(engineRoot);
     const inspection=migration.inspect(plan.root,files),{missing,upgrade}=inspection;
+    if(pendingSetup&&(missing.length||upgrade))throw Error('Publishing files changed. Review publishing again.');
     if(upgrade)await migration.assertRecoverable(plan.root,plan.head,inspection.original,git);
+    else if(!pendingSetup) {
+      // A clean status can hide ignored files. Existing kit files must be in
+      // the reviewed source commit, even when only the rest need generation.
+      const existing=new Map([...inspection.original.entries].filter(([,bytes])=>bytes));
+      const uncommitted=await publishingBlobMismatch(plan.root,plan.head,existing,git);
+      if(uncommitted)needsUpload(`Commit and sync the reviewed ${uncommitted} on main. Check that Git is allowed to track it.`);
+    }
     const pages=await api(state,'GET','/pages',null,{allow404:true,signal});
-    if(pages && (pages.build_type!=='workflow' || missing.length))return action('This repository already has a Pages site or a different publishing setup. Keep it and choose another repository for this game.',plan.page+'/settings/pages');
+    const needsSetup=pendingSetup||missing.length>0;
+    if(pages && (pages.build_type!=='workflow' || needsSetup))return action('This repository already has a Pages site or a different publishing setup. Keep it and choose another repository for this game.',plan.page+'/settings/pages');
     if(pages && pages.public!==true)return action('This Pages site is not a public playable page. Review its access settings in GitHub and recheck.',plan.page+'/settings/pages');
-    const result=Object.freeze({status:'review',root:plan.root,repository:plan.page,repositoryId:repo.id,sha:plan.head,setup:missing.length>0,upgrade:upgrade?Object.freeze({files:Object.freeze([...inspection.changed]),previousSha:plan.head}):undefined,needsPages:!pages,publicUrl:pages?.html_url ? safeUrl(pages.html_url,pages.cname):defaultDestination(repo.full_name).url,account:ticket.session.accountId});
-    reviews.set(result,{...state,files,missing,pages,upgrade,original:inspection.original,approvedDestination:pages?pagesDestination(pages):defaultDestination(repo.full_name)});return result;
+    const setupFiles=needsSetup ? Object.freeze(pendingSetup ? plan.changes.map(change=>change.path).sort() : [...missing].sort()) : undefined;
+    const result=Object.freeze({status:'review',root:plan.root,repository:plan.page,repositoryId:repo.id,sha:plan.head,setup:needsSetup,setupFiles,upgrade:upgrade?Object.freeze({files:Object.freeze([...inspection.changed]),previousSha:plan.head}):undefined,needsPages:!pages,publicUrl:pages?.html_url ? safeUrl(pages.html_url,pages.cname):defaultDestination(repo.full_name).url,account:ticket.session.accountId});
+    reviews.set(result,{...state,files,missing,pendingSetup,pages,upgrade,original:inspection.original,approvedDestination:pages?pagesDestination(pages):defaultDestination(repo.full_name)});return result;
   }
   async function setup(reviewed,{signal}={}) {
     if(isSimulation())return simulation();
     const state=reviews.get(reviewed);if(!state)throw new Error('Review web publishing before setting it up.');
     await guard(state,signal);
     if(state.upgrade)throw Error('Choose Update publishing files before publishing this older Zero kit.');
-    if(!state.missing.length)return {status:'ready'};
+    if(!state.missing.length&&!state.pendingSetup)return {status:'ready'};
     await access(state,{contents:'write',workflows:'write'},signal);
+    async function assertSetupDestination(checked) {
+      const remote=await api(checked,'GET','/git/ref/heads/main',null,{signal});
+      if(remote.object?.sha!==state.plan.head)throw Error('GitHub main changed after review. Sync your project and review publishing again.');
+      if(await api(checked,'GET','/pages',null,{allow404:true,signal}))throw Error('Pages settings changed after review. Review the public destination again.');
+    }
+    await assertSetupDestination(state);
     await guard(state,signal);
     await inspectFiles(state.root,state.files);
     for(const name of state.missing) {
@@ -210,7 +270,20 @@ function createGitHubPagesPublisher({authentication,repositories,fetch:request=g
       if(isSimulation())throw new Error('Live publishing was disabled. Review publishing again.');
       await fs.writeFile(path.join(state.root,name),state.files.get(name),{flag:'wx'});
     }
-    return setupUpload(state,state.missing,'Publishing setup is ready. Commit and sync these source files on main, then publish the game.',signal);
+    const names=state.pendingSetup?[...state.files.keys()]:state.missing;
+    const upload=await setupUpload(state,names,'Publishing files are ready to sync.',signal);
+    if(state.pendingSetup&&(upload.uploadPlan.fingerprint!==state.plan.fingerprint||upload.uploadPlan.status!==state.plan.status))
+      throw Error('Publishing files changed. Review publishing again.');
+    const files=new Map(names.map(name=>[name,state.files.get(name)]));
+    return {...upload,assertCommitTree:async tree=>{
+      await assertSetupTree(state.root,state.plan.head,tree,files,git);
+      // Staging changes the index fingerprint. Keep the reviewed source and
+      // destination fixed while checking the new exact staged state.
+      const staged=await prepareUpload(state.root,git);
+      if(['root','remote','branch','head','repositoryIdentity','contentFingerprint'].some(key=>staged[key]!==upload.uploadPlan[key]))
+        throw Error('Publishing files changed while staging. Review publishing again.');
+      await assertSetupDestination({...state,plan:staged});
+    }};
   }
   async function update(reviewed,{signal}={}) {
     if(isSimulation())return simulation();
@@ -257,7 +330,7 @@ function createGitHubPagesPublisher({authentication,repositories,fetch:request=g
   }
   async function publishReviewed(state,{signal,onProgress=()=>{},onStage=()=>{},onStaging,onPending}) {
     if(state.upgrade)return action('Update the older publishing files and Commit & push on main, then publish.');
-    if(state.missing.length)return action('Set up web publishing and upload the added source files on main, then publish.');
+    if(state.missing.length||state.pendingSetup)return action('Set up web publishing and upload the added source files on main, then publish.');
     await guard(state,signal);
     const unresolved=unresolvedStages.get(state.root);
     if(unresolved&&unresolved.phase!=='staging')return uncertainDispatch(unresolved.repository);
@@ -271,11 +344,12 @@ function createGitHubPagesPublisher({authentication,repositories,fetch:request=g
     if(remote.object?.sha!==state.plan.head)throw new Error('GitHub main changed after review. Commit & push or sync your project and review publishing again.');
     let pages=await api(state,'GET','/pages',null,{allow404:true,signal});
     if(pages && (!state.pages || pages.build_type!=='workflow' || pages.public!==true || pages.html_url!==state.pages.html_url || pages.cname!==state.pages.cname))throw new Error('Pages settings changed after review. Review publishing again.');
+    const pagesSetupPermissions={pages:'write',administration:'write'};
     if(!pages) {
       if(state.pages)throw Error('Pages settings changed after review. Review publishing again.');
-      try {await access(state,{pages:'write',administration:'write'},signal);}
+      try {await access(state,pagesSetupPermissions,signal);}
       catch(error) {
-        if(error.code==='permission-required' || error.status===403)return action('Approve Zero’s updated GitHub permissions, then choose Publish again. This lets Zero set up the app page automatically.',error.actionUrl || 'https://github.com/apps/codepet-zero/installations/new');
+        if(error.actionUrl || error.status===403)return action('Approve Zero’s updated GitHub permissions, then choose Publish again. This lets Zero set up the app page automatically.',error.actionUrl || 'https://github.com/apps/codepet-zero/installations/new',pagesSetupPermissions);
         throw error;
       }
     }
@@ -294,7 +368,7 @@ function createGitHubPagesPublisher({authentication,repositories,fetch:request=g
       let creationError;
       try {await api(state,'POST','/pages',{build_type:'workflow'},{signal});}
       catch(error) {
-        if(error.code==='permission-required' || error.status===403)return action('Approve Zero’s updated GitHub permissions, then choose Publish again. This lets Zero set up the app page automatically.',error.actionUrl || 'https://github.com/apps/codepet-zero/installations/new');
+        if(error.actionUrl || error.status===403)return action('Approve Zero’s updated GitHub permissions, then choose Publish again. This lets Zero set up the app page automatically.',error.actionUrl || 'https://github.com/apps/codepet-zero/installations/new',pagesSetupPermissions);
         creationError=error;
       }
       // A timed-out creation can have succeeded. Reconcile with one read; never
@@ -311,7 +385,7 @@ function createGitHubPagesPublisher({authentication,repositories,fetch:request=g
     const destination=await api(state,'GET','',null,{signal});
     if(destination.id!==state.repositoryId||String(destination.owner?.id)!==String(state.ticket.session.accountId)||destination.owner?.type!=='User'||destination.default_branch!=='main'||!destination.permissions?.push)throw Error('The repository or account permissions changed. Review publishing again.');
     const staging={tag:'zero-web-stage-'+crypto.randomBytes(16).toString('hex'),sourceSha:state.plan.head};
-    let creationSent=false, dispatchSent=false, dispatchRejected=false, dispatch;
+    let creationSent=false, uploadingBundle=false, dispatchSent=false, dispatchRejected=false, dispatch;
     async function persistStaging(phase) {
       const saved=stageReceipt(state,staging,phase);
       unresolvedStages.set(state.root,saved);
@@ -329,7 +403,9 @@ function createGitHubPagesPublisher({authentication,repositories,fetch:request=g
       if(release.upload_url!==expected+'{?name,label}')throw Error('GitHub returned an unexpected app upload destination.');
       await validateExport({projectRoot:state.root,result:resultBuild,signal});
       onProgress('Uploading the validated local app bundle to GitHub…');
-      const asset=await api(state,'POST','/releases/'+release.id,bundle.bytes,{signal,uploadUrl:expected+'?name=zero-web-bundle.json.gz'});
+      const asset=await api(state,'POST','/releases/'+release.id,bundle.bytes,{signal,
+        uploadUrl:expected+'?name=zero-web-bundle.json.gz',onRequest:()=>{uploadingBundle=true;}});
+      uploadingBundle=false;
       if(!Number.isSafeInteger(asset?.id)||asset.id<1||asset.digest!=='sha256:'+bundle.digest||asset.size!==bundle.bytes.length||asset.state!=='uploaded'||asset.name!=='zero-web-bundle.json.gz')throw Error('GitHub did not confirm the exact app bundle.');
       staging.assetId=asset.id;staging.digest=bundle.digest;
       await validateExport({projectRoot:state.root,result:resultBuild,signal});
@@ -372,7 +448,13 @@ function createGitHubPagesPublisher({authentication,repositories,fetch:request=g
       try {
         if(creationSent && (staging.releaseId || ![401,403,404,409,422].includes(error.status)))await cleanupStaging(state,staging);
         unresolvedStages.delete(state.root);await onStaging(undefined);
-      } catch(cleanupError) {error.message+=' Temporary app cleanup is incomplete; check repository draft Releases. '+cleanupError.message;}
+      } catch(cleanupError) {
+        error.message+=' Temporary app cleanup is incomplete; check repository draft Releases. '+cleanupError.message;
+        throw error;
+      }
+      if(uploadingBundle && !signal?.aborted &&
+         (error.code==='WEB_PUBLISH_GITHUB_UNREACHABLE' || [408,429,500,502,503,504].includes(error.status)))
+        return {status:'retry-upload',message:error.message};
       throw error;
     }
   }

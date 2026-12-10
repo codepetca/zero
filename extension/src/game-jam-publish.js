@@ -7,6 +7,7 @@ const {safePagesUrl} = require('./web-pages-verification');
 const {validPublishTitle} = require('./project-publish-details');
 
 const ORIGIN = 'https://zero.codepet.ca';
+const JAM_LISTING_NOTICE = 'Your verified game can appear in ZeroHub Projects when the jam finishes. If you have one listing slot, the game takes that slot until you publish another project.';
 const JAM = /^jam-(?:[1-9][0-9]{0,19}|zero-[a-f0-9]{32})$/;
 const REVISION = /^[a-f0-9]{64}$/;
 const validEntryRevision = value => value==='' || typeof value==='string' && value.length===64 && REVISION.test(value);
@@ -16,9 +17,11 @@ const changed = 'The Game Jam publishing account or repository changed. Choose P
 const retryMessage = 'Your Pages site is live. Choose Publish to Jam again to check the submission.';
 const knownKey = (account,repository) => 'zero.gameJam.link:'+account+':'+repository.toLowerCase();
 const pendingPrefix = (account,repositoryId) => 'zero.gameJam.submission:'+account+':'+repositoryId+':';
+const gameJamPage = id => typeof id==='string' && JAM.test(id) ? ORIGIN+'/hub/jams/'+id : undefined;
 function validDestination(result) {
   return result && JAM.test(result.id) && REVISION.test(result.revision) && validEntryRevision(result.entryRevision) &&
     (result.projectRevision===undefined||validEntryRevision(result.projectRevision)) &&
+    (result.listsEntriesInProjects===undefined||typeof result.listsEntriesInProjects==='boolean') &&
     (result.replacesProject===undefined||typeof result.replacesProject==='string'&&/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9_.-]{1,100}$/.test(result.replacesProject)) &&
     (result.projectTitle===undefined || typeof result.projectTitle==='string' && Boolean(result.projectTitle.trim()) &&
       (result.projectTitle.length<=120 || validPublishTitle(result.projectTitle)) &&
@@ -169,12 +172,14 @@ function createGameJamPublish({authentication,repositories,globalState,onChange=
     const rejected=result?.configured===true && [400,403,404,409,413,429].includes(response.status);
     if (!accepted && !rejected) return {status:'pending',message:retryMessage};
     if(globalState.get(key)?.body?.operationId===record.body.operationId) await globalState.update(key,undefined);
-    return accepted ? {status:'submitted'} :
+    return accepted ? {status:'submitted',publication:{url:record.body.pagesUrl,sha:record.body.commit,runId:record.body.runId}} :
       {status:'rejected',message:typeof result.error==='string' ? result.error.slice(0,400) : 'ZeroJams declined this submission.'};
   }
   async function recover(destination,options={}) {
     const pending=pendingFor(destination.account,destination.repositoryId);
     if (!pending) return null;
+    if (options.operationId && pending.item.body.operationId!==options.operationId)
+      throw Error('The saved Game Jam submission changed. Check the current submission.');
     if (pending.item.id!==destination.id) throw Error('A previous submission for this repository still needs confirmation. Choose Publish again.');
     return send(destination,pending.key,pending.item,options);
   }
@@ -214,7 +219,11 @@ function createGameJamPublish({authentication,repositories,globalState,onChange=
     await remember(account,repository,id);
     if(POSITIVE.test(repositoryId))await remember(account,repositoryId,id);
   }
-  return {resolve,submit,recover,hasKnownLink,rememberJoined};
+  function pendingSubmissionId(account,repositoryId) {
+    if(!POSITIVE.test(account) || !POSITIVE.test(repositoryId))return;
+    try {return pendingFor(account,String(repositoryId))?.item.body.operationId;}catch{return;}
+  }
+  return {resolve,submit,recover,hasKnownLink,pendingSubmissionId,rememberJoined};
 }
 
-module.exports={createGameJamPublish};
+module.exports={createGameJamPublish,gameJamPage,JAM_LISTING_NOTICE};

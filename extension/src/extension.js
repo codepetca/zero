@@ -3234,7 +3234,7 @@ function activate(context, services = {}) {
     if (!isBusy()) return actions['zero.runApp']();
   };
   context.subscriptions.push(...browserRun.disposables);
-  async function reviewPublishDetails(root,{jam,webOnly,target,signal,assertCurrent,reviewRepository,authorizeDetailsUpload,upload}) {
+  async function reviewPublishDetails(root,{jam,webOnly,target,signal,assertCurrent,previewPublication,confirmPublication,upload}) {
     const changed = () => new Error('The project changed after reviewing its publish details. Choose Publish again.');
     const plan = await github.prepareUpload(root);
     if (plan.branch !== 'main') throw new Error('Finish your change with Merge to main before publishing the app.');
@@ -3247,6 +3247,18 @@ function activate(context, services = {}) {
       if (target && (target.account !== String(ticket.session.accountId) || target.repository.toLowerCase() !== plan.page.toLowerCase())) throw changed();
     };
     await check();
+    if (plan.changes.length && plan.changes.every(change=>change.path.startsWith('.zero-build/'))) {
+      const tooling=await require('./project-builder-upgrade').planUpgrade({
+        projectRoot:root,extensionPath:context.extensionPath||path.resolve(__dirname,'..')
+      });
+      await check();
+      if(tooling.repairing)await updateProject(root,{signal,required:true,
+        restart:expected=>actions['zero.publishAndOpenWeb'](expected)});
+    }
+    const preview = await previewPublication(plan.status ? undefined : plan.head);
+    if (!preview) return false;
+    if (preview.review.sha !== plan.head || preview.review.repository !== plan.page ||
+        preview.review.account !== ticket.session.accountId) throw changed();
     const details = await readPublishDetails(root);
     const savedTitle = !webOnly
       ? (jam ? jam.projectTitle : await readSavedHubTitle({authentication:auth,ticket,repositoryId:target?.repositoryId,signal,request:services.hubListingRequest}))
@@ -3254,7 +3266,8 @@ function activate(context, services = {}) {
     await check();
     const title = details.title === undefined ? (savedTitle ?? generatedTitle) : (details.title ?? generatedTitle);
     const selected = await require('./publish-details-ui').showPublishDetails(vscode,
-      {repository:repoName, title, generatedTitle, currentTitle:savedTitle, thumbnail:details.thumbnail, jam, webOnly, signal});
+      {repository:repoName, title, generatedTitle, currentTitle:savedTitle, thumbnail:details.thumbnail,
+        jam, webOnly, publication:preview.publication, signal});
     if (!selected) return false;
     await check();
     const changes = publishDetailsChanges(details,selected,{title,generatedTitle});
@@ -3277,20 +3290,22 @@ function activate(context, services = {}) {
     };
     await assertReview();
     await assertRetainedPublishDetails(root,plan.head,details,changes,core.git);
-    if (!changes.length) return {sha:plan.head};
+    if (!changes.length) {
+      await confirmPublication(preview.review,{metadataChanged:false});
+      await assertReview();
+      return {sha:plan.head};
+    }
+    if (plan.status && preview.review.setup)
+      throw new Error('Choose Publish again with the saved name and cover to finish publishing setup. You can change them after publishing.');
     if (plan.status || (await dirtyProjectDocuments(vscode,root)).length)
       throw new Error('Commit and sync your project changes on main first, then choose Publish to save the name or cover.');
-    const review = await reviewRepository();
-    if (review.status !== 'review') throw new Error(review.action?.message ?? review.message ?? 'Review the GitHub Pages setup before saving publish details.');
-    if (review.sha !== plan.head || review.repository !== plan.page || review.account !== ticket.session.accountId ||
-        (target && String(review.repositoryId) !== target.repositoryId)) throw changed();
-    if (!await authorizeDetailsUpload(review)) return false;
     const paths = changes.map(change => change.path);
     const ignored = await core.git(root,['check-ignore','--no-index','--',...paths]).catch(error => {
       if (error.code === 1) return '';
       throw error;
     });
     if (ignored) throw new Error('Allow Git to track your zerohub publish files before choosing Publish again.');
+    const review = await confirmPublication(preview.review,{metadataChanged:true});
     await assertReview();
     if ((await dirtyProjectDocuments(vscode,root)).length) throw changed();
     await commitProvenance.withLocalMutation(root,binding=>writePublishDetails(root,changes,assertWriteTarget,()=>{
@@ -3309,7 +3324,7 @@ function activate(context, services = {}) {
     return {sha:result.head};
   }
   let reportPublishStage='unknown';
-  const webPublish=createWebPublishCommands(vscode,{gameJam,reviewPublishDetails,onToolingDecision:handleBrowserToolingDecision,onReportStage:stage=>{reportPublishStage=stage;problemReporter.breadcrumb('publish',stage,'started');},onReportFailure:(error,root)=>problemReporter.failure(error,'publish',reportPublishStage,root),onReportSuccess:(root,stage)=>{void problemReporter.success('publish',root,stage).catch(()=>{});},project,assertProjectNow:assertGitProjectNow,connectedRepository:()=>repository,authentication:auth,repositories,isSimulation:root=>uploadMode(root)!=='live',isBusy,setBusy:value=>{publishingWeb=value;refresh();},setState:text=>{state=text;refresh();},setProgress:value=>{publishProgress=value;refresh();},output,listPublication:createHubPublishListing(auth,services.hubListingRequest),workspaceState:context.workspaceState,cacheRoot:webCacheRoot,localBuild:options=>savedBuilder.ensureValidatedExport({...options,explicitAction:true}),validateExport:validateWithSavedProject,beforeBuildReview:(root,{signal})=>updateProject(root,{signal,required:true,automaticRepair:true}),assertBuildInputsAtCommit:savedBuilder.assertBuildInputsAtCommit,uploadChanges:(uploadAuth,options)=>uploadProject(uploadAuth,options)});
+  const webPublish=createWebPublishCommands(vscode,{gameJam,reviewPublishDetails,onToolingDecision:handleBrowserToolingDecision,onReportStage:stage=>{reportPublishStage=stage;problemReporter.breadcrumb('publish',stage,'started');},onReportFailure:(error,root)=>problemReporter.failure(error,'publish',reportPublishStage,root),onReportSuccess:(root,stage)=>{void problemReporter.success('publish',root,stage).catch(()=>{});},project,assertProjectNow:assertGitProjectNow,connectedRepository:()=>repository,connectedAccount:()=>auth.accountId,authentication:auth,repositories,isSimulation:root=>uploadMode(root)!=='live',isBusy,setBusy:value=>{publishingWeb=value;refresh();},setState:text=>{state=text;refresh();},setProgress:value=>{publishProgress=value;refresh();},output,listPublication:createHubPublishListing(auth,services.hubListingRequest),workspaceState:context.workspaceState,cacheRoot:webCacheRoot,localBuild:options=>savedBuilder.ensureValidatedExport({...options,explicitAction:true}),validateExport:validateWithSavedProject,beforeBuildReview:(root,{signal})=>updateProject(root,{signal,required:true,automaticRepair:true}),assertBuildInputsAtCommit:savedBuilder.assertBuildInputsAtCommit,uploadChanges:(uploadAuth,options)=>uploadProject(uploadAuth,options)});
   Object.assign(actions,webPublish.commands);
   context.subscriptions.push(...webPublish.disposables);
   const sharingHandoff=async(root,action)=>{
@@ -3947,6 +3962,8 @@ function activate(context, services = {}) {
     const fileActions=projectRoot && !studentView ? `<h2 id="files-heading"><button id="files-menu-button" class="link files-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="files-menu" ${disabled}>New${icon('ChevronDown')}</button></h2><div id="files-menu" class="files-dropdown" role="menu" aria-labelledby="files-menu-button" hidden>${[['zero.newClass','New class…'],['zero.newPackage','New package…'],['zero.newFile','New file…'],['zero.newFolder','New folder…'],['zero.importAssets','New asset…'],...(assets.canCopyPaths() ? [['zero.copyImportedAssetPaths','Copy asset paths']] : [])].map(([command,label])=>`<button role="menuitem" tabindex="-1" data-command="${command}" ${disabled}>${label}</button>`).join('')}</div>` : '';
     const activeRun = execution || pendingLaunch || nativeStarting || browserActive || browserBusy;
     const setupCheck = projectRoot && isSetupProject(projectRoot);
+    if (!recoveryAction && !activeRun && !isBusy() && ready && connected)
+      recoveryAction = webPublish.recoveryAction?.({root:projectRoot,repository,account:auth.accountId});
     const runLabel = stopPromise ? 'Stopping…' : activeRun ? 'Stop' : setupCheck ? 'Run test' : 'Run';
     const runDisabled = stopPromise ? 'aria-disabled="true"' : !activeRun && (isBusy()||updateRecovery||updateRecoveryError) ? 'disabled' : '';
     const publishMenu = !setupCheck && ready && auth.signedIn && connected ? `<button id="run-menu-button" class="run-menu-button" aria-label="Run options" title="Run options" aria-haspopup="menu" aria-expanded="false" aria-controls="run-menu" ${isBusy() || activeRun ? 'disabled' : ''}>${icon('ChevronDown')}</button><div id="run-menu" class="files-dropdown run-dropdown" role="menu" aria-labelledby="run-menu-button" hidden><button role="menuitem" tabindex="-1" data-command="zero.publishAndOpenWeb" ${isBusy() || activeRun ? 'disabled' : ''}>${escape(jamPublishLabel())}</button>${webPublish.hasPublishedApp({root:projectRoot,repository,account:auth.accountId}) ? `<button role="menuitem" tabindex="-1" data-command="zero.viewPublishedWeb" ${isBusy() || activeRun ? 'disabled' : ''}>View published app</button>` : ''}</div>` : '';
@@ -3958,8 +3975,9 @@ function activate(context, services = {}) {
       void webview.postMessage({type:'sidebar.update',controls,fileActions,status,recoveryAction,publishingProgress}); return;
     }
     renderedWebviews.add(webview);
-    const recoveryMode = recoveryAction ? `${recoveryAction.command}:${recoveryAction.repairToken || ''}` : '';
-    const recoveryButton = recoveryAction ? `<button class="link" data-command="${recoveryAction.command}"${repair ? ` data-repair-token="${escape(repair.token)}"` : ''}>${recoveryAction.label}</button>` : '';
+    const recoveryActions = [recoveryAction,recoveryAction?.secondary].filter(Boolean);
+    const recoveryMode = recoveryActions.map(action=>`${action.command}:${action.repairToken || action.publishToken || ''}`).join('|');
+    const recoveryButton = recoveryActions.map(action=>`<button class="link" data-command="${action.command}"${action.repairToken ? ` data-repair-token="${escape(action.repairToken)}"` : ''}${action.publishToken ? ` data-publish-token="${escape(action.publishToken)}"` : ''}>${escape(action.label)}</button>`).join('');
     webview.html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';"><style nonce="${nonce}">${sidebarStyles()}</style></head><body><div id="controls">${controls}</div><div class="feedback"><p id="run-status" tabindex="-1" class="muted status" role="status" aria-live="polite">${escape(status)}</p><div id="publishing-progress">${publishingProgress}</div><div id="recovery" data-mode="${escape(recoveryMode)}" ${recoveryAction ? '' : 'hidden'}>${recoveryButton}</div></div><div id="file-actions" class="file-actions">${fileActions}</div><script nonce="${nonce}">${sidebarScript()}</script></body></html>`;
   }
   const controlsProvider={resolveWebviewView(candidate) {
@@ -3973,6 +3991,12 @@ function activate(context, services = {}) {
       }
       if(message.command==='zero.switchStudentBranch'){
         if(typeof message.branchChoice==='string')vscode.commands.executeCommand(message.command,message.branchChoice);
+        return;
+      }
+      if(typeof message.publishToken==='string'){
+        const current=webPublish.recoveryAction?.({root:projectRoot,repository,account:auth.accountId});
+        if([current,current?.secondary].some(action=>action?.command===message.command && action.publishToken===message.publishToken))
+          vscode.commands.executeCommand(message.command,message.publishToken);
         return;
       }
       if(message.command==='zero.syncBranch'&&typeof message.syncScope!=='string')return;

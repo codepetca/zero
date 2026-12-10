@@ -5,6 +5,7 @@ const {projectPattern,projectPatternSeed} = require('./project-pattern');
 const {checkThumbnail,MAX_BYTES,MIN_SIDE,MAX_SIDE} = require('./web-publish-thumbnail');
 const {MAX_TITLE_LENGTH,validPublishTitle} = require('./project-publish-details');
 const {controlsStyles} = require('./ui-controls');
+const {JAM_LISTING_NOTICE} = require('./game-jam-publish');
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char =>
   ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -21,12 +22,25 @@ function defaultImage(repository) {
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
 }
 
-function render({nonce,repository,original,currentTitle,existing,jam,webOnly}) {
+function render({nonce,repository,original,currentTitle,existing,jam,webOnly,publication}) {
   const config = JSON.stringify({original,existing,defaultImage:defaultImage(repository)}).replace(/</g,'\\u003c');
   const visibility = jam ? 'Your game and assets will be public.' :
     'Your app and assets will be public.' + (webOnly ? '' : ' Eligible apps can appear on ZeroHub.');
   const currentName = currentTitle && currentTitle !== original
     ? `<p class="muted">${jam?'The current jam entry':'ZeroHub'} shows <strong>${escape(currentTitle)}</strong>.</p>` : '';
+  const review = publication ? [
+    `<p>GitHub Pages: ${escape(publication.url)}</p>`,
+    `<p>${jam ? 'Your game' : 'Your app'} and assets will be public on GitHub Pages.${jam ? ` Zero will submit the verified build to ${escape(jam.title)}.` : ''}</p>`,
+    publication.setup && '<p>Zero will commit and sync generated publishing files to this repository.</p>',
+    Boolean(publication.setupFiles?.length) && `<details><summary>Publishing files</summary><ul>${publication.setupFiles.map(filename=>`<li><code>${escape(filename)}</code></li>`).join('')}</ul></details>`,
+    publication.mayReplaceHub && '<p>This may replace your currently published app on ZeroHub.</p>',
+    jam?.listsEntriesInProjects===true && `<p>${JAM_LISTING_NOTICE}</p>`,
+    jam?.replacesProject && `<p>This replaces your current Jam entry from ${escape(jam.replacesProject)}.</p>`,
+    jam?.rules && `<p><strong>Current rules</strong><br>${escape(jam.rules)}</p>`,
+    jam?.eligibility && `<p><strong>Who can take part</strong><br>${escape(jam.eligibility)}</p>`
+  ].filter(Boolean).join('\n') : '';
+  const publishLabel = publication ? (jam ? `Publish to ${escape(jam.title)}` : 'Publish publicly') :
+    (jam ? 'Publish to Jam' : 'Publish &amp; open app');
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -67,6 +81,7 @@ function render({nonce,repository,original,currentTitle,existing,jam,webOnly}) {
     button.link { background:transparent; color:var(--vscode-textLink-foreground) }
     button.link:hover { background:transparent; text-decoration:underline }
     footer { display:grid; gap:13px; padding-top:13px; border-top:1px solid var(--vscode-panel-border) }
+    .review { display:grid; gap:8px; overflow-wrap:anywhere; white-space:pre-wrap }
     footer .actions { justify-content:flex-end }
     .error { color:var(--vscode-errorForeground) }
     [hidden] { display:none!important }
@@ -102,10 +117,11 @@ function render({nonce,repository,original,currentTitle,existing,jam,webOnly}) {
         <p id="error" class="error" role="alert" hidden></p>
       </div>
       <footer>
-        <p class="muted">Zero commits name and cover changes to your GitHub repo before publishing. ${visibility}</p>
+        <p class="muted">Zero commits name and cover changes to your GitHub repo before publishing.${publication ? '' : ' '+visibility}</p>
+        ${review ? `<div class="review" aria-label="Publication review">${review}</div>` : ''}
         <div class="actions">
           <button class="secondary" type="button" id="cancel">Cancel</button>
-          <button type="submit" id="publish">${jam?'Publish to Jam':'Publish &amp; open app'}</button>
+          <button type="submit" id="publish">${publishLabel}</button>
         </div>
       </footer>
     </form>
@@ -205,14 +221,14 @@ function render({nonce,repository,original,currentTitle,existing,jam,webOnly}) {
 </html>`;
 }
 
-function showPublishDetails(vscode,{repository,title,generatedTitle,currentTitle,thumbnail,jam,webOnly,signal}={}) {
+function showPublishDetails(vscode,{repository,title,generatedTitle,currentTitle,thumbnail,jam,webOnly,publication,signal}={}) {
   if (signal?.aborted) return Promise.resolve(undefined);
   const original = String(title || generatedTitle || '');
   const existing = Buffer.isBuffer(thumbnail) && checkThumbnail(thumbnail).valid ? thumbnail.toString('base64') : '';
   const nonce = randomBytes(18).toString('base64');
   const panel = vscode.window.createWebviewPanel('zero.publishDetails','Publish details',vscode.ViewColumn.Active,
     {enableScripts:true,localResourceRoots:[],retainContextWhenHidden:true});
-  panel.webview.html = render({nonce,repository,original,currentTitle,existing,jam,webOnly});
+  panel.webview.html = render({nonce,repository,original,currentTitle,existing,jam,webOnly,publication});
   return new Promise(resolve => {
     let done = false;
     let messageSubscription, disposeSubscription;

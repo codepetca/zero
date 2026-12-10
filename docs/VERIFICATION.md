@@ -1,3 +1,90 @@
+# Jam submission and publishing recovery — 2026-12-10
+
+The student editor submits the verified build before offering any browser
+action. The confirmed result offers the Jam receipt and, when the accepted
+build still matches the saved publication, the game. Both actions are scoped
+to the displayed project and submitted version.
+
+The focused publisher and sidebar fixtures cover browser-independent
+submission, stale publication buttons, the standalone browser action, and
+recovery from an interrupted upload, incomplete cleanup or a tracked run.
+The editor, Jam service and sidebar suites passed 183 tests with one
+case-sensitive filesystem skip. All three interrupted-upload cases passed
+with the Git publisher fixture. Astra High reviewed both changes and
+verified the follow-up corrections.
+
+Browser tools matched `origin/main` and the reviewed baseline. DevQ 1871
+built and played the pinned Zero 0.5.91 Coin Game in Chrome after its existing
+tool update requirement. The changed Jam ordering was exercised with fixtures.
+
+# One review for student publishing — 2026-12-10
+
+The editor now shows the name, cover, public destination and applicable
+consequences in one Publish details screen. Jam submission, replacement,
+rules and eligibility appear in the same review. Existing publishing-file
+upgrades and GitHub permission grants retain their own decisions. A changed
+source, account, Pages destination or Jam route stops the approved operation.
+
+The sidebar offers the relevant permission, deployment, failed-run, setup
+retry or Jam submission action. A deployment check uses the saved run. A
+submission retry uses the same repository ID and saved operation. Pages
+availability and Jam acceptance are shown separately. The read-only path
+for verified unchanged builds still works for ordinary, Jam and Pages-only
+destinations.
+
+The production form ran in a browser fixture with simulated services.
+Keyboard confirmation of an ordinary publish and keyboard cancellation of
+Jam publishing passed. The in-memory editor-host fixture also completed an
+ordinary publish and a Jam submission through one combined review each.
+The focused local suites passed 226 tests at `8b23f5379`, with one skip
+requiring a case-sensitive filesystem. The Git publisher and upload suite
+passed 130 tests, including fresh and interrupted setup with a local Git remote.
+DevQ 1869 passed the repository check and 501 web tests with one skip. The
+final focused run covers the later cached-review fixes.
+
+The browser tools match both the baseline and the released 0.5.103 VSIX.
+DevQ 1870 used the pinned 0.5.91 Coin Game. It confirmed the existing explicit
+browser-tool update requirement, then built and played the updated copy in
+Chrome. The editor change adds no browser-tool update requirement of its own.
+
+Independent Astra High consent and Sol High compatibility reviews covered the
+source through the corrections at `8b23f5379`. Hosted GitHub first publish,
+a real Jam receipt and school-managed Windows acceptance remain pending.
+
+# First publish syncs the generated workflow — 2026-12-10
+
+The 0.5.103 live pilot reached publishing setup and left five generated files
+untracked. The ordinary editor upload path requested a commit message for
+setup. The pilot did not establish whether the prompt appeared. This patch
+uses the destination approval to start the guarded upload with a generated
+commit message and verifies the staged paths, modes and bytes. The editor
+deploys the exact commit confirmed by the upload.
+
+The real-Git tests used a disposable local remote and GitHub API fixtures.
+**Publish & open app** created and synced one setup commit and opened the
+matching deployment for both a clean project and a complete unchanged
+untracked kit. Cases with edited, partial, ignored or staged files, unrelated
+changes, a changed remote or an existing Pages site retained review controls.
+The Git attribute test transformed the staged workflow and verified that
+Zero stopped before commit or upload.
+
+DevQ 1861 ran the older Coin Game browser journey with the final runtime,
+the production Git upload operation, a local bare remote and GitHub API
+fixtures. Both fresh setup and interrupted setup passed from one Publish
+action without a separate Commit or Sync. Chrome played the staged output
+and verified L, Right Arrow and Restart. All 72 editor upload and
+authorization tests passed.
+
+The review used GPT-6.2 Astra High for security and GPT-6.2 Sol High for
+compatibility on the patch based on `1c4c1c8a5`. The final changes disclose
+the setup upload in Jam consent and recheck remote main and Pages against
+the verified staged plan. Zero keeps its existing non-force Git push.
+A concurrent remote reset after the final read remains a Git race.
+All five generated publishing files and the browser tools match the
+released 0.5.103 VSIX. The repository check and 493 web tests passed in DevQ
+1860. One test requires a case-sensitive filesystem and was skipped on this
+Mac. Hosted GitHub and native Windows acceptance for the patch remain pending.
+
 # Ordinary game keys in browser exports — 2026-12-09
 
 The contract shipped in Mac 0.5.99 and kit 0.5.101 rejected `KeyCode.L` during

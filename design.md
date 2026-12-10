@@ -250,13 +250,14 @@ when adding features; a new feature does not reset the agreed interaction style.
   Show the current repository and branch beside the commit message input.
 - Merge keeps the feature branch locally and on GitHub. On main, the branch
   menu offers **Delete merged local branch…** as a separate action.
-- First publication, or a changed publishing destination, gets one short warning:
-  **“Your app and its assets will be public.”** When ZeroHub listing is part of the
-  flow, add **“This may replace your currently published app.”** Show the destination.
-  Do not ask again after setup/upload or for routine updates to the same site.
-  Keep native authorization, account, destination, source and conflict checks.
 - Use one **Publish details** screen from **Publish & open app** and **Publish to
-  Jam**. Show the destination, one editable public name and the cover preview.
+  Jam**. Show the public destination, repository and branch, one editable name
+  and the cover preview. Include the public visibility warning, workflow sync
+  when required, and replacement when the publication can affect an existing
+  app or Jam entry. Jam review also shows the named Jam, rules and eligibility.
+  Use one final **Publish publicly** or **Publish to [Jam]** action in this
+  screen. Keep separate GitHub permission grants, existing publishing file
+  upgrade review, and account, destination, source and conflict checks.
   Prefill a readable name from the repository slug and the same generated pixel
   art as ZeroHub for a new project. **Choose screenshot…** adds a square PNG
   and **Use default image** restores the pixel art. Commit and sync changed
@@ -269,6 +270,14 @@ when adding features; a new feature does not reset the agreed interaction style.
   include the next step: for example, **“Branch updated. Run App, then Merge to
   main.”** or **“Choose a merged local branch to delete”**. A concise
   message must still describe the actual outcome accurately.
+- In publishing feedback, offer the next relevant action, such as **Check
+  deployment**, **Check upload**, **Recheck GitHub permissions**, **Open GitHub run**, **Retry
+  publishing**, or **Retry submission**. When an upload stops before deployment
+  and Zero has cleaned up the temporary bundle, say that the project is saved
+  on GitHub. Show when the public build is verified, including during browser
+  handoff. After ZeroJams accepts the submission, show **View submission** and
+  **Open game** in the feedback. Opening the browser is a separate action for
+  Jam entries.
 - Keep **Publish & open app** in Run options and **Preview export / Save ZIP /
   Share export** for completed exports. The browser address shares the app; saved-link
   palette commands remain available without duplicate sidebar or overflow controls.
