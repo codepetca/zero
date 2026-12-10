@@ -40,7 +40,7 @@ test('combined Pages review shows the destination and publication consequences',
     publication:{url:'https://student.github.io/game/',setup:true,mayReplaceHub:true}});
   const html=f.panel.webview.html;
   assert.match(html,/GitHub Pages: https:\/\/student\.github\.io\/game\//);
-  assert.match(html,/Repository: student\/game · main/);
+  assert.match(html,/>student\/game · main</);
   assert.match(html,/Your app and assets will be public on GitHub Pages/);
   assert.match(html,/commit and sync generated publishing files/);
   assert.match(html,/may replace your currently published app on ZeroHub/);

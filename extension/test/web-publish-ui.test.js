@@ -77,6 +77,48 @@ test('rechecking a Pages permission requires the exact denied grant',async t=>{
   assert.equal(h.published,0);
 });
 
+test('a cached preview rechecks the Jam route before opening or listing',async t=>{
+  const sha='a'.repeat(40),url='https://student.github.io/game/';
+  let route=ordinaryTarget;
+  const h=fixture(t,{gameJam:{resolve:async()=>route},
+    reviewPublishDetails:async(_root,{previewPublication,confirmPublication})=>{
+      const preview=await previewPublication(sha);
+      route=linkedJam;
+      await confirmPublication(preview.review,{metadataChanged:false});
+      return {sha};
+    }});
+  const current=await h.publisher.check();
+  h.stored.set('zero.webPublish.lastLive',{root:'/student',account:'1',url,sha,resume:current.resume});
+  h.publisher.review=async()=>assert.fail('cached review must use the read-only identity');
+  h.publisher.verifyUnchanged=async()=>assert.fail('a changed route must stop before opening');
+  await assert.rejects(h.api.publishAndOpen(),/details changed/);
+  assert.equal(h.published,0);
+});
+
+test('a changed Pages URL invalidates the cached review and requires a new review',async t=>{
+  const sha='a'.repeat(40),url='https://student.github.io/game/',newUrl='https://student.example.com/';
+  const seen=[];
+  const h=fixture(t,{reviewPublishDetails:async(_root,{previewPublication,confirmPublication})=>{
+    const preview=await previewPublication(sha);
+    seen.push(preview.publication.url);
+    if(seen.length>1)return false;
+    await confirmPublication(preview.review,{metadataChanged:false});
+    return {sha};
+  }});
+  const current=await h.publisher.check();
+  h.stored.set('zero.webPublish.lastLive',{root:'/student',account:'1',url,sha,resume:current.resume});
+  const review=h.publisher.review;
+  h.publisher.review=async()=>({...await review(),publicUrl:newUrl});
+  h.publisher.verifyUnchanged=async(_root,_saved,options)=>{
+    assert.equal(options.reviewChangedDestination,true);
+    return {status:'stale'};
+  };
+  await assert.rejects(h.api.publishAndOpen(),/details changed/);
+  await h.api.publishAndOpen();
+  assert.deepEqual(seen,[url,newUrl]);
+  assert.equal(h.published,0);
+});
+
 test('Publish to Jam submits the verified Pages build and never replaces a ZeroHub listing',async t=>{
   const submissions=[];
   const h=fixture(t,{listPublication:async()=>assert.fail('Jam publishing must not list on ZeroHub'),gameJam:{

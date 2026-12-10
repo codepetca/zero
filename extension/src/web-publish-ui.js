@@ -221,13 +221,13 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
     await workspaceState?.update('zero.webPublish.lastLive', lastLive);
     return lastLive;
   }
-  async function verifyAndOpen(reviewed,saved,expected,{fast=false,retryListing=false,target,jam,webOnly=false}={}) {
+  async function verifyAndOpen(reviewed,saved,expected,{fast=false,retryListing=false,target,jam,webOnly=false,reviewChangedDestination=false}={}) {
     let opening;
     stage('verifying');progress('Checking live app…');
     const verify=fast?publisher.verifyUnchanged.bind(publisher,expected):publisher.verifyCurrent.bind(publisher,reviewed);
     const current=await verify(saved,{
       signal:controller.signal,
-      ...(fast&&jam ? {reviewChangedDestination:true} : {}),
+      ...(fast&&(jam || reviewChangedDestination) ? {reviewChangedDestination:true} : {}),
       beforeFinalCheck:()=>stillPublishable(expected),
       // Called synchronously after the publisher's final source/session proof.
       // Request the browser here: no awaited project lookup may follow the proof.
@@ -647,7 +647,7 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
       const previewPublication=async sha=>{
         // A previously verified ordinary site can use the existing read-only
         // reuse path. Fresh targets and metadata uploads need a full review.
-        if(reuse && !jam && !webOnly && sha && reusable && !needsHubHandoff &&
+        if(reuse && publisher.verifyUnchanged && !jam && !webOnly && sha && reusable && !needsHubHandoff &&
            previous!==stalePreviewReceipt && sha===previous.sha &&
            hasPublishedApp({root:expected,repository:previous.resume?.repository,account:previous.account}) &&
            previous.resume?.repositoryId && safePagesUrl(previous.url,previous.resume.destination?.cname)) {
@@ -669,8 +669,17 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
           ...(review.setupFiles ? {setupFiles:review.setupFiles} : {}),mayReplaceHub:Boolean(listOnHub)}};
       };
       let confirmedReview;
+      const assertReviewedRoute=async()=>{
+        if(!gameJam || !target || webOnly)return;
+        const destination=await gameJam.resolve(expected,{...jamRequest(expected),...(jam?{destinationId:jam.id}:{})});
+        await stillPublishable(expected);
+        assertPublishTarget(target,destination,jam);
+        const routeFields=['id','revision','entryRevision','projectRevision','submissionsOpen','pending','title','rules','eligibility','replacesProject'];
+        if(routeFields.some(key=>destination[key]!==target[key]))throw changed();
+      };
       const confirmPublication=async (preview,{metadataChanged=true}={})=>{
         if(preview===savedPreview && !metadataChanged) {
+          await assertReviewedRoute();
           await stillPublishable(expected);
           confirmedReview=preview;
           return preview;
@@ -682,13 +691,7 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
           throw changed();
         }
         assertPublishTarget(target,review,jam);
-        if(gameJam && target && !webOnly) {
-          const destination=await gameJam.resolve(expected,{...jamRequest(expected),...(jam?{destinationId:jam.id}:{})});
-          await stillPublishable(expected);
-          assertPublishTarget(target,destination,jam);
-          const routeFields=['id','revision','entryRevision','projectRevision','submissionsOpen','pending','title','rules','eligibility','replacesProject'];
-          if(routeFields.some(key=>destination[key]!==target[key]))throw changed();
-        }
+        await assertReviewedRoute();
         if(jam)await approveJam(jam,expected,review.publicUrl,review.setup,true);
         else await approvePublic(review,true);
         confirmedReview=review;
@@ -705,13 +708,19 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
       }
       await saveBuildDocuments(expected);
       await stillPublishable(expected);
-      if(reuse && reusable && (!details?.sha || previous.sha===details.sha) && publisher.verifyUnchanged) {
+      if(reuse && reusable && (!details?.sha || previous.sha===details.sha) &&
+         (!details?.confirmedReview || details.confirmedReview.publicUrl===previous.url) && publisher.verifyUnchanged) {
         if(jam && !await approveJam(jam,expected,previous.url))return;
         if(needsHubHandoff && !await approvePublic({account:previous.account,repository:previous.resume?.repository,publicUrl:previous.url}))return;
-        const current=await verifyAndOpen(undefined,previous,expected,{fast:true,retryListing:true,target,jam,webOnly});
+        const cachedConfirmation=Boolean(savedPreview && details?.confirmedReview===savedPreview);
+        const current=await verifyAndOpen(undefined,previous,expected,{fast:true,retryListing:true,target,jam,webOnly,
+          reviewChangedDestination:cachedConfirmation});
         if(current.status==='live')return {...current,alreadyCurrent:true};
         if(current.status!=='stale'){await showAction(current);return current;}
-        if(details?.confirmedReview===savedPreview && savedPreview)stalePreviewReceipt=previous;
+        if(cachedConfirmation) {
+          stalePreviewReceipt=previous;
+          throw changed();
+        }
       }
       await beforeBuildReview(expected,{signal:controller.signal,open:openingRequested});
       await stillPublishable(expected);
@@ -726,7 +735,6 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
       if(details?.sha && review.sha!==details.sha)throw Error('The project changed after reviewing publish details. Choose Publish again.');
       if(details?.confirmedReview && !matchesReview(details.confirmedReview,review))throw changed();
       assertPublishTarget(target,review,jam);
-      if(savedPreview && details?.confirmedReview===savedPreview && !jam)await approvePublic(review,true);
       if(jam && !await approveJam(jam,expected,review.publicUrl,review.setup))return;
       if(reuse) {
         if(needsHubHandoff && previous.sha===review.sha && !await approvePublic(review))return;

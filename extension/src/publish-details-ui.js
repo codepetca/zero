@@ -29,7 +29,6 @@ function render({nonce,repository,original,currentTitle,existing,jam,webOnly,pub
     ? `<p class="muted">${jam?'The current jam entry':'ZeroHub'} shows <strong>${escape(currentTitle)}</strong>.</p>` : '';
   const review = publication ? [
     `<p>GitHub Pages: ${escape(publication.url)}</p>`,
-    `<p>Repository: ${escape(repository)} · main</p>`,
     `<p>${jam ? 'Your game' : 'Your app'} and assets will be public on GitHub Pages.${jam ? ` Zero will submit the verified build to ${escape(jam.title)}.` : ''}</p>`,
     publication.setup && '<p>Zero will commit and sync generated publishing files to this repository.</p>',
     Boolean(publication.setupFiles?.length) && `<details><summary>Publishing files</summary><ul>${publication.setupFiles.map(filename=>`<li><code>${escape(filename)}</code></li>`).join('')}</ul></details>`,
@@ -116,7 +115,7 @@ function render({nonce,repository,original,currentTitle,existing,jam,webOnly,pub
         <p id="error" class="error" role="alert" hidden></p>
       </div>
       <footer>
-        <p class="muted">Zero commits name and cover changes to your GitHub repo before publishing. ${visibility}</p>
+        <p class="muted">Zero commits name and cover changes to your GitHub repo before publishing.${publication ? '' : ' '+visibility}</p>
         ${review ? `<div class="review" aria-label="Publication review">${review}</div>` : ''}
         <div class="actions">
           <button class="secondary" type="button" id="cancel">Cancel</button>
