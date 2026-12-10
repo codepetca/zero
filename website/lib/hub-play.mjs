@@ -8,7 +8,7 @@ import {configuredListingsStore, listingsEnabled} from './hub-listings-store.mjs
 import {observeListingPlay} from './hub-listings-verification.mjs';
 import {projectPlayRef} from './hub-play-reference.mjs';
 import {parseHubPlayQuery} from './hub-play-selector.mjs';
-import {bindHubProjectDestination, canonicalPagesUrl, hubTargetVisible, hubVisibilityDecision, hubProjectStatusService, repositoryParts} from './hub-project-status.mjs';
+import {bindHubProjectDestination, canonicalPagesUrl, hubTargetVisible, hubProjectListingVisible, hubVisibilityDecision, hubProjectStatusService, repositoryParts} from './hub-project-status.mjs';
 import {createHubRequestDeadline} from './hub-request-deadline.mjs';
 import {assertJamVisibilityTime, readJamHubVisibility} from './jam-hub-visibility.mjs';
 import {readCatalog} from './sharing-catalog.mjs';
@@ -144,13 +144,14 @@ export async function hubPlayResponse(request, {env=process.env, visibilityReade
       } catch { return missing(); }
     } else if (lane === 'listing') {
       target = {kind:'game', repositoryId:id};
-      if (!hubTargetVisible(target,first) || !listingsEnabled(env) || !hubConfig(env)) return missing();
+      if (!listingsEnabled(env) || !hubConfig(env) ||
+          (first!==null && typeof first.isProjectListingHeld!=='function' && !hubTargetVisible(target,first))) return missing();
       store = getStore(env);
       listingReader = listingDestinationReader ?? listingRepositoryReader(env);
       if (!store || !listingReader) return unavailable();
       const entries = await deadline.run(()=>store.listedForPlay(id,runId));
       record = entries.find(item=>item.repositoryId === id && projectPlayRef(lane,item,{source}) === ref);
-      if (!record) return missing();
+      if (!hubProjectListingVisible(record,first)) return missing();
       const binding = await deadline.run(signal=>listingReader(record,{signal,...(reporting ? {includeFeedback:true} : {})}));
       if (!binding) return missing();
       reportIssues = binding.issuesEnabled;
@@ -207,7 +208,7 @@ export async function hubPlayResponse(request, {env=process.env, visibilityReade
       if (!await bind(target)) return missing();
     }
     let final = await deadline.run(readVisibility);
-    if (!hubTargetVisible(target,final)) return missing();
+    if (!(lane==='listing'?hubProjectListingVisible(record,final):hubTargetVisible(target,final))) return missing();
     if (!background && !action && ['jam','listing'].includes(lane) && healthStore && ['reachable','unreachable','unknown'].includes(observation.siteStatus)) {
       // Bound optional persistence; order by observation start so an older slow
       // check cannot replace a newer one. Recheck authority after waiting.
@@ -225,7 +226,7 @@ export async function hubPlayResponse(request, {env=process.env, visibilityReade
             !(await deadline.run(()=>store.stillListed([record]))).length) return missing();
       } else if (!await bind(target)) return missing();
       final = await deadline.run(readVisibility);
-      if (!hubTargetVisible(target,final)) return missing();
+      if (!(lane==='listing'?hubProjectListingVisible(record,final):hubTargetVisible(target,final))) return missing();
     }
     // The subject lookup is deliberately after the last slow destination and
     // visibility work. A withdrawal or replacement during either cannot launch.

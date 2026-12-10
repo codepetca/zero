@@ -5,6 +5,7 @@ const {projectPattern,projectPatternSeed} = require('./project-pattern');
 const {checkThumbnail,MAX_BYTES,MIN_SIDE,MAX_SIDE} = require('./web-publish-thumbnail');
 const {MAX_TITLE_LENGTH,validPublishTitle} = require('./project-publish-details');
 const {controlsStyles} = require('./ui-controls');
+const {JAM_LISTING_NOTICE} = require('./game-jam-publish');
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char =>
   ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -33,6 +34,7 @@ function render({nonce,repository,original,currentTitle,existing,jam,webOnly,pub
     publication.setup && '<p>Zero will commit and sync generated publishing files to this repository.</p>',
     Boolean(publication.setupFiles?.length) && `<details><summary>Publishing files</summary><ul>${publication.setupFiles.map(filename=>`<li><code>${escape(filename)}</code></li>`).join('')}</ul></details>`,
     publication.mayReplaceHub && '<p>This may replace your currently published app on ZeroHub.</p>',
+    jam?.listsEntriesInProjects===true && `<p>${JAM_LISTING_NOTICE}</p>`,
     jam?.replacesProject && `<p>This replaces your current Jam entry from ${escape(jam.replacesProject)}.</p>`,
     jam?.rules && `<p><strong>Current rules</strong><br>${escape(jam.rules)}</p>`,
     jam?.eligibility && `<p><strong>Who can take part</strong><br>${escape(jam.eligibility)}</p>`

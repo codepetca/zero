@@ -52,12 +52,13 @@ test('combined Jam review escapes every supplied value and shows submission term
   const f=fixture();
   const result=showPublishDetails(f.vscode,{repository:'student/<game>',title:'<Game>',
     publication:{url:'https://example.test/?a=1&b=<script>',setup:false,mayReplaceHub:false},
-    jam:{title:'Jam <one>',rules:'Play <fair> & share',eligibility:'Students <18>',replacesProject:'owner/<old>'}});
+    jam:{title:'Jam <one>',rules:'Play <fair> & share',eligibility:'Students <18>',replacesProject:'owner/<old>',listsEntriesInProjects:true}});
   const html=f.panel.webview.html;
   for (const value of ['student/&lt;game&gt;','https://example.test/?a=1&amp;b=&lt;script&gt;',
     'Jam &lt;one&gt;','Play &lt;fair&gt; &amp; share','Students &lt;18&gt;','owner/&lt;old&gt;']) assert.ok(html.includes(value),value);
   assert.match(html,/submit the verified build to Jam &lt;one&gt;/);
   assert.match(html,/replaces your current Jam entry/);
+  assert.match(html,/ZeroHub Projects when the jam finishes/);
   assert.match(html,/>Publish to Jam &lt;one&gt;<\/button>/);
   assert.doesNotMatch(html,/commit and sync generated publishing files|existing ZeroHub listing/);
   f.send({type:'cancel'});assert.equal(await result,undefined);

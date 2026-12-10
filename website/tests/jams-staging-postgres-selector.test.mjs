@@ -61,8 +61,8 @@ test('one session pool uses explicit TLS and fixed staging SQL; request tokens s
   assert.equal(db.updates,3);await selector.close();assert.equal(db.ends,1);await assert.rejects(selector.authorityForRequest(),unavailable);
 });
 
-test('the staging selector passes the late submission switch to the Jam service',async t=>{
-  const {pool}=fakePool(),env={...config(),ZERO_JAMS_SCHEDULE_EDIT_ENABLED:'1',ZERO_JAMS_LATE_SUBMISSION_EDIT_ENABLED:'1'};
+test('the staging selector passes organizer feature switches to the Jam service',async t=>{
+  const {pool}=fakePool(),env={...config(),ZERO_JAMS_SCHEDULE_EDIT_ENABLED:'1',ZERO_JAMS_LATE_SUBMISSION_EDIT_ENABLED:'1',ZERO_JAMS_DELETE_ENABLED:'1'};
   const selector=createStagingPostgresAuthoritySelector({env,now:()=>now,fetchImpl:noFetch,poolFactory:()=>pool});
   t.after(()=>selector.close());
   const {service}=await selector.authorityForRequest();
@@ -72,6 +72,10 @@ test('the staging selector passes the late submission switch to the Jam service'
   const lateSubmissionsCloseAt='2030-01-06T00:00:00.000Z';
   await service.mutate({id,actor,revision,operationId:'staging-late-deadline',action:'edit-schedule',schedule:{lateSubmissionsCloseAt}});
   assert.equal((await service.readOverview(id,actor)).event.schedule.lateSubmissionsCloseAt,lateSubmissionsCloseAt);
+  assert.equal((await service.readOverview(id,actor)).canDeleteJam,true);
+  const removed=await service.mutate({id,actor,operationId:'staging-jam-delete',action:'delete-jam'});
+  assert.equal(removed.status,'deleted');
+  await assert.rejects(service.readOverview(id,actor),{status:404});
 });
 
 test('hostile URIs and invalid explicit settings reject before pool creation or provider calls',()=>{

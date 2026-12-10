@@ -7,6 +7,7 @@ const {safePagesUrl} = require('./web-pages-verification');
 const {validPublishTitle} = require('./project-publish-details');
 
 const ORIGIN = 'https://zero.codepet.ca';
+const JAM_LISTING_NOTICE = 'Your verified game can appear in ZeroHub Projects when the jam finishes. If you have one listing slot, the game takes that slot until you publish another project.';
 const JAM = /^jam-(?:[1-9][0-9]{0,19}|zero-[a-f0-9]{32})$/;
 const REVISION = /^[a-f0-9]{64}$/;
 const validEntryRevision = value => value==='' || typeof value==='string' && value.length===64 && REVISION.test(value);
@@ -20,6 +21,7 @@ const gameJamPage = id => typeof id==='string' && JAM.test(id) ? ORIGIN+'/hub/ja
 function validDestination(result) {
   return result && JAM.test(result.id) && REVISION.test(result.revision) && validEntryRevision(result.entryRevision) &&
     (result.projectRevision===undefined||validEntryRevision(result.projectRevision)) &&
+    (result.listsEntriesInProjects===undefined||typeof result.listsEntriesInProjects==='boolean') &&
     (result.replacesProject===undefined||typeof result.replacesProject==='string'&&/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9_.-]{1,100}$/.test(result.replacesProject)) &&
     (result.projectTitle===undefined || typeof result.projectTitle==='string' && Boolean(result.projectTitle.trim()) &&
       (result.projectTitle.length<=120 || validPublishTitle(result.projectTitle)) &&
@@ -224,4 +226,4 @@ function createGameJamPublish({authentication,repositories,globalState,onChange=
   return {resolve,submit,recover,hasKnownLink,pendingSubmissionId,rememberJoined};
 }
 
-module.exports={createGameJamPublish,gameJamPage};
+module.exports={createGameJamPublish,gameJamPage,JAM_LISTING_NOTICE};

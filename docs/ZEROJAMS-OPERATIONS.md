@@ -113,6 +113,20 @@ then enable it once every serving Jam and Hub reader and writer accepts
 reject these records even after the organizer clears the deadline. Use a
 compatible rollback build once an organizer has saved a late deadline.
 
+Deploy deletion-aware readers and writers before enabling the server-only
+`ZERO_JAMS_DELETE_ENABLED=1` switch. The creator of a Zero-hosted jam can
+delete it from its organizer controls even if the jam is cancelled or their Pro
+grant was revoked. The action writes a terminal `deleted` status and a safety
+receipt together in the existing registry. One terminal deletion can use up to
+1,024 additional bytes even when moderation slots are full. The record stays internal
+to preserve request recovery and rate limits. Deleted Game Jams have no
+remaining placement candidates, discovery holds or winner badges. Their
+automatic Projects cards disappear, and the recheck releases the occupied
+listing slots. App Jam holds remain in force until reveal. GitHub and Pages
+need no write permissions. Disable the switch
+to stop new deletions. After the first deletion, roll back only to a compatible
+build because earlier registry and Hub visibility readers reject the new status.
+
 An authorized operator supplies the server-only `ZERO_JAMS_PRO_GITHUB_IDS`
 environment value as a comma-separated list of independently verified immutable
 GitHub numeric account IDs. Do not use logins, email addresses, a client-side
@@ -480,9 +494,37 @@ rotates through Jam and Published Project records, checks canonical Pages
 destinations only, and reports aggregate results without project URLs. It
 defers a ref it cannot resolve for a day and prunes refs unseen for 30 days
 in bounded batches.
-Disable the workflow variable to stop background verification. Disable
-`ZERO_PLAY_HEALTH_ENABLED` to stop reading and writing health. These switches
-do not change the jam registry or the visibility gates on Play.
+
+### Automatic listings for completed Game Jams
+
+Before enabling `ZERO_JAMS_PROJECT_LISTINGS_ENABLED=1`, apply
+`website/sql/zerohub-listings-jam-promotions.sql` to the existing listings
+database after the existing repository-title migration. Grant its runtime
+role SELECT, INSERT and UPDATE on the new journal table.
+Keep Jam and Projects listing admission active and use the existing authenticated
+recheck workflow. It verifies the current public Pages destination and exact
+publication before placing an eligible submission under the entrant's numeric
+account. The existing hourly check verifies up to 12 entries at a time with
+at most four simultaneous verifications. Entries left after the batch wait
+for a later check. Verification failures can be retried after two hours. No GitHub write permissions are added.
+
+The same account lock covers automatic placement, owner publishing, and
+removal from Projects. Completed promotion receipts prevent a later recheck
+from restoring a removed or replaced card. Valid owner listing actions after a
+jam becomes eligible take precedence over a delayed automatic placement.
+A one-slot account lists only the verified Jam game when it takes the slot.
+Existing records stay available in My Projects. For multi-slot accounts,
+later changes to the candidate or its potential replacement take precedence.
+Unrelated cards use the normal queue and protection rules. Deleting a Game Jam
+hides its attributed cards immediately. The recheck releases their listing
+slots, and a later ordinary publication also releases any affected slots under
+the same account lock before placing the new publication. Keep the private Jam
+and placement records for retries. Independently published cards and their
+repositories and Pages sites remain available.
+
+Disable the workflow variable to stop scheduled verification and automatic
+Jam listing passes. Disable `ZERO_PLAY_HEALTH_ENABLED` to stop health reads
+and writes independently. These switches leave the Jam registry intact.
 
 ## Registry and privacy
 

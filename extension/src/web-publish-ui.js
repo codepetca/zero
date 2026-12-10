@@ -6,7 +6,7 @@ const {createHash}=require('node:crypto');
 const {createGitHubPagesPublisher} = require('./web-publish-github');
 const {safePagesUrl}=require('./web-pages-verification');
 const {parseRepositoryUrl}=require('./core');
-const {gameJamPage}=require('./game-jam-publish');
+const {gameJamPage,JAM_LISTING_NOTICE}=require('./game-jam-publish');
 
 const recoveryLabels = {
   openPublishPermissions:'Open GitHub permissions',
@@ -293,14 +293,17 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
   async function approveJam(jam,expected,pagesUrl,setup=false,confirmed=false) {
     const approval={root:expected,account:jam.account,repository:jam.repository,repositoryId:jam.repositoryId,jamId:jam.id,revision:jam.revision,entryRevision:jam.entryRevision};
     if(jam.projectRevision!==undefined)approval.projectRevision=jam.projectRevision;
+    if(jam.listsEntriesInProjects===true)approval.listsEntriesInProjects=true;
     if(pagesUrl)approval.pagesUrl=pagesUrl;
     if(setup)approval.setup=true;
     const saved=workspaceState?.get('zero.webPublish.jamApproval');
-    if(saved && Object.keys(approval).every(key=>saved[key]===approval[key]))return true;
+    if(saved && Boolean(saved.listsEntriesInProjects)===Boolean(approval.listsEntriesInProjects) &&
+       Object.keys(approval).every(key=>saved[key]===approval[key]))return true;
     clearProgress();
     const detail=[
       'Your game and assets will be public on GitHub Pages. Zero will submit the verified build to this Game Jam.',
       setup&&`Zero will commit and sync its publishing files to ${jam.repository}.`,
+      jam.listsEntriesInProjects===true&&JAM_LISTING_NOTICE,
       jam.replacesProject&&`This replaces your current entry from ${jam.replacesProject}.`,
       pagesUrl || jam.repository,
       jam.rules && `Current rules\n${jam.rules}`,
@@ -532,6 +535,7 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
     const consent=live.jamConsent;
     return jam.submissionsOpen && !jam.pending && consent &&
       consent.id===jam.id && consent.revision===jam.revision && consent.entryRevision===jam.entryRevision &&
+      Boolean(consent.listsEntriesInProjects)===Boolean(jam.listsEntriesInProjects) &&
       (consent.projectRevision??'')===(jam.projectRevision??'') &&
       isPublishTarget(jam,consent) && consent.root===expected &&
       consent.pagesUrl===live.url && consent.sha===live.sha &&
@@ -703,7 +707,7 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
         const destination=await gameJam.resolve(expected,{...jamRequest(expected),...(jam?{destinationId:jam.id}:{})});
         await stillPublishable(expected);
         assertPublishTarget(target,destination,jam);
-        const routeFields=['id','revision','entryRevision','projectRevision','submissionsOpen','pending','title','rules','eligibility','replacesProject'];
+        const routeFields=['id','revision','entryRevision','projectRevision','submissionsOpen','pending','title','rules','eligibility','replacesProject','listsEntriesInProjects'];
         if(routeFields.some(key=>destination[key]!==target[key]))throw changed();
       };
       const confirmPublication=async (preview,{metadataChanged=true}={})=>{
@@ -851,6 +855,7 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
             root:expected,account:jam.account,repository:jam.repository,repositoryId:jam.repositoryId,
             id:jam.id,revision:jam.revision,entryRevision:jam.entryRevision,
             ...(jam.projectRevision!==undefined?{projectRevision:jam.projectRevision}:{}),
+            ...(jam.listsEntriesInProjects===true?{listsEntriesInProjects:true}:{}),
             pagesUrl:review.publicUrl,sha:review.sha,dispatchTag
           }};
           return savedRoute;

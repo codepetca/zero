@@ -256,7 +256,16 @@ public reason, even after Pro access ends; cancellation preserves existing
 project holds until the scheduled reveal. Maintainers retain moderation controls;
 historical proposals retain their review records; creators cannot self-cancel historical manually approved
 jams. The official Zero page presents the accepted details and
-participation link. The earlier creator-hosted website preparation and submission
+participation link. The creator of a Zero-hosted jam can also choose
+**Delete this jam** in Game Jam organizer tools or on the App Jam page, including
+after cancellation or the end of Pro access. After confirmation, the jam
+disappears from Your jams and discovery, and links to the jam and its gallery
+become unavailable. Deletion closes participation, frees its active hosting
+slot and removes any associated winner badge. Participants keep their GitHub
+repositories and published sites. A deleted Game Jam also removes the Projects
+listings it created and lifts its own discovery holds. Other jams keep their
+holds. Deleted App Jam holds still expire at the scheduled gallery opening.
+Zero keeps the internal Jam record and accepted request receipts. The earlier creator-hosted website preparation and submission
 path is retained in source but temporarily unavailable for new proposals; existing
 records remain readable. The website shows **Register now**, **Rejoin in Zero**,
 or a project action according to the signed-in entrant's state. Students join,
@@ -307,7 +316,17 @@ Once the gallery opens, the host can remove an entry from their own jam with a
 reason visible to the participant. Removing the winner also removes the award
 from the jam gallery and the matching ZeroHub app.
 The gallery reveal lifts the jam's discovery hold on existing ZeroHub listings.
-Entry in a jam is separate from publishing an app to ZeroHub.
+When automatic Game Jam listings are enabled, ZeroHub lists the current
+verified desktop submission under its owner's account after both the gallery
+opening and final submission deadline have passed.
+The game takes the sole slot on a one-game account, including when the previous
+listing was protected. On accounts with more slots, the regular listing queue
+and protection rules apply. The owner can publish another game or remove the
+Jam game from Projects. A background pass checks for eligible entries, so
+appearance in Projects can follow the Jam action by a scheduled interval.
+Deleting a Game Jam removes its directory page, gallery, awards and listings it
+created, and lifts its own discovery holds. Separately published Projects and
+the participants' GitHub repositories and Pages sites remain available.
 
 The owner authorized a 100-participant limit per jam, including departed
 registrations. New Pro jams are automatically approved; maintainers can moderate them. This source limit changes

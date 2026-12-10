@@ -150,12 +150,13 @@ test('a changed Pages URL invalidates the cached review and requires a new revie
   assert.equal(h.published,0);
 });
 
-test('Publish to Jam submits the verified Pages build and never replaces a ZeroHub listing',async t=>{
+test('Publish to Jam submits the verified Pages build and previews later automatic listing',async t=>{
   const submissions=[];
+  const jam={...linkedJam,listsEntriesInProjects:true};
   const h=fixture(t,{listPublication:async()=>assert.fail('Jam publishing must not list on ZeroHub'),gameJam:{
-    resolve:async(root,{beforeSend})=>{assert.equal(root,'/student');beforeSend();return linkedJam;},
+    resolve:async(root,{beforeSend})=>{assert.equal(root,'/student');beforeSend();return jam;},
     submit:async(destination,live,{beforeSend})=>{
-      beforeSend();assert.equal(destination,linkedJam);submissions.push(live);return {status:'submitted'};
+      beforeSend();assert.equal(destination,jam);submissions.push(live);return {status:'submitted'};
     }
   }});
   h.vscode.env.openExternal=()=>assert.fail('Jam submission must not open the browser');
@@ -166,6 +167,7 @@ test('Publish to Jam submits the verified Pages build and never replaces a ZeroH
   assert.equal(submissions[0].url,'https://student.github.io/game/');
   assert.equal(h.states.at(-1),'Submitted to Toast to the Moon');
   assert.equal(h.messages[0][0],'Publish to Toast to the Moon?');
+  assert.match(h.messages[0][1].detail,/ZeroHub Projects when the jam finishes/);
   assert.equal(h.published,1);
   assert.equal(first.opened,false);
   assert.equal((await h.api.publishAndOpen()).alreadyCurrent,true);
@@ -1638,6 +1640,19 @@ test('combined Jam review confirms only its scoped submission without another mo
   assert.equal(forms,1);assert.equal(submissions,1);assert.equal(h.published,1);
   assert.equal(h.messages.filter(message=>message[1]?.modal).length,0);
   assert.equal(h.stored.get('zero.webPublish.jamApproval').jamId,linkedJam.id);
+});
+
+test('the combined Jam review rejects a listing-policy change before consent',async t=>{
+  let listsEntriesInProjects=true;
+  const h=fixture(t,{reviewPublishDetails:async(_root,options)=>{
+    assert.equal(options.jam.listsEntriesInProjects,true);
+    const preview=await options.previewPublication();
+    listsEntriesInProjects=false;
+    return options.confirmPublication(preview.review);
+  },gameJam:{resolve:async()=>({...linkedJam,listsEntriesInProjects}),submit:async()=>assert.fail('Changed listing policy')}});
+  await assert.rejects(h.api.publishAndOpen(),/Publishing details changed/);
+  assert.equal(h.published,0);
+  assert.equal(h.stored.has('zero.webPublish.jamApproval'),false);
 });
 
 test('an ordinary publish hands off an already-verified Jam build only with listing consent',async t=>{

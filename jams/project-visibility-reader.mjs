@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {ID, LIMITS, SHA, fail, validateSettlements, validateState} from './schema.mjs';
+import {ID, LIMITS, MAX_JAM_STATE_BLOB_BYTES, SHA, decodeJamState, fail, validateSettlements} from './schema.mjs';
 import {decodeGitHubBlob} from './github-source.mjs';
 import {JAM_REGISTRY_REPOSITORY, JAM_REGISTRY_BRANCH} from './github-store.mjs';
 import {JAM_REGISTRY_PROTOCOL_MARKER} from './registry-protocol.mjs';
@@ -194,7 +194,8 @@ export function createProjectVisibilityReader(options={}) {
         const files=await tree(events.sha);if(files.size>LIMITS.events)unavailable();
         for(const [name,entry]of files){
           if(!name.endsWith('.json'))unavailable();
-          const id=name.slice(0,-5);if(!ID.test(id))unavailable();states.set(id,validateState(await json(entry,LIMITS.stateBytes+1),id,LIMITS,{enforceReserve:false}));
+          const id=name.slice(0,-5);if(!ID.test(id))unavailable();
+          states.set(id,decodeJamState(await blob(entry,MAX_JAM_STATE_BLOB_BYTES),id));
         }
       }
       checkDeadline();
