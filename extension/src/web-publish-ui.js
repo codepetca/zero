@@ -83,8 +83,8 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
     if(!uploadChanges)throw new Error('Commit and sync the publishing files on main, then choose Publish & open app.');
     startProgress(['preparing','building','uploading','deploying','verifying']);
     progress('Saving publishing files…');
-    // The upload command claims its own lock synchronously. Keep our separate
-    // publication guard held while handing the coordinator lock to it.
+    // Keep the publication guard held while the guarded upload claims the
+    // coordinator lock.
     setBusy(false);
     const expectedPublishTarget=target&&{root:target.root,account:target.account,repository:target.repository,
       repositoryId:target.repositoryId,label:publishLabel(jam)};
@@ -235,15 +235,17 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
         {code:'WEB_PUBLISH_REPOSITORY_CHANGED'});
   }
 
-  async function approveJam(jam,expected,pagesUrl) {
+  async function approveJam(jam,expected,pagesUrl,setup=false) {
     const approval={root:expected,account:jam.account,repository:jam.repository,repositoryId:jam.repositoryId,jamId:jam.id,revision:jam.revision,entryRevision:jam.entryRevision};
     if(jam.projectRevision!==undefined)approval.projectRevision=jam.projectRevision;
     if(pagesUrl)approval.pagesUrl=pagesUrl;
+    if(setup)approval.setup=true;
     const saved=workspaceState?.get('zero.webPublish.jamApproval');
     if(saved && Object.keys(approval).every(key=>saved[key]===approval[key]))return true;
     clearProgress();
     const detail=[
       'Your game and assets will be public on GitHub Pages. Zero will submit the verified build to this Game Jam.',
+      setup&&`Zero will commit and sync its publishing files to ${jam.repository}.`,
       jam.replacesProject&&`This replaces your current entry from ${jam.replacesProject}.`,
       pagesUrl || jam.repository,
       jam.rules && `Current rules\n${jam.rules}`,
@@ -558,7 +560,7 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
         await stillPublishable(expected);
         if(review?.status!=='review')throw Error(review?.message || 'Review the publishing destination before saving details.');
         assertPublishTarget(target,review,jam);
-        if(jam)return approveJam(jam,expected,review.publicUrl);
+        if(jam)return approveJam(jam,expected,review.publicUrl,review.setup);
         return approvePublic(review);
       };
       const approvePublic=async review=>{
@@ -609,7 +611,7 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
       if(review.status!=='review'){await showAction(review);return review;}
       if(details?.sha && review.sha!==details.sha)throw Error('The project changed after reviewing publish details. Choose Publish again.');
       assertPublishTarget(target,review,jam);
-      if(jam && !await approveJam(jam,expected,review.publicUrl))return;
+      if(jam && !await approveJam(jam,expected,review.publicUrl,review.setup))return;
       if(reuse) {
         if(needsHubHandoff && previous.sha===review.sha && !await approvePublic(review))return;
         startProgress(['verifying']);
@@ -658,8 +660,17 @@ function createWebPublishCommands(vscode,{onToolingDecision,onReportStage=()=>{}
           if(result.status!=='upload-required'){await showAction(result);return result;}
           progress(result.message);
           if(!uploadChanges){await showAction({...result,action:{message:'Commit and sync the publishing files on main, then choose Publish & open app again.'}});return result;}
-          const uploaded=await uploadForPublish(expected,review,result.uploadPlan,target,jam);
-          if(!uploaded?.uploaded)return;
+          if(!updating&&typeof result.assertCommitTree!=='function')throw Error('Zero could not verify the publishing files. Review publishing again.');
+          const uploaded=await uploadForPublish(expected,review,result.uploadPlan,target,jam,updating?undefined:{
+            commitMessage:'Set up Zero web publishing',assertCommitTree:result.assertCommitTree
+          });
+          if(!uploaded?.uploaded) {
+            if(updating)return;
+            const message='Zero could not sync the publishing files. Finish any Git operation already in progress, then choose Publish again.';
+            await showAction({message});
+            return {status:'upload-required',message};
+          }
+          if(!updating&&uploaded.localChanged)throw Error('Your project changed while syncing the publishing files. Review your changes before publishing again.');
           await stillCurrent(expected);
           review=await publisher.review(expected,{signal:controller.signal});
           if(review.status!=='review'){await showAction(review);return review;}

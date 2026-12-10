@@ -19,7 +19,7 @@ function fixture(t,{resolveProject,connectedRepository=()=>'https://github.com/s
   const review=()=>({status:'review',root:active,setup,upgrade:upgrade?{files:['.zero-web/README.md','.zero-web/owner.json'],previousSha:sha}:undefined,repository:'https://github.com/student/game',repositoryId:24,publicUrl:'https://student.github.io/game/',sha,account:'1'});
   const calls=[];
   const uploadPlan={head:sha,fingerprint:'publishing-files'};
-  const publisher={review:async()=>{calls.push('review');reviewed++;return review();},setup:async()=>{calls.push('setup');return {status:'upload-required',message:'Upload setup',uploadPlan};},publish:async()=>{calls.push('publish');published++;return {status:'pending',resume:{runId:42}};},check:async()=>{checks++;return {status:'live',url:'https://student.github.io/game/',sha,resume:{runId:42,sha,repository:'https://github.com/student/game',repositoryId:24}};}};
+  const publisher={review:async()=>{calls.push('review');reviewed++;return review();},setup:async()=>{calls.push('setup');return {status:'upload-required',message:'Upload setup',uploadPlan,assertCommitTree:async()=>{}};},publish:async()=>{calls.push('publish');published++;return {status:'pending',resume:{runId:42}};},check:async()=>{checks++;return {status:'live',url:'https://student.github.io/game/',sha,resume:{runId:42,sha,repository:'https://github.com/student/game',repositoryId:24}};}};
   publisher.update=async()=>{calls.push('update');return {status:'upload-required',message:'Updated publishing files',uploadPlan};};
   publisher.verifyLink=async()=>publisher.check();
   publisher.verifyCurrent=async(reviewed,saved,{beforeFinalCheck,onCurrent}={})=>{
@@ -283,6 +283,7 @@ test('Jam setup upload pins the confirmed account and repository ID',async t=>{
   h.setup=true;
   h.choices.push('Publish to Jam');
   await assert.rejects(h.api.publishAndOpen(),/replacement repository/);
+  assert.match(h.messages[0][1].detail,/commit and sync its publishing files to https:\/\/github\.com\/student\/game/);
   assert.equal(h.uploaded,0);
   assert.equal(h.published,0);
 });

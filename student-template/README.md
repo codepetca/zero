@@ -374,17 +374,16 @@ private. Zero does not submit assignments or change Pika grades.
 
 Use your own original project with Git **2.31+** and your own GitHub account.
 **Run App** and test it, then choose **Publish & open app** from the arrow beside Run.
-Publish saves open files, asks for a commit message when there are changes, and
-commits and pushes before deploying. Already committed work is pushed without
-another message; an already uploaded version goes straight to publication.
-On a change branch, finish it with **Merge to main** first; Publish does not merge
-or switch branches. Cancelling the commit message or a failed push stops deployment.
-The first publish reviews the public Pages
-destination, prepares publishing files, and uses the reviewed push flow.
-If VS Code requests workflow permission, use the same GitHub account as Zero.
-Enter a commit message if the setup files need to be committed; Zero then continues
-publishing. The app and included assets will be
-public; your source repository keeps its visibility. Later explicit Publish actions
+Commit and sync your own project changes on **main** before publishing. Finish a
+change branch with **Merge to main** first. On the first publish, approve the
+public Pages destination. Zero commits and syncs its generated publishing files
+and continues to deployment. If setup stopped before the files were committed,
+choose **Publish & open app** again with the saved name and cover. Zero can
+continue when the complete set of generated files is unchanged.
+If Zero asks you to check workflow permissions on GitHub, use the same account
+you connected to Zero.
+The app and included assets will be public. Your source repository keeps its
+visibility. Later explicit Publish actions
 revalidate and update that same approved site without another destination dialog.
 
 Zero deploys the locally checked build and opens the verified live app. If the

@@ -178,8 +178,11 @@ repository to enable publishing.
 
 First setup shows a short public-visibility warning and the destination. After
 approval, Zero prepares its deployment files, checks GitHub workflow permission,
-and asks for a commit message to sync those files. Zero checks the uploaded
-version and continues publishing.
+and commits and syncs the reviewed files as part of publishing. Zero checks the
+uploaded version before deploying. If setup stopped before the files were
+committed, choose **Publish & open app** again with the saved name and cover.
+Zero can continue when the complete generated files are unchanged and the rest
+of the project is synced.
 When an unchanged publishing kit from a recognized earlier Zero version needs
 an update, **Publish & open app** offers **Update publishing files**. The review lists
 the deployment files and the repository Zero will sync them to. Git history

@@ -8,7 +8,7 @@ const {publishingFiles}=require('../src/web-publish-github');
 const {createWebPublishCommands}=require('../src/web-publish-ui');
 const {createTransport}=require('../src/transport');
 const disposable=()=>({dispose(){}});
-async function harness(t,{kit=true,mode,cancelMessage=false,practice=false,tutorial=false,selected=true,publishing=false,dirty=false,sourceUnsynced=dirty,publishSetup=false,jamDestination=null,publicChoice,branch='main',lateTransport=false,correctionValidator,realLedger=false,capabilities={contents:'write',workflows:'write'}}={}) {
+async function harness(t,{kit=true,mode,cancelMessage=false,practice=false,tutorial=false,selected=true,publishing=false,dirty=false,sourceUnsynced=dirty,publishSetup=false,publishTitle='App',jamDestination=null,publicChoice,branch='main',lateTransport=false,correctionValidator,realLedger=false,capabilities={contents:'write',workflows:'write'}}={}) {
   const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'zero-native-upload-auth-')));t.after(()=>fs.rm(root,{recursive:true,force:true}));
   await fs.writeFile(path.join(root,'zero.json'),JSON.stringify(practice?{localOnly:true}:{}));
   if(publishing || practice) {
@@ -40,6 +40,10 @@ async function harness(t,{kit=true,mode,cancelMessage=false,practice=false,tutor
   if(!realLedger)github.prepareUpload=async()=>{reviews++;return plan;};
   github.uploadPrepared=async(reviewed,message,options)=>{
     uploads++;assert.equal(reviewed,plan);assert.equal(typeof options.withLocalMutation,'function');await afterUpload();
+    if(publishSetup){
+      assert.equal(message,'Set up Zero web publishing');
+      await options.assertCommitTree('fixture-tree');
+    }
     const session=await options.beforeUpload();
     assert.deepEqual(session.scopes,[]);assert.equal(session.accountId,'1');assert.equal(session.accessToken,'APP_TEST_ONLY');
     await options.networkRun(root,['push',plan.remote,`${plan.head}:refs/heads/main`]);
@@ -74,12 +78,12 @@ async function harness(t,{kit=true,mode,cancelMessage=false,practice=false,tutor
     assert.equal(id,'zero.publishDetails');
     const webview={onDidReceiveMessage(listener){
       assert.match(webview.html,/value="App"/,'the publish details show the humanized repository name');
-      queueMicrotask(()=>listener({type:'publish',title:'App',thumbnail:''}));
+      queueMicrotask(()=>listener({type:'publish',title:publishTitle,thumbnail:''}));
       return disposable();
     }};
     return {webview,onDidDispose:disposable,dispose(){}};
   };
-  let setupPrepared=false,deploys=0,publishApi;
+  let setupPrepared=false,deploys=0,publishApi,afterSetup=()=>{};
   const publishPublisher={review:async()=>{
     if(plan.branch!=='main')throw Error('Finish your change with Merge to main before publishing the app.');
     if(sourceUnsynced)throw Object.assign(Error('Upload required'),{code:'WEB_PUBLISH_UPLOAD_REQUIRED',plan:{...plan}});
@@ -87,7 +91,9 @@ async function harness(t,{kit=true,mode,cancelMessage=false,practice=false,tutor
   },setup:async()=>{
     setupPrepared=true;
     plan.status=' M .github/workflows/zero-web.yml';plan.fingerprint='publishing-files';plan.changes=[{path:'.github/workflows/zero-web.yml',kind:'M'}];
-    return {status:'upload-required',uploadPlan:{...plan}};
+    const uploadPlan={...plan};
+    afterSetup();
+    return {status:'upload-required',uploadPlan,assertCommitTree:async tree=>assert.equal(tree,'fixture-tree')};
   },verifyCurrent:async()=>({status:'stale'}),publish:async()=>{deploys++;return {status:'live',url:'https://student.github.io/app/',sha:plan.head,resume:{repository:plan.page,repositoryId,sha:plan.head,runId:42}};}};
   const stored=new Map(),profile=new Map(),jamLookups=[];
   const originalLoad=Module._load;delete require.cache[require.resolve('../src/extension')];Module._load=function(id,...args){
@@ -110,7 +116,7 @@ async function harness(t,{kit=true,mode,cancelMessage=false,practice=false,tutor
   let extension;try{extension=require('../src/extension');}finally{Module._load=originalLoad;}
   const subscriptions=[];extension.activate({extensionMode:2,subscriptions,globalState:{keys:()=>[...profile.keys()],get:key=>profile.get(key),update:async(key,value)=>{if(value===undefined)profile.delete(key);else profile.set(key,value);}},workspaceState:{keys:()=>[...stored.keys()],get:key=>stored.get(key),update:async(key,value)=>{stored.set(key,value);}}},{env:{},hubListingRequest:async()=>new Response(null,{status:404}),gameJamRequest:async(url,options)=>{jamLookups.push({url,method:options.method});return Response.json({configured:true,destination:jamDestination});},...(realLedger?{}:{repositoryLedgerFactory:require('./fixtures/repository-ledger').repositoryLedgerFactory}),provider:appSessions(vscode,appProvider),repositories});await new Promise(resolve=>setImmediate(resolve));
   t.after(()=>{subscriptions.forEach(item=>item.dispose());core.git=originalGit;github.prepareUpload=originalPrepare;github.uploadPrepared=originalUpload;delete require.cache[require.resolve('../src/extension')];});
-  return {root,vscode,commands,calls,accessCalls,errors,notices,results,picks,plan,stored,jamLookups,set confirmedHead(value){confirmedHead=value;},get publishApi(){return publishApi;},get transportDispatches(){return transportDispatches;},set ancestor(value){ancestor=value;},set afterWarning(value){afterWarning=value;},set trackingError(value){trackingError=value;},set afterTransportPreparation(value){afterTransportPreparation=value;},set mode(value){mode=value;},get deploys(){return deploys;},get pushes(){return pushes;},set repositoryId(value){repositoryId=value;},set installationId(value){installationId=value;},set privacy(value){privacy=value;},set selected(value){selected=value;},set accountId(value){accountId=value;},set afterAccess(value){afterAccess=value;},set afterInput(value){afterInput=value;},set afterSave(value){afterSave=value;},set afterUpload(value){afterUpload=value;},removePermission(name){delete capabilities[name];},render(){const webview={html:'',onDidReceiveMessage:disposable};webviewProvider.resolveWebviewView({webview,onDidDispose:disposable});return webview;},get saves(){return saves;},get inputs(){return inputs;},get reviews(){return reviews;},get uploads(){return uploads;},get disposed(){return disposed;},set failPush(value){failPush=value;}};
+  return {root,vscode,commands,calls,accessCalls,errors,notices,results,picks,plan,stored,jamLookups,set confirmedHead(value){confirmedHead=value;},get publishApi(){return publishApi;},get transportDispatches(){return transportDispatches;},set ancestor(value){ancestor=value;},set afterWarning(value){afterWarning=value;},set trackingError(value){trackingError=value;},set afterTransportPreparation(value){afterTransportPreparation=value;},set mode(value){mode=value;},get deploys(){return deploys;},get pushes(){return pushes;},set repositoryId(value){repositoryId=value;},set installationId(value){installationId=value;},set privacy(value){privacy=value;},set selected(value){selected=value;},set accountId(value){accountId=value;},set afterAccess(value){afterAccess=value;},set afterInput(value){afterInput=value;},set afterSave(value){afterSave=value;},set afterSetup(value){afterSetup=value;},set afterUpload(value){afterUpload=value;},removePermission(name){delete capabilities[name];},render(){const webview={html:'',onDidReceiveMessage:disposable};webviewProvider.resolveWebviewView({webview,onDidDispose:disposable});return webview;},get saves(){return saves;},get inputs(){return inputs;},get reviews(){return reviews;},get uploads(){return uploads;},get disposed(){return disposed;},set failPush(value){failPush=value;}};
 }
 test('direct upload blocks dirty project aliases before auth and leaves unrelated editors untouched',async t=>{
   const h=await harness(t),alias=h.root+'-alias';await fs.symlink(h.root,alias);t.after(()=>fs.unlink(alias));
@@ -338,21 +344,30 @@ test('Commit & push clears its indicator on preparation failure and after a conf
   });
 });
 
-test('Publish syncs reviewed setup files through guarded native upload and retains the verified playable link',async t=>{
-  const h=await harness(t,{publishing:true,publishSetup:true});
+test('Publish syncs reviewed setup files without a commit prompt or a workspace-wide save',async t=>{
+  const h=await harness(t,{publishing:true,publishSetup:true,cancelMessage:true});
   // Reuse the existing approval for the public destination and its ZeroHub listing.
   h.stored.set('zero.webPublish.approval',{root:h.plan.root,account:'1',repository:h.plan.page,url:'https://student.github.io/app/',repositoryId:'12',listingNotice:true});
   await h.commands.get('zero.publishWeb')();
-  assert.deepEqual(h.errors,[]);assert.equal(h.inputs,1);assert.equal(h.pushes,1);assert.equal(h.deploys,1);
+  assert.deepEqual(h.errors,[]);assert.equal(h.inputs,0);assert.equal(h.saves,0);assert.equal(h.pushes,1);assert.equal(h.deploys,1);
   assert.equal(h.stored.get('zero.webPublish.lastLive').url,'https://student.github.io/app/');
   assert.match(h.results.at(-1),/https:\/\/student.github.io\/app\//);
   const webview=await uploadSidebar(h);assert.doesNotMatch(webview.html,/published-app-link|Open published app/);assert.doesNotMatch(webview.html,/Copy playable link/);assert.match(webview.html,/data-command="zero.publishAndOpenWeb"/);
+});
+test('editing publish details during a pending setup explains how to resume without a manual sync',async t=>{
+  const h=await harness(t,{publishing:true,publishSetup:true,publishTitle:'New game title',dirty:true,sourceUnsynced:false});
+  h.plan.status='?? .github/workflows/zero-web.yml';
+  await h.commands.get('zero.publishWeb')();
+  assert.match(h.errors.at(-1),/saved name and cover/);
+  assert.equal(h.inputs,0);
+  assert.equal(h.pushes,0);
+  assert.equal(h.deploys,0);
 });
 test('Publish to Jam refuses to commit or push to a same-name replacement repository',async t=>{
   const jamDestination={id:'jam-17',title:'Moon Games',revision:'a'.repeat(64),entryRevision:'',
     submissionsOpen:true,submissionsCloseAt:'2030-12-01T12:00:00Z'};
   const h=await harness(t,{publishing:true,publishSetup:true,jamDestination});
-  h.afterSave=async()=>{h.repositoryId=88;};
+  h.afterAccess=async()=>{if(h.plan.changes.length)h.repositoryId=88;};
   h.vscode.window.showInformationMessage=async message=>{
     assert.equal(message,'Publish to Moon Games?');
     return 'Publish to Jam';
@@ -373,8 +388,8 @@ test('Publish leaves both saved commits and dirty changes for an explicit Sync',
     assert.ok(!h.notices.includes('Publish app?'));
   });
 });
-test('Publish approval cancellation, setup upload cancellation or failure, and a change branch stop deployment',async t=>{
-  for(const options of [{publishSetup:true},{publishSetup:true,publicChoice:'Publish app',cancelMessage:true},{publishSetup:true,publicChoice:'Publish app',failPush:true},{branch:'add-score'}])await t.test(JSON.stringify(options),async t=>{
+test('Publish approval cancellation, setup upload failure, and a change branch stop deployment',async t=>{
+  for(const options of [{publishSetup:true},{publishSetup:true,publicChoice:'Publish app',failPush:true},{branch:'add-score'}])await t.test(JSON.stringify(options),async t=>{
     const h=await harness(t,{publishing:true,...options});if(options.failPush)h.failPush=true;
     await h.commands.get('zero.publishWeb')();assert.equal(h.deploys,0);
     if(options.branch){assert.equal(h.inputs,0);assert.equal(h.pushes,0);assert.match(h.errors.at(-1),/Merge to main/);}
@@ -386,18 +401,18 @@ test('Publish approval cancellation, setup upload cancellation or failure, and a
 test('Publish rejects branch or source drift before uploading setup files',async t=>{
   for(const field of ['branch','fingerprint'])await t.test(field,async t=>{
     const h=await harness(t,{publishing:true,publishSetup:true,publicChoice:'Publish app'});
-    h.afterSave=async()=>{h.plan[field]=field==='branch'?'other-change':'source-v2';};
+    h.afterSetup=()=>{h.plan[field]=field==='branch'?'other-change':'source-v2';};
     await h.commands.get('zero.publishWeb')();
     assert.equal(h.inputs,0);assert.equal(h.pushes,0);assert.equal(h.deploys,0);
-    assert.match(h.errors.at(-1),/Merge to main|project changed before upload/);
+    assert.match(h.errors.at(-1),/Merge to main|project.*changed|repository.*changed/i);
   });
 });
 
-test('closing Publish during commit entry cancels before the upload network guard',async t=>{
+test('closing Publish while authorizing setup cancels before the upload network guard',async t=>{
   const h=await harness(t,{publishing:true,publishSetup:true,publicChoice:'Publish app'});
-  h.afterInput=async()=>h.publishApi.disposables[0].dispose();
+  h.afterAccess=async()=>{if(h.plan.changes.length)h.publishApi.disposables[0].dispose();};
   await h.commands.get('zero.publishWeb')();
-  assert.equal(h.inputs,1);assert.equal(h.pushes,0);assert.equal(h.deploys,0);
+  assert.equal(h.inputs,0);assert.equal(h.pushes,0);assert.equal(h.deploys,0);
   assert.match(h.errors.at(-1),/publishing was cancelled/);
 });
 

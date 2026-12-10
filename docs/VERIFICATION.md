@@ -1,3 +1,37 @@
+# First publish syncs the generated workflow — 2026-12-10
+
+The 0.5.103 live pilot reached publishing setup and left five generated files
+untracked. The ordinary editor upload path requested a commit message for
+setup. The pilot did not establish whether the prompt appeared. This patch
+uses the destination approval to start the guarded upload with a generated
+commit message and verifies the staged paths, modes and bytes. The editor
+deploys the exact commit confirmed by the upload.
+
+The real-Git tests used a disposable local remote and GitHub API fixtures.
+**Publish & open app** created and synced one setup commit and opened the
+matching deployment for both a clean project and a complete unchanged
+untracked kit. Cases with edited, partial, ignored or staged files, unrelated
+changes, a changed remote or an existing Pages site retained review controls.
+The Git attribute test transformed the staged workflow and verified that
+Zero stopped before commit or upload.
+
+DevQ 1861 ran the older Coin Game browser journey with the final runtime,
+the production Git upload operation, a local bare remote and GitHub API
+fixtures. Both fresh setup and interrupted setup passed from one Publish
+action without a separate Commit or Sync. Chrome played the staged output
+and verified L, Right Arrow and Restart. All 72 editor upload and
+authorization tests passed.
+
+The review used GPT-6.2 Astra High for security and GPT-6.2 Sol High for
+compatibility on the patch based on `1c4c1c8a5`. The final changes disclose
+the setup upload in Jam consent and recheck remote main and Pages against
+the verified staged plan. Zero keeps its existing non-force Git push.
+A concurrent remote reset after the final read remains a Git race.
+All five generated publishing files and the browser tools match the
+released 0.5.103 VSIX. The repository check and 493 web tests passed in DevQ
+1860. One test requires a case-sensitive filesystem and was skipped on this
+Mac. Hosted GitHub and native Windows acceptance for the patch remain pending.
+
 # Ordinary game keys in browser exports — 2026-12-09
 
 The contract shipped in Mac 0.5.99 and kit 0.5.101 rejected `KeyCode.L` during

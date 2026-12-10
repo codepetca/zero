@@ -3278,6 +3278,13 @@ function activate(context, services = {}) {
     await assertReview();
     await assertRetainedPublishDetails(root,plan.head,details,changes,core.git);
     if (!changes.length) return {sha:plan.head};
+    if (plan.status) {
+      const pending = await reviewRepository().catch(error => {
+        if (error.code !== 'WEB_PUBLISH_UPLOAD_REQUIRED') throw error;
+      });
+      if (pending?.status === 'review' && pending.setup)
+        throw new Error('Choose Publish again with the saved name and cover to finish publishing setup. You can change them after publishing.');
+    }
     if (plan.status || (await dirtyProjectDocuments(vscode,root)).length)
       throw new Error('Commit and sync your project changes on main first, then choose Publish to save the name or cover.');
     const review = await reviewRepository();

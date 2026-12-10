@@ -74,7 +74,7 @@ async function fixture(t,{installed=true,publisherOptions={},sourceFiles,memoize
     onPending:async value=>storage.set('run',structuredClone(value)),
     ...options
   });
-  return {root,git,head,files,publisher,newPublisher,calls,authentication,result,accessCalls,set afterAccess(v){afterAccess=v;},set allowed(v){allowed=v;},set installationId(v){installationId=v;},set deniedPermission(v){deniedPermission=v;},set validationError(value){validationError=value;},set afterUpload(value){afterUpload=value;},set loseCreationResponse(value){loseCreationResponse=value;},set listError(value){listError=value;},set assetPatch(value){assetPatch=value;},set losePagesResponse(v){losePagesResponse=v;},set createdPages(v){createdPages=v;},get pages(){return pages;},get release(){return release;},set release(v){release=v;},set pages(v){pages=v;},get repo(){return repo;},set repo(v){repo=v;},get run(){return run;},set marker(v){marker=v;},set current(v){current=v;},set simulation(v){simulation=v;},set remoteHead(v){remoteHead=v;},set dispatchStatus(v){dispatchStatus=v;},set dispatchReply(v){dispatchReply=v;},set runListing(v){runListing=v;},set createStatus(v){createStatus=v;},set publicStatus(v){publicStatus=v;}};
+  return {root,git,head,files,publisher,newPublisher,calls,authentication,repositories,result,accessCalls,set afterAccess(v){afterAccess=v;},set allowed(v){allowed=v;},set installationId(v){installationId=v;},set deniedPermission(v){deniedPermission=v;},set validationError(value){validationError=value;},set afterUpload(value){afterUpload=value;},set loseCreationResponse(value){loseCreationResponse=value;},set listError(value){listError=value;},set assetPatch(value){assetPatch=value;},set losePagesResponse(v){losePagesResponse=v;},set createdPages(v){createdPages=v;},get pages(){return pages;},get release(){return release;},set release(v){release=v;},set pages(v){pages=v;},get repo(){return repo;},set repo(v){repo=v;},get run(){return run;},set marker(v){marker=v;},set current(v){current=v;},set simulation(v){simulation=v;},set remoteHead(v){remoteHead=v;},set dispatchStatus(v){dispatchStatus=v;},set dispatchReply(v){dispatchReply=v;},set runListing(v){runListing=v;},set createStatus(v){createStatus=v;},set publicStatus(v){publicStatus=v;}};
 }
 test('simulation never looks up auth, reads repository, creates files or requests network',async()=>{
   const no=()=>assert.fail('Unexpected side effect');const p=createGitHubPagesPublisher({authentication:{capture:no},fetch:no,git:no});
@@ -109,7 +109,120 @@ test('setup creates source-only files then requires normal Commit & push, never 
   assert.equal(setup.uploadPlan.head,review.sha);
   assert.equal(await fs.readFile(path.join(h.root,'.zero-web/owner.json'),'utf8'),'owned');
   assert.equal(await h.git(['rev-parse','HEAD']),h.head);assert.ok(h.calls.every(c=>c.options.method==='GET'));
-  await assert.rejects(h.publisher.review(h.root),/Commit & push your changes/);
+  assert.equal((await h.publisher.review(h.root)).setup,true,'A retry reviews the generated files as first setup');
+});
+test('Publish & open app commits and syncs a fresh or previously generated kit in one action',async t=>{
+  const {createWebPublishCommands}=require('../src/web-publish-ui');
+  const {uploadPrepared}=require('../src/github');
+  const {withLocalMutation}=require('../src/commit-provenance');
+  for(const retry of [false,true])await t.test(retry?'previously generated':'fresh',async t=>{
+    const h=await fixture(t,{installed:false,publisherOptions:{files:await publishingFiles()}});
+    const bare=await fs.mkdtemp(path.join(os.tmpdir(),'zero-pages-remote-'));
+    t.after(()=>fs.rm(bare,{recursive:true,force:true}));
+    await h.git(['init','--bare',bare]);
+    await h.git(['push',bare,'HEAD:refs/heads/main']);
+    if(retry)await h.publisher.setup(await h.publisher.review(h.root));
+    const stored=new Map(),opened=[],prompts=[];
+    const vscode={workspace:{isTrusted:true,textDocuments:[]},window:{showInformationMessage:async message=>{
+      prompts.push(message);return 'Publish app';
+    }},env:{openExternal:async url=>{opened.push(url);return true;}},Uri:{parse:url=>url}};
+    let uploads=0;
+    const api=createWebPublishCommands(vscode,{project:async()=>h.root,authentication:h.authentication,
+      repositories:h.repositories,isSimulation:()=>false,publisherFactory:()=>h.publisher,pollIntervalMs:0,
+      workspaceState:{get:key=>stored.get(key),update:async(key,value)=>stored.set(key,value)},
+      uploadChanges:async(_auth,{expectedPlan,commitMessage,assertCommitTree,assertPublishCurrent})=>{
+        uploads++;
+        const result=await uploadPrepared(expectedPlan,commitMessage,{withLocalMutation,assertCommitTree,
+          beforeUpload:assertPublishCurrent,networkRun:async(root,args)=>{
+            assert.equal(root,h.root);
+            const endpoint=args[0]==='push'?1:2;
+            assert.equal(args[endpoint],'https://github.com/student/game.git');
+            const command=[...args];
+            command[endpoint]=bare;
+            return h.git(command);
+          }});
+        h.remoteHead=h.run.head_sha=result.head;
+        h.marker=result.head+'\n42\n';
+        return result;
+      }});
+    t.after(()=>api.disposables.forEach(handle=>handle.dispose()));
+    const live=await api.commands['zero.publishAndOpenWeb'](h.root);
+    const head=await h.git(['rev-parse','HEAD']);
+    assert.equal(live?.status,'live');
+    assert.equal(live.sha,head);
+    assert.notEqual(head,h.head);
+    assert.equal(await h.git(['--git-dir',bare,'rev-parse','refs/heads/main']),head);
+    assert.equal(await h.git(['log','-1','--format=%s']),'Set up Zero web publishing');
+    assert.equal(await h.git(['rev-parse','HEAD^']),h.head);
+    assert.deepEqual((await h.git(['diff','--name-only','HEAD^','HEAD'])).split('\n').sort(),[...h.files.keys()].sort());
+    assert.equal(await h.git(['status','--porcelain']),'');
+    assert.deepEqual(prompts,['Publish app?']);
+    assert.equal(uploads,1);
+    assert.deepEqual(opened,['https://student.github.io/game/']);
+    const dispatch=h.calls.find(c=>c.url.endsWith('/dispatches'));
+    assert.equal(JSON.parse(dispatch.options.body).inputs.source_sha,head);
+    assert.equal(stored.get('zero.webPublish.lastLive').sha,head);
+  });
+});
+test('pending first setup refuses incomplete, edited, staged or unrelated files and an existing Pages site',async t=>{
+  for(const change of ['partial','edited','staged','ignored','unrelated','existing Pages','remote drift'])await t.test(change,async t=>{
+    const h=await fixture(t,{installed:false});
+    await h.publisher.setup(await h.publisher.review(h.root));
+    const name='.github/workflows/zero-web.yml';
+    if(change==='partial')await fs.unlink(path.join(h.root,name));
+    if(change==='edited')await fs.appendFile(path.join(h.root,name),'different');
+    if(change==='staged')await h.git(['add',name]);
+    if(change==='ignored')await fs.appendFile(path.join(h.root,'.git/info/exclude'),[...h.files.keys()].map(name=>'/'+name).join('\n')+'\n');
+    if(change==='unrelated')await fs.writeFile(path.join(h.root,'Main.java'),'class Main {}');
+    if(change==='existing Pages'){
+      h.pages={build_type:'workflow',public:true,html_url:'https://student.github.io/game/'};
+      assert.equal((await h.publisher.review(h.root)).status,'action-required');
+    }else{
+      if(change==='remote drift')h.remoteHead='f'.repeat(40);
+      await assert.rejects(h.publisher.review(h.root),/Commit & push|Commit and sync|different content/);
+    }
+    assert.equal(await h.git(['rev-parse','HEAD']),h.head);
+    assert.ok(h.calls.every(call=>call.options.method==='GET'));
+  });
+});
+test('the first-setup tree check rejects changed bytes and extra staged files',async t=>{
+  const h=await fixture(t,{installed:false});
+  const setup=await h.publisher.setup(await h.publisher.review(h.root));
+  await h.git(['add','--',...setup.files]);
+  const staged=await h.git(['write-tree']);
+  await setup.assertCommitTree(staged);
+  h.remoteHead='f'.repeat(40);
+  await assert.rejects(setup.assertCommitTree(staged),/GitHub main changed/);
+  h.remoteHead=h.head;
+  h.pages={build_type:'workflow',public:true,html_url:'https://student.github.io/game/'};
+  await assert.rejects(setup.assertCommitTree(staged),/Pages settings changed/);
+  h.pages=null;
+  const name='.github/workflows/zero-web.yml';
+  await fs.appendFile(path.join(h.root,name),'different');
+  await h.git(['add',name]);
+  await assert.rejects(setup.assertCommitTree(await h.git(['write-tree'])),/did not stage the reviewed/);
+  await fs.writeFile(path.join(h.root,'Main.java'),'class Main {}');
+  await h.git(['add','Main.java']);
+  await assert.rejects(setup.assertCommitTree(await h.git(['write-tree'])),/outside the publishing setup/);
+});
+test('Git attribute transformations cannot commit or upload a modified workflow during setup',async t=>{
+  const {uploadPrepared}=require('../src/github');
+  const {withLocalMutation}=require('../src/commit-provenance');
+  const workflow='.github/workflows/zero-web.yml';
+  const files=new Map([['.zero-web/owner.json',Buffer.from('owned')],[workflow,Buffer.from('# \$Id: reviewed bytes \$\n')]]);
+  const h=await fixture(t,{installed:false,publisherOptions:{files}});
+  await fs.writeFile(path.join(h.root,'.gitattributes'),workflow+' ident\n');
+  await h.git(['add','.gitattributes']);
+  await h.git(['commit','-m','Track Git attributes']);
+  const parent=await h.git(['rev-parse','HEAD']);
+  h.remoteHead=parent;
+  const setup=await h.publisher.setup(await h.publisher.review(h.root));
+  await assert.rejects(uploadPrepared(setup.uploadPlan,'Set up Zero web publishing',{
+    withLocalMutation,assertCommitTree:setup.assertCommitTree,networkRun:()=>assert.fail('Unexpected upload')
+  }),/No commit was made/);
+  assert.equal(await h.git(['rev-parse','HEAD']),parent);
+  assert.equal(await h.git(['show',':'+workflow]),'# \$Id\$');
+  assert.ok(h.calls.every(call=>call.options.method==='GET'));
 });
 test('publishing setup refuses an auto-upload plan for unrelated changes or edited kit bytes',async t=>{
   for(const filename of ['Working.java','.github/workflows/zero-web.yml'])await t.test(filename,async t=>{
