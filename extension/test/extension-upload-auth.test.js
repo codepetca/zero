@@ -8,7 +8,7 @@ const {publishingFiles}=require('../src/web-publish-github');
 const {createWebPublishCommands}=require('../src/web-publish-ui');
 const {createTransport}=require('../src/transport');
 const disposable=()=>({dispose(){}});
-async function harness(t,{kit=true,mode,cancelMessage=false,practice=false,tutorial=false,selected=true,publishing=false,dirty=false,sourceUnsynced=dirty,publishSetup=false,publishTitle='App',jamDestination=null,publicChoice,branch='main',lateTransport=false,correctionValidator,realLedger=false,capabilities={contents:'write',workflows:'write'}}={}) {
+async function harness(t,{kit=true,mode,cancelMessage=false,practice=false,tutorial=false,selected=true,publishing=false,dirty=false,sourceUnsynced=dirty,publishSetup=false,publishTitle='App',jamDestination=null,cancelPublish=false,branch='main',lateTransport=false,correctionValidator,realLedger=false,capabilities={contents:'write',workflows:'write'}}={}) {
   const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'zero-native-upload-auth-')));t.after(()=>fs.rm(root,{recursive:true,force:true}));
   await fs.writeFile(path.join(root,'zero.json'),JSON.stringify(practice?{localOnly:true}:{}));
   if(publishing || practice) {
@@ -71,14 +71,14 @@ async function harness(t,{kit=true,mode,cancelMessage=false,practice=false,tutor
     return {id:'zero-app-session-'+accountId,account:{id:accountId,label:accountId==='1'?'student':'other'},accessToken:'APP_TEST_ONLY',scopes:[]};
   },onDidChangeSessions:listener=>{listeners.add(listener);return {dispose(){disposed++;listeners.delete(listener);}};}},
   workspace:{registerTextDocumentContentProvider:disposable,workspaceFolders:[{uri:{fsPath:root}}],isTrusted:true,textDocuments:[],getConfiguration:section=>({get:(key,fallback)=>section==='zero'&&key==='uploadMode'?(mode??fallback):fallback}),saveAll:async()=>{saves++;await afterSave();return true;},createFileSystemWatcher:()=>({onDidCreate:disposable,onDidChange:disposable,onDidDelete:disposable,dispose(){}}),onDidChangeWorkspaceFolders:disposable,onDidChangeConfiguration:disposable},
-  window:{createOutputChannel:()=>({appendLine:text=>results.push(text),dispose(){}}),registerWebviewViewProvider:(_,provider)=>{webviewProvider=provider;return disposable();},registerTreeDataProvider:disposable,showQuickPick:async(items,options)=>{picks.push({items,options});},showWarningMessage:async(text,options)=>{notices.push(text);await afterWarning(text,options);return text==='Sync saved project commits?'?'Sync commits':undefined;},showInformationMessage:async(text,options)=>{notices.push(text);if(publishing&&text==='Publish app?')return publicChoice;assert.ok(!options?.modal,'Routine push needs no confirmation');},showInputBox:async()=>{inputs++;await afterInput();return cancelMessage?undefined:'Retry my uploaded source';},showErrorMessage:async text=>errors.push(text)},
+  window:{createOutputChannel:()=>({appendLine:text=>results.push(text),dispose(){}}),registerWebviewViewProvider:(_,provider)=>{webviewProvider=provider;return disposable();},registerTreeDataProvider:disposable,showQuickPick:async(items,options)=>{picks.push({items,options});},showWarningMessage:async(text,options)=>{notices.push(text);await afterWarning(text,options);return text==='Sync saved project commits?'?'Sync commits':undefined;},showInformationMessage:async(text,options)=>{notices.push(text);assert.ok(!options?.modal,'Routine push needs no confirmation');},showInputBox:async()=>{inputs++;await afterInput();return cancelMessage?undefined:'Retry my uploaded source';},showErrorMessage:async text=>errors.push(text)},
   tasks:{onDidStartTask:disposable,onDidEndTask:disposable,onDidEndTaskProcess:disposable,registerTaskProvider:disposable},commands:{registerCommand:(id,fn)=>{commands.set(id,fn);return disposable();},executeCommand:async()=>{}},Uri:{file:fsPath=>({fsPath})},EventEmitter:class{event(){}fire(){}dispose(){}}};
   vscode.ViewColumn={Active:1};
   vscode.window.createWebviewPanel=(id)=>{
     assert.equal(id,'zero.publishDetails');
     const webview={onDidReceiveMessage(listener){
       assert.match(webview.html,/value="App"/,'the publish details show the humanized repository name');
-      queueMicrotask(()=>listener({type:'publish',title:publishTitle,thumbnail:''}));
+      queueMicrotask(()=>listener(cancelPublish ? {type:'cancel'} : {type:'publish',title:publishTitle,thumbnail:''}));
       return disposable();
     }};
     return {webview,onDidDispose:disposable,dispose(){}};
@@ -389,18 +389,23 @@ test('Publish leaves both saved commits and dirty changes for an explicit Sync',
   });
 });
 test('Publish approval cancellation, setup upload failure, and a change branch stop deployment',async t=>{
-  for(const options of [{publishSetup:true},{publishSetup:true,publicChoice:'Publish app',failPush:true},{branch:'add-score'}])await t.test(JSON.stringify(options),async t=>{
+  for(const options of [{publishSetup:true,cancelPublish:true},{publishSetup:true,failPush:true},{branch:'add-score'}])await t.test(JSON.stringify(options),async t=>{
     const h=await harness(t,{publishing:true,...options});if(options.failPush)h.failPush=true;
     await h.commands.get('zero.publishWeb')();assert.equal(h.deploys,0);
     if(options.branch){assert.equal(h.inputs,0);assert.equal(h.pushes,0);assert.match(h.errors.at(-1),/Merge to main/);}
-    if(options.failPush)assert.match(h.errors.at(-1),/local commit is preserved/);
-    if(!options.publicChoice){assert.equal(h.inputs,0);assert.equal(h.transportDispatches,0);}
+    if(options.failPush) {
+      assert.match(h.errors.at(-1),/local commit is preserved/);
+      assert.equal(h.uploads,1);
+    } else {
+      assert.equal(h.inputs,0);assert.equal(h.uploads,0);assert.equal(h.transportDispatches,0);
+      assert.equal(h.stored.has('zero.webPublish.approval'),false);
+    }
     assert.equal(h.stored.has('zero.webPublish.lastLive'),false);
   });
 });
 test('Publish rejects branch or source drift before uploading setup files',async t=>{
   for(const field of ['branch','fingerprint'])await t.test(field,async t=>{
-    const h=await harness(t,{publishing:true,publishSetup:true,publicChoice:'Publish app'});
+    const h=await harness(t,{publishing:true,publishSetup:true});
     h.afterSetup=()=>{h.plan[field]=field==='branch'?'other-change':'source-v2';};
     await h.commands.get('zero.publishWeb')();
     assert.equal(h.inputs,0);assert.equal(h.pushes,0);assert.equal(h.deploys,0);
@@ -409,7 +414,7 @@ test('Publish rejects branch or source drift before uploading setup files',async
 });
 
 test('closing Publish while authorizing setup cancels before the upload network guard',async t=>{
-  const h=await harness(t,{publishing:true,publishSetup:true,publicChoice:'Publish app'});
+  const h=await harness(t,{publishing:true,publishSetup:true});
   h.afterAccess=async()=>{if(h.plan.changes.length)h.publishApi.disposables[0].dispose();};
   await h.commands.get('zero.publishWeb')();
   assert.equal(h.inputs,0);assert.equal(h.pushes,0);assert.equal(h.deploys,0);
@@ -418,7 +423,7 @@ test('closing Publish while authorizing setup cancels before the upload network 
 
 test('late Publish cancellation and live-mode changes block transport dispatch after async preparation',async t=>{
   for(const change of ['cancel','simulation'])await t.test(change,async t=>{
-    const h=await harness(t,{publishing:true,publishSetup:true,publicChoice:'Publish app',lateTransport:true});
+    const h=await harness(t,{publishing:true,publishSetup:true,lateTransport:true});
     h.afterTransportPreparation=async()=>{if(change==='cancel')h.publishApi.disposables[0].dispose();else h.mode='simulation';};
     await h.commands.get('zero.publishWeb')();
     assert.equal(h.transportDispatches,0);assert.equal(h.pushes,0);assert.equal(h.deploys,0);
