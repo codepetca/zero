@@ -36,12 +36,13 @@ const ordinaryTarget={root:'/student',account:'1',repository:'https://github.com
 const linkedJam={root:'/student',id:'jam-42',entryRevision:'',title:'Toast to the Moon',revision:'b'.repeat(64),account:'1',
   repository:'https://github.com/student/game',repositoryId:'24',submissionsOpen:true,submissionsCloseAt:'2030-11-30T12:00:00Z'};
 
-test('Publish to Jam submits the verified Pages build and never replaces a ZeroHub listing',async t=>{
+test('Publish to Jam submits the verified Pages build and previews later automatic listing',async t=>{
   const submissions=[];
+  const jam={...linkedJam,listsEntriesInProjects:true};
   const h=fixture(t,{listPublication:async()=>assert.fail('Jam publishing must not list on ZeroHub'),gameJam:{
-    resolve:async(root,{beforeSend})=>{assert.equal(root,'/student');beforeSend();return linkedJam;},
+    resolve:async(root,{beforeSend})=>{assert.equal(root,'/student');beforeSend();return jam;},
     submit:async(destination,live,{beforeSend})=>{
-      beforeSend();assert.equal(destination,linkedJam);submissions.push(live);return {status:'submitted'};
+      beforeSend();assert.equal(destination,jam);submissions.push(live);return {status:'submitted'};
     }
   }});
   h.choices.push('Publish to Jam');
@@ -51,6 +52,7 @@ test('Publish to Jam submits the verified Pages build and never replaces a ZeroH
   assert.equal(submissions[0].url,'https://student.github.io/game/');
   assert.equal(h.states.at(-1),'Submitted to Toast to the Moon');
   assert.equal(h.messages[0][0],'Publish to Toast to the Moon?');
+  assert.match(h.messages[0][1].detail,/ZeroHub Projects when the jam finishes/);
   assert.equal(h.published,1);
   assert.deepEqual(h.opened,[submissions[0].url]);
   assert.equal((await h.api.publishAndOpen()).alreadyCurrent,true);

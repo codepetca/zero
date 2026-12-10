@@ -15642,3 +15642,88 @@ with six optional database tests skipped. Both independent reviewers checked
 `1f77430b5` against the editor-first merge. Browser join remains available,
 verified publications retain retry and winner eligibility, and the production
 Neon authority receives the schedule-edit switch.
+
+## Zero-hosted jam deletion — 2026-12-08
+
+The creator can delete a Game Jam from **Edit → Delete this jam** or use the
+same action on an App Jam page. Deletion closes participation and removes the
+jam from discovery, direct views, Play, and any associated winner badge.
+Participants keep their GitHub repositories and published sites. Existing
+visibility holds last until the scheduled reveal. The registry retains the
+terminal record and accepted request receipts.
+
+On `0412cbd30`, the local Jam suite passed 768 tests with six opt-in tests
+skipped. The authenticated HTTP flow separately passed against disposable
+PostgreSQL 14, including owner authorization, idempotency, the private
+confirmation after deletion, and unchanged project listings. Chromium with
+synthetic account and Jam responses passed keyboard confirmation, same-request
+retry after a lost response, mobile App Jam deletion recovery after reload,
+and unavailable links for other visitors. Website TypeScript and production
+build passed. The browser tools matched both the reviewed baseline and base
+`4dbf600ee`.
+
+Independent GPT-6.2 Astra and GPT-6.2 Sol reviews requested at high reasoning
+checked the authorization and compatibility paths. Corrections preserve the
+original raw byte limits, make space for one terminal write even after ordinary
+moderation fills its reserve, recover older request fences, and confirm a
+committed deletion after the creator reloads. The focused review of the
+corrected revision found no remaining issue. Every serving Jam and Hub reader
+must support the record before enabling `ZERO_JAMS_DELETE_ENABLED`.
+Hosted verification and activation remain pending.
+
+## Automatic Game Jam listings in Projects — 2026-12-08
+
+Verified Game Jam entries can become ordinary Projects listings after the
+final submission deadline and gallery reveal or after deletion. The game
+takes the one available slot on a Free account. A later owner publication,
+protection change or explicit removal takes precedence over delayed placement.
+The app reuses the hourly authenticated recheck with finite proof batches.
+Early discovery authorizes only the exact verified listing and leaves all
+generic catalog holds on their original schedules.
+
+On `32fdef411`, 790 Jam tests passed with six opt-in cases skipped, and the
+production website build passed. The expanded website suite passed 1,010
+tests with seven opt-in cases skipped through the preceding review revision.
+The focused editor suite passed 155 tests with one existing skip. The browser
+tools matched both the reviewed baseline and `e5f3f3869`.
+
+A disposable PostgreSQL 14 run passed all 24 listing tests using the runtime
+role's grants. A separate authenticated PostgreSQL HTTP fixture passed after
+testing scheduled completion and early deletion through the real Projects
+discovery and Play routes. It checked that a stale custom domain is replaced
+even when the run ID is unchanged and that the same repository's catalog
+release stays held. GitHub and Pages observations used synthetic responses.
+
+Independent GPT-6.2 Astra and GPT-6.2 Sol reviews requested at high reasoning
+checked authority and compatibility. Follow-up corrections add proof after
+the account lock, validate workflow Pages configuration and moderation
+history, scope the early exception to the exact placed listing, and protect
+later manual listing changes. The focused review found no remaining blocker.
+Hosted verification and activation remain pending.
+
+## Game Jam deletion removes its Projects listings — 2026-12-10
+
+This replaces the early-listing-on-deletion behavior described above. Deleted
+Game Jams leave directory and gallery discovery, release their own discovery
+holds, lose their awards, and stop supplying Projects candidates. The Jam
+that created a Projects listing retains its attribution when another Jam
+finishes with the same verified publication. A normal verified publish
+gives the listing independent ownership. A deleted Jam's listing disappears
+from public and owner views before the next recheck frees its slot. Zero
+retains private Jam and placement records for request recovery.
+
+On the corrected local source at `1fdb8f19d`, the website production build,
+browser-tool parity, 25 least-privilege PostgreSQL listing tests, and the
+authenticated PostgreSQL HTTP fixture passed. The HTTP fixture covers early
+deletion, post-reveal deletion, My Projects, discovery, Play, and the Play
+counter. GitHub and Pages were simulated. The preceding Jam suite passed
+787 tests with six opt-in skips. The focused website and extension tests
+passed 200 with one existing skip.
+
+Independent authority and compatibility reviews requested Astra high and
+Sol high. Follow-up checks verified independent exact-run and quota-blocked
+publications, updated Pages destinations, cross-Jam attribution, and the
+deletion checks for listing opens. The final reviewed correction had no
+remaining blocker. The registry and listings use separate transactions, so
+physical slot cleanup can follow the public deletion. Hosted activation and
+verification remain pending.

@@ -2,7 +2,7 @@
 // Fixed GitHub raw URLs bind the image to the card's source commit.
 import {configuredListingsStore, listingsEnabled} from './hub-listings-store.mjs';
 import {listingRepositoryReader} from './hub-listings-github-app.mjs';
-import {hubVisibilityDecision, hubTargetVisible} from './hub-project-status.mjs';
+import {hubVisibilityDecision, hubProjectListingVisible} from './hub-project-status.mjs';
 import {assertJamVisibilityTime, readJamHubVisibility} from './jam-hub-visibility.mjs';
 import {readProjectPublicationThumbnail} from './verified-project-publish-details.mjs';
 
@@ -22,9 +22,8 @@ export async function hubListingThumbnailResponse(_request, {repositoryId, commi
     if (!entry || entry.repositoryId !== repositoryId || entry.commit !== commit || !ID.test(entry.accountId) ||
         !ID.test(entry.runId) || !ID.test(entry.order)) return missing();
     const signal = AbortSignal.any([_request.signal,AbortSignal.timeout(12_000)]);
-    const target = {kind:'game',repositoryId};
     const visibility = await hubVisibilityDecision({env,signal,visibilityReader});
-    if (!hubTargetVisible(target,visibility)) return missing();
+    if (!hubProjectListingVisible(entry,visibility)) return missing();
     assertJamVisibilityTime(visibility,Date.now,env);
     const repositoryFullName = entry.repositoryUrl?.slice('https://github.com/'.length);
     const bytes = await readProjectPublicationThumbnail(repositoryFullName,commit,{fetchImpl,
@@ -35,10 +34,10 @@ export async function hubListingThumbnailResponse(_request, {repositoryId, commi
     const readDestination = destinationReader ?? listingRepositoryReader(env);
     if (!readDestination || !await readDestination(entry,{signal})) return missing();
     const current = await store.listedPublication(repositoryId,commit);
-    const same = ['accountId','repositoryId','repositoryUrl','pagesUrl','commit','runId','order'];
+    const same = ['accountId','repositoryId','repositoryUrl','pagesUrl','commit','runId','order','jamReleaseKey'];
     if (!current || same.some(key=>current[key] !== entry[key])) return missing();
     const fresh = await hubVisibilityDecision({env,signal,visibilityReader});
-    if ((visibility === null) !== (fresh === null) || !hubTargetVisible(target,fresh)) return missing();
+    if ((visibility === null) !== (fresh === null) || !hubProjectListingVisible(current,fresh)) return missing();
     assertJamVisibilityTime(fresh,Date.now,env);
     signal.throwIfAborted();
     return new Response(bytes, {status:200, headers:{'Content-Type':'image/png',

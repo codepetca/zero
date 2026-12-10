@@ -92,6 +92,16 @@ test('listing launch requires its exact canonical marker, current membership and
   assert.equal(projectPlayRef('listing',{...entry,pagesUrl:'https://apps.example/'}),undefined);
 });
 
+test('only an exact promoted listing can launch while its repository remains held',async()=>{
+  const marked={...entry,jamReleaseKey:`jam-fixture:${'b'.repeat(64)}`};
+  const decision={...visible(true),isProjectListingHeld:value=>value.jamReleaseKey!==marked.jamReleaseKey||
+    value.accountId!==marked.accountId||value.commit!==marked.commit||value.runId!==marked.runId};
+  const opts={visibilityReader:async()=>decision,getStore:()=>({listedForPlay:async()=>[marked],stillListed:async rows=>rows})};
+  assert.equal((await check(listingRef,opts)).status,200);
+  const changed={...marked,jamReleaseKey:undefined};
+  assert.equal((await check(listingRef,{...opts,getStore:()=>({listedForPlay:async()=>[changed]})})).status,404);
+});
+
 test('a listing cannot launch when a Jam hold appears during its final membership read',async()=>{
   for(const healthStore of [null,{recordObservation:async()=>{}}]) {
     let held=false,reads=0;

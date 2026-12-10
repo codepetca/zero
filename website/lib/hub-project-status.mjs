@@ -54,6 +54,20 @@ export function hubTargetVisible(target, visibility) {
   } catch { throw new ProjectVisibilityError(); }
 }
 
+// Only stored listing rows can carry a Jam promotion key. All other sources
+// continue through the repository-wide hold decision.
+export function hubProjectListingVisible(entry, visibility) {
+  checkedVisibility(visibility);
+  if(!entry)return false;
+  if(visibility===null)return true;
+  if(typeof visibility.isProjectListingHeld!=='function')return hubTargetVisible({kind:'game',repositoryId:entry.repositoryId},visibility);
+  try {
+    const held=visibility.isProjectListingHeld(entry);
+    if(typeof held!=='boolean')throw new ProjectVisibilityError();
+    return !held;
+  } catch { throw new ProjectVisibilityError(); }
+}
+
 const repositoryIdentity = (value, ownerId) => ({
   ...(typeof value === 'string' && REPOSITORY_ID.test(value) ? {repositoryId:value} : {}),
   ...(ownerId !== undefined ? {ownerId} : {})

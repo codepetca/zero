@@ -12,7 +12,7 @@ import {LIMITS} from '../../jams/schema.mjs';
 import {localJamAuthorityRequested} from './jams-default-authority.mjs';
 import {ACTIONS} from '../../jams/requests.mjs';
 import {verifyLinkedProjectPublication} from './hub-listings-verification.mjs';
-import {editorGameJamJoinRequired} from './jams-visibility.mjs';
+import {jamProjectListingsEnabled, editorGameJamJoinRequired} from './jams-visibility.mjs';
 import {jamThumbnailPath} from './jam-thumbnail-path.mjs';
 import {jamRepoLightConnection,requestJamReport} from './jam-repolight.mjs';
 
@@ -270,6 +270,7 @@ export async function getJamResponse(request, id, inputOptions = {}) {
     }
     const result = {configured:true,...visible,...(paged?{nextCursor}:{}),
       ...(visible.event.type==='game'&&editorGameJamJoinRequired(options.env)?{editorGameJamJoinRequired:true}:{}),
+      ...(visible.event.type==='game'&&visible.event.hosting==='zero'&&jamProjectListingsEnabled(options.env)?{listsEntriesInProjects:true}:{}),
       checkedAt:new Date(checkedAt).toISOString()};
     deadline.check();
     return json(result);
@@ -489,7 +490,11 @@ export function getDesktopJamProjectResponse(request,options={}) {
   },async({repositoryId,includeDestinations,destinationId},{service,actor,deadline})=>{
     const result=await deadline.run(signal=>service.projectDestination(repositoryId,actor,{signal,
       ...(includeDestinations?{includeDestinations}:{}),...(destinationId?{destinationId}:{})}));
-    return json({configured:true,...result});
+    if(!jamProjectListingsEnabled(options.env))return json({configured:true,...result});
+    const mark=destination=>destination?.id?.startsWith('jam-zero-')?{...destination,listsEntriesInProjects:true}:destination;
+    return json({configured:true,...result,
+      ...(result.destination?{destination:mark(result.destination)}:{}),
+      ...(result.destinations?{destinations:result.destinations.map(mark)}:{})});
   });
 }
 

@@ -28,8 +28,10 @@ const receiptMarker = ({commit,runId}) => commit + '\n' + runId;
 
 function projectGitHubReader(repositoryUrl,{token,signal,fetchImpl}) {
   const root = apiOrigin + '/repos/' + repositoryUrl.slice('https://github.com/'.length);
+  const headers = githubApiHeaders(token);
+  if (!token) delete headers.Authorization;
   return async function read(suffix = '') {
-    const response = await fetchImpl(root + suffix, {headers:githubApiHeaders(token), redirect:'error', cache:'no-store', signal});
+    const response = await fetchImpl(root + suffix, {headers, redirect:'error', cache:'no-store', signal});
     if (response.status !== 200) {
       await response.body?.cancel();
       if ([401, 403, 404, 410].includes(response.status)) return null;
@@ -95,6 +97,31 @@ export async function verifyLinkedProjectPublication(input, repository, {token,s
   const details = await readVerifiedProjectPublishDetails({repositoryFullName:repository.fullName,commitSha:receipt.commit,token,signal,fetchImpl});
   signal.throwIfAborted();
   return {...verified,commit:receipt.commit,runId:receipt.runId,...details};
+}
+
+// The Jam Pages reader must use requireWorkflow so it binds numeric ownership,
+// public workflow mode and the configured Pages URL before these public probes.
+export async function verifyJamListingPublication(candidate, {signal, readPages, fetchImpl=fetch, readPublic=publicReadiness}) {
+  const receipt = listingReceipt(candidate);
+  if (!receipt || !listingId(candidate.accountId) || typeof candidate.title !== 'string' ||
+      typeof candidate.author !== 'string' || !URL.canParse(receipt.pagesUrl)) return null;
+  const title = Array.from(candidate.title.trim()).slice(0, 100).join('');
+  const {repositoryId, repositoryUrl, pagesUrl, runId} = receipt;
+  const {owner} = repositoryParts(repositoryUrl);
+  if (!title || title.includes('\u0000') || candidate.author.toLowerCase() !== owner.toLowerCase() ||
+      safePagesUrl(pagesUrl,new URL(pagesUrl).hostname) !== pagesUrl) return null;
+  const binding = await readPages({id:repositoryId,url:repositoryUrl,ownerId:candidate.accountId},pagesUrl,{signal});
+  signal.throwIfAborted();
+  if (binding?.status !== 'verified' || binding.repositoryId !== repositoryId || binding.ownerId !== candidate.accountId ||
+      binding.pagesUrl !== pagesUrl) return null;
+  // The known run is on a public repository. This request and the Pages
+  // marker probe need no installation credentials.
+  const read = projectGitHubReader(repositoryUrl,{signal,fetchImpl});
+  const runCreatedAt = workflowRunDate(await read('/actions/runs/' + runId), receipt);
+  signal.throwIfAborted();
+  if (!runCreatedAt || await liveMarker(pagesUrl,readPublic,signal) !== receiptMarker(receipt)) return null;
+  signal.throwIfAborted();
+  return {...receipt,title,author:candidate.author,repositoryTitle:candidate.repositoryTitle === true,runCreatedAt};
 }
 
 // Keep public Play links on GitHub-controlled addresses. The owner still

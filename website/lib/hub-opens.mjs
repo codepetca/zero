@@ -4,7 +4,7 @@ import {listingRepositoryReader} from './hub-listings-github-app.mjs';
 import {configuredListingsStore,listingsEnabled} from './hub-listings-store.mjs';
 import {projectPlayRef} from './hub-play-reference.mjs';
 import {parseProjectPlayRef} from './hub-play-selector.mjs';
-import {hubProjectId, hubTargetVisible, hubVisibilityDecision, resolveHubProject} from './hub-project-status.mjs';
+import {hubProjectId, hubProjectListingVisible, hubTargetVisible, hubVisibilityDecision, resolveHubProject} from './hub-project-status.mjs';
 import {assertJamVisibilityTime, readJamHubVisibility} from './jam-hub-visibility.mjs';
 import {createHubRequestDeadline} from './hub-request-deadline.mjs';
 import {upstashCommand, upstashConfiguration} from './upstash-redis.mjs';
@@ -112,7 +112,7 @@ export async function recordOpen(request, {env = process.env, store = createOpen
       destinationTimeoutMs, decisionNow, check:deadline.check};
     const visibility = await deadline.run(() => hubVisibilityDecision(options));
     if (!store && visibility === null) { assertJamVisibilityTime(visibility, decisionNow, env); return reply(204); }
-    let target, countId = id;
+    let target, listingEntry, countId = id;
     if (listing) {
       if (!listingsEnabled(env) || !hubConfig(env) || !hubTargetVisible({kind:'game',repositoryId:listing.id},visibility))
         return reply(404);
@@ -120,11 +120,11 @@ export async function recordOpen(request, {env = process.env, store = createOpen
       const readDestination = listingDestinationReader ?? listingRepositoryReader(env);
       if (!listings || !readDestination) return reply(503);
       const rows = await deadline.run(()=>listings.listedForPlay(listing.id,listing.runId));
-      const entry = rows.find(row=>row.repositoryId===listing.id && projectPlayRef('listing',row)===reference);
-      if (!entry || !await deadline.run(signal=>readDestination(entry,{signal})) ||
-          !(await deadline.run(()=>listings.stillListed([entry]))).length) return reply(404);
-      target = {repositoryId:entry.repositoryId,playUrl:entry.pagesUrl};
-      countId = listingOpenId(entry);
+      listingEntry = rows.find(row=>row.repositoryId===listing.id && projectPlayRef('listing',row)===reference);
+      if (!hubProjectListingVisible(listingEntry,visibility) || !await deadline.run(signal=>readDestination(listingEntry,{signal})) ||
+          !(await deadline.run(()=>listings.stillListed([listingEntry]))).length) return reply(404);
+      target = {repositoryId:listingEntry.repositoryId,playUrl:listingEntry.pagesUrl};
+      countId = listingOpenId(listingEntry);
     } else {
       target = await deadline.run(()=>resolve({kind:'game',id},{...options,visibility}));
     }
@@ -133,7 +133,8 @@ export async function recordOpen(request, {env = process.env, store = createOpen
     // identity again immediately before issuing the counter operation.
     const latest = await deadline.run(() => hubVisibilityDecision(options));
     if ((visibility === null) !== (latest === null)) return reply(404);
-    if (!hubTargetVisible({...target, kind:'game'}, latest)) return reply(404);
+    const visible = listingEntry ? hubProjectListingVisible(listingEntry,latest) : hubTargetVisible({...target,kind:'game'},latest);
+    if (!visible) return reply(404);
     if (!store) { assertJamVisibilityTime(latest, decisionNow, env); return reply(204); }
     await deadline.run(() => {
       deadline.check();

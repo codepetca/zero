@@ -12,7 +12,7 @@ export async function projectVisibility(snapshot, now) {
         !Number.isSafeInteger(now) || now < 0) throw Error();
     const ids = [...snapshot.ids];
     if (ids.some(id => typeof id !== 'string' || !ID.test(id)) || new Set(ids).size !== ids.length) throw Error();
-    const held = new Set(), winners = new Set();
+    const held = new Set(), winners = new Set(), deletedGameJams = new Set();
     for (const id of ids) {
       const result = await snapshot.read(id);
       const state = validateState(result?.state, id, LIMITS, {enforceReserve:false});
@@ -25,11 +25,16 @@ export async function projectVisibility(snapshot, now) {
       if (state.accepted) {if (state.hosting !== 'zero') validRepositoryId(state.accepted.repository);}
       else if (state.proposals.some(proposal => proposal.status === 'approved') ||
         Object.keys(state.registrations).length || Object.keys(state.entries).length) throw Error();
+      const eventHeld = new Set();
       for (const registration of Object.values(state.registrations)) {
         if (registration.repository) validRepositoryId(registration.repository);
       }
       for (const history of Object.values(state.entries)) {
         for (const entry of history) if (entry.repository) validRepositoryId(entry.repository);
+      }
+      if(state.hosting==='zero'&&state.accepted?.manifest.type==='game'&&state.moderation.status==='deleted') {
+        deletedGameJams.add(id);
+        continue;
       }
       const reveal = state.accepted?.manifest.schedule.galleryRevealAt;
       if (!reveal) continue;
@@ -42,17 +47,27 @@ export async function projectVisibility(snapshot, now) {
         // Only an explicit empty project list records that the player has no
         // linked projects. A missing legacy binding still fails closed.
         if (!registration.repository&&!Object.hasOwn(registration,'repositories')) throw Error();
-        for (const repository of registrationRepositories(registration)) held.add(repository.id);
+        for (const repository of registrationRepositories(registration)) eventHeld.add(repository.id);
       }
-      for (const repositoryId of state.replacedRepositoryIds??[]) held.add(repositoryId);
+      for (const repositoryId of state.replacedRepositoryIds??[]) eventHeld.add(repositoryId);
       for (const history of Object.values(state.entries)) {
-        for (const entry of history) if (entry.repository) held.add(entry.repository.id);
+        for (const entry of history) if (entry.repository) eventHeld.add(entry.repository.id);
       }
+      for(const repositoryId of eventHeld) held.add(repositoryId);
     }
     return Object.freeze({revision:snapshot.revision, observedAt:now, heldRepositoryIds:()=>Object.freeze([...held]),
       isHeld(repositoryId) {
         if (typeof repositoryId !== 'string' || !ACCOUNT.test(repositoryId)) fail(503,'Project visibility is unavailable.');
         return held.has(repositoryId);
+      },
+      heldProjectListingRepositoryIds() {
+        return Object.freeze([...held]);
+      },
+      deletedGameJamIds() { return Object.freeze([...deletedGameJams]); },
+      isProjectListingHeld(entry) {
+        if(typeof entry?.repositoryId!=='string'||!ACCOUNT.test(entry.repositoryId))fail(503,'Project visibility is unavailable.');
+        const match=typeof entry.jamReleaseKey==='string'&&/^(jam-(?:[1-9][0-9]{0,19}|zero-[a-f0-9]{32})):[a-f0-9]{64}$/.exec(entry.jamReleaseKey);
+        return held.has(entry.repositoryId)||!!(match&&deletedGameJams.has(match[1]));
       },
       isGameJamWinner(repositoryId, ownerId) {
         return !held.has(repositoryId) && winners.has(repositoryId + '/' + ownerId);

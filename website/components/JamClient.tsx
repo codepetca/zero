@@ -23,7 +23,7 @@ type GalleryCard = Pick<Entry,'participantId'|'login'|'title'|'submittedAt'|'win
 type Event = Manifest & {creator?:{id:string;login:string};id:string;revision:string|null;approvalHistory?:{revision:string;approvedAt:string;manifest:Manifest}[];approvalMode?:string;reviewStatus:string;moderation:{status:string;reason?:string};registrationOpen:boolean;submissionsOpen:boolean;galleryRevealed?:boolean;participantCount:number;participantLimit:number;galleryIncomplete?:boolean;participants:{id:string;login:string}[];entries:Entry[];updatedAt:string};
 type PublishProgress = {firstAcceptedAt:string|null;latestAcceptedAt:string|null;checkpointMet:boolean|null};
 type OrganizerProgress = PublishProgress & {participantId:string;login:string};
-type Detail = {configured:boolean;event:Event;registration:{id?:string;status:string;revision?:string;repository?:Repository;projects?:Repository[]}|null;entry:Entry|null;moderationEntries?:Entry[];canMaintain:boolean;canOpenOrganizer?:boolean;organizerProgress?:OrganizerProgress[];checkpointProgress?:PublishProgress;hasRegistrationSpace?:boolean;canEditSchedule?:boolean;canEditLateSubmissions?:boolean;checkedAt?:string;canHostRemoveEntry?:boolean;canPickWinner?:boolean;proposal?:{revision:string;manifest:Manifest;repository?:Repository;hosting?:string;organizerId?:string;organizerLogin?:string;status:string;reason?:string}};
+type Detail = {configured:boolean;event:Event;registration:{id?:string;status:string;revision?:string;repository?:Repository;projects?:Repository[]}|null;entry:Entry|null;moderationEntries?:Entry[];canMaintain:boolean;canDeleteJam?:boolean;listsEntriesInProjects?:boolean;canOpenOrganizer?:boolean;organizerProgress?:OrganizerProgress[];checkpointProgress?:PublishProgress;hasRegistrationSpace?:boolean;canEditSchedule?:boolean;canEditLateSubmissions?:boolean;checkedAt?:string;canHostRemoveEntry?:boolean;canPickWinner?:boolean;proposal?:{revision:string;manifest:Manifest;repository?:Repository;hosting?:string;organizerId?:string;organizerLogin?:string;status:string;reason?:string}};
 type Mutation = Record<string,unknown>;
 type HostedJam = {id:string;type:string;title:string;revision:string|null;reviewStatus:string;moderation:{status:string;reason?:string};schedule:Record<string,string>;timezone:string;listed:boolean;registrationOpen:boolean;submissionsOpen:boolean;participantCount:number};
 type Directory = {configured:boolean;events:Event[];hosted?:HostedJam[];hostingAccess?:{accountId:string;canCreate:boolean|null};canMaintain?:boolean;proposals?:{id:string;title:string;type:string;revision:string;status:string;organizerLogin:string;submittedAt:string}[]};
@@ -32,24 +32,28 @@ const ZERO_PRO_HREF='/hub/jams/rules#creating-a-jam';
 const kindLabel = (type:string) => type === 'app' ? 'App Jam' : 'Game Jam';
 const reviewLabel = (status:string) => ({submitted:'Awaiting review',approved:'Approved','changes-requested':'Changes requested',rejected:'Rejected'}[status] || status);
 function message(error:unknown) { return error instanceof Error ? error.message : 'The request failed. Your form is kept; try again.'; }
+class JamResponseError extends Error {
+  constructor(message:string,readonly status:number) {super(message);}
+}
 async function jsonResponse(response:Response) {
   let body;try {body=await response.json();}catch {throw new Error('ZeroJams returned an unreadable response. Try again.');}
-  if(!response.ok || body.configured===false) throw new Error(typeof body.error==='string' ? body.error : 'ZeroJams is unavailable. Keep your work and try again later.');
+  if(!response.ok || body.configured===false) throw new JamResponseError(typeof body.error==='string' ? body.error : 'ZeroJams is unavailable. Keep your work and try again later.',response.status);
   return body;
 }
 function useResource<T>(path:string|null,discardOnError=false,keepWhileRefreshing=false) {
   const {user}=useHubGitHub(),identity=`${path}:${user?.id||'public'}`;
-  const [resource,setResource]=useState<{identity:string;value:T}|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true);
+  const [resource,setResource]=useState<{identity:string;value:T}|null>(null),[failure,setFailure]=useState<{identity:string;message:string;status?:number}|null>(null),[loading,setLoading]=useState(true);
   const generation=useRef(0);
   const refresh=useCallback(async()=>{
-    if(path===null){setResource(null);setError('');setLoading(true);return;}
-    const current=++generation.current;setLoading(true);setError('');if(discardOnError&&!keepWhileRefreshing)setResource(null);
+    if(path===null){setResource(null);setFailure(null);setLoading(true);return;}
+    const current=++generation.current;setLoading(true);setFailure(null);if(discardOnError&&!keepWhileRefreshing)setResource(null);
     try { const body=await jsonResponse(await fetch(path,{credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(22000)}));if(current===generation.current)setResource({identity,value:body}); }
-    catch(e){if(current===generation.current){if(discardOnError)setResource(null);setError(message(e));}}
+    catch(e){if(current===generation.current){if(discardOnError)setResource(null);setFailure({identity,message:message(e),status:e instanceof JamResponseError?e.status:undefined});}}
     finally {if(current===generation.current)setLoading(false);}
   },[path,identity,discardOnError,keepWhileRefreshing]);
   useEffect(()=>{void refresh();return()=>{generation.current++;};},[refresh]);
-  return {data:resource?.identity===identity?resource.value:null,error,loading,refresh};
+  const currentFailure=failure?.identity===identity?failure:null;
+  return {data:resource?.identity===identity?resource.value:null,error:currentFailure?.message??'',notFound:currentFailure?.status===404,loading,refresh};
 }
 const JamDirectoryContext=createContext({
   data:null as Directory|null,error:'',loading:true,refresh:async()=>{},canCreate:false,hostingUnavailable:false
@@ -281,7 +285,7 @@ export function JamDiscovery() {
       <div className={styles.search}><Icon name="search"/><input type="search" aria-label="Search jams" placeholder="Search jams" maxLength={200} value={search} onChange={event=>setSearch(event.target.value)}/></div>
         <select aria-label="Jam type" value={type} onChange={e=>setType(e.target.value)}><option value="all">All jams</option><option value="game">Game Jams</option><option value="app">App Jams</option></select>
       </div>
-      {user&&Boolean(data?.hosted?.length)&&<section aria-labelledby="hosted-jams-heading">
+      {user&&Boolean(data?.hosted?.length)&&<section className="jam-hosted-section" aria-labelledby="hosted-jams-heading">
         <h2 id="hosted-jams-heading">Your jams</h2>
         <p className="jam-muted">Only you see this list. It includes jams that are not listed on ZeroHub.</p>
         <ul className="jam-hosted">{data!.hosted!.map(jam=>{const visibility=jamVisibilityStatus(jam);return <li key={jam.id}><Link href={`/hub/jams/${jam.id}`}>{jam.title}</Link> · {kindLabel(jam.type)} · {jam.participantCount} participants<p className="jam-status">{visibility.headline}</p><p className="jam-muted">{visibility.details.join(' ')}</p></li>;})}</ul>
@@ -399,6 +403,35 @@ function CreatorCancel({id,event,onChanged,onConfirmed,confirmedByParent=false}:
   }
   if(pending)return <details className="jam-review"><summary>Check previous cancellation</summary><form className="jam-form" onSubmit={e=>void cancel(e)}><p>{cancelled?'The jam is cancelled.':'Your earlier cancellation has not been confirmed.'} Check whether your earlier cancellation was confirmed by Zero.</p><p>Original public reason: {pending}</p><button disabled={mutation.busy}>{mutation.busy?'Checking cancellation…':'Check cancellation status'}</button><Feedback error={mutation.error} success={mutation.success}/></form></details>;
   return <details className="jam-review"><summary>Cancel this jam</summary><form className="jam-form" onSubmit={e=>void cancel(e)}><p>Cancellation closes the jam and stops participation. It cannot be undone. Existing project visibility holds remain until the scheduled gallery reveal.</p><label>Public reason<textarea required maxLength={256} value={reason} onChange={e=>setReason(e.target.value)} disabled={mutation.busy}/></label><p>The reason will be visible on the jam page.</p><button disabled={!reason.trim()||mutation.busy}>{mutation.busy?'Cancelling jam…':'Confirm cancellation'}</button><Feedback error={mutation.error} success={mutation.success}/></form></details>;
+}
+function DeleteJam({event,onDeleted}:{event:Event;onDeleted:()=>void}) {
+  const top=useTopLevel();
+  const mutation=useMutation(`/api/jams/${encodeURIComponent(event.id)}/actions`);
+  if(!top)return null;
+
+  async function confirm(e:FormEvent) {
+    e.preventDefault();
+    const result=await mutation.send({action:'delete-jam'});
+    if(result?.status==='deleted'&&result.eventId===event.id)onDeleted();
+  }
+
+  return <details className="jam-review">
+    <summary>Delete this jam</summary>
+    <form className="jam-form" onSubmit={e=>void confirm(e)}>
+      <p>Delete <strong>{event.title}</strong> from ZeroJams? Its page and gallery will become unavailable. This cannot be undone.</p>
+      <p>Participants keep their GitHub repositories and published sites. {event.type==='game'
+        ? 'Deletion also removes this jam’s winner badge and any Projects listings it created.'
+        : 'Existing project visibility holds last until the scheduled gallery opening.'}</p>
+      <button type="submit" disabled={mutation.busy}>{mutation.busy?'Deleting jam…':'Confirm deletion'}</button>
+      <Feedback error={mutation.error}/>
+    </form>
+  </details>;
+}
+function MissingJam({deleted=false,message='Jam not found'}:{deleted?:boolean;message?:string}) {
+  const title=useRef<HTMLHeadingElement>(null);
+  useEffect(()=>{if(deleted)title.current?.focus();},[deleted]);
+  return <><h1 ref={title} tabIndex={-1}>{deleted?'Jam deleted':message}</h1>
+    <p><Link href="/hub/jams">Browse jams</Link></p></>;
 }
 function Moderation({id,event,onChanged}:{id:string;event:Event;onChanged:()=>Promise<void>}) {
   const [reason,setReason]=useState(''),mutation=useMutation(`/api/jams/${id}/actions`);
@@ -759,13 +792,16 @@ function PublishingProgress({progress,timezone,checkpoint,now,loading,refresh}:{
 export function JamOrganizer({id}:{id:string}) {
   const {user}=useHubGitHub();
   const path=`/hub/jams/${id}`;
-  const {data,error,loading,refresh}=useResource<Detail>(user?`/api/jams/${encodeURIComponent(id)}?view=organizer`:null,true,true);
+  const {data,error,notFound,loading,refresh}=useResource<Detail>(user?`/api/jams/${encodeURIComponent(id)}?view=organizer`:null,true,true);
+  const directory=useJamDirectory();
   const {event}=data??{};
   const now=useJamClock(event?.schedule,()=>void refresh());
   const authorized=user&&data&&(data.canOpenOrganizer||data.canMaintain&&data.event.type==='game');
   const identity=`${id}:${user?.id||'public'}`;
   const [confirmedIdentity,setConfirmedIdentity]=useState('');
   const cancellationConfirmed=confirmedIdentity===identity;
+  const [deletedIdentity,setDeletedIdentity]=useState('');
+  if(deletedIdentity===identity||user&&notFound)return <MissingJam deleted={deletedIdentity===identity} message={notFound?error:undefined}/>;
   return <>
     <p><Link href={path}>← Back to jam</Link></p>
     <h1>Organizer tools</h1>
@@ -785,6 +821,8 @@ export function JamOrganizer({id}:{id:string}) {
       <Proposal id={id} data={data} onChanged={refresh}/>
       {data.canMaintain&&<ModerationInbox id={id} onChanged={refresh}/>}
       <ApprovedVersions event={event}/>
+      {data.canDeleteJam&&<DeleteJam key={`delete:${identity}`} event={event}
+        onDeleted={()=>{setDeletedIdentity(identity);void directory.refresh();}}/>}
     </>}
   </>;
 }
@@ -849,11 +887,13 @@ export function JamDetail({id}:{id:string}) {
   const [accountVersion,setAccountVersion]=useState(0);
   const [moderationNotice,setModerationNotice]=useState<{id:string;userId:string}|null>(null);
   const [cancelNotice,setCancelNotice]=useState<{id:string;userId:string}|null>(null);
+  const [deletedIdentity,setDeletedIdentity]=useState('');
+  const directory=useJamDirectory();
   const cursor=page.id===id?page.cursor:null,previous=page.id===id?page.previous:[];
   const path=`/api/jams/${encodeURIComponent(id)}?view=gallery-cards${cursor?`&cursor=${encodeURIComponent(cursor)}`:''}`;
   const currentIdentity=useRef(identity);
   currentIdentity.current=identity;
-  const {data,error,loading,refresh}=useResource<Detail & {nextCursor:string|null;galleryCards?:GalleryCard[];galleryPage?:{offset:number;total:number}}>(path,true,true);
+  const {data,error,notFound,loading,refresh}=useResource<Detail & {nextCursor:string|null;galleryCards?:GalleryCard[];galleryPage?:{offset:number;total:number}}>(path,true,true);
   const galleryHeading=useRef<HTMLHeadingElement>(null);
   const focusOnPage=useRef(false);
   useEffect(()=>{
@@ -952,6 +992,7 @@ export function JamDetail({id}:{id:string}) {
     ? <p role="status">Most recent confirmed moderation: submission withdrawn.</p> : null;
   const cancellationReceipt=cancelConfirmed&&event?.moderation.status!=='cancelled'
     ? <p role="status">Cancellation confirmed by Zero.</p> : null;
+  if(deletedIdentity===identity||notFound)return <MissingJam deleted={deletedIdentity===identity} message={notFound?error:undefined}/>;
   if(!data||!event)return <><h1>Jam details</h1>{cursor&&<button type="button" onClick={()=>setPage({id,cursor:null,previous:[]})}>Start gallery again</button>}
     {moderationReceipt}{cancellationReceipt}
     <Retry error={error} loading={loading} refresh={refresh}/>
@@ -977,6 +1018,7 @@ export function JamDetail({id}:{id:string}) {
         <summary>Theme and rules</summary>
         <h2>Theme</h2><p className="jam-prose">{event.theme}</p>
         <h2>Rules</h2><p>Use your own public project and choose Publish to Jam in Zero. You can update your entry until submissions close.</p>
+        {data.listsEntriesInProjects&&<p>When this jam finishes, your verified submission can appear in ZeroHub Projects. If you have one listing slot, the game takes that slot until you publish something else.</p>}
         {event.schedule.lateSubmissionsCloseAt&&<p>Late submissions close <time dateTime={event.schedule.lateSubmissionsCloseAt}>{jamExperienceTime(event.schedule.lateSubmissionsCloseAt,event.timezone)}</time> · {event.timezone}.</p>}
         <p className="jam-prose">{event.rules}</p>
         <h2>Who can take part</h2><p className="jam-prose">{event.eligibility}</p>
@@ -992,6 +1034,7 @@ export function JamDetail({id}:{id:string}) {
         confirmedByParent={cancelConfirmed} onConfirmed={()=>{if(user)setCancelNotice({id,userId:user.id});}}/>
       <Proposal id={id} data={data} onChanged={refresh}/>
       {user&&<JamAccountTools key={`${identity}:${accountVersion}`} id={id} onModeration={refreshAfterModeration} galleryError={error}/>}
+      {data.canDeleteJam&&<DeleteJam key={`delete:${identity}`} event={event} onDeleted={()=>{setDeletedIdentity(identity);void directory.refresh();}}/>}
     </div>}
   </>;
 }
@@ -1000,7 +1043,7 @@ export function JamParticipate({id,pagesInstallLink}:{id:string,pagesInstallLink
   return <JamParticipateForm key={`${id}:${user?.id||'public'}`} id={id} pagesInstallLink={pagesInstallLink}/>;
 }
 function JamParticipateForm({id,pagesInstallLink}:{id:string,pagesInstallLink:string|null}) {
-  const top=useTopLevel(),{user}=useHubGitHub(),{data,error,loading,refresh}=useResource<Detail>(`/api/jams/${encodeURIComponent(id)}?view=overview`);
+  const top=useTopLevel(),{user}=useHubGitHub(),{data,error,notFound,loading,refresh}=useResource<Detail>(`/api/jams/${encodeURIComponent(id)}?view=overview`);
   const mutation=useMutation(`/api/jams/${encodeURIComponent(id)}/actions`);
   const [ack,setAck]=useState(''),[source,setSource]=useDraft<Source>(`entry-source:${id}:${user?.id||'public'}`,{repositoryUrl:'',commit:''});
   const [repositoryEdited,setRepositoryEdited]=useState(false);
@@ -1015,6 +1058,7 @@ function JamParticipateForm({id,pagesInstallLink}:{id:string,pagesInstallLink:st
   const joined=data?.registration?.status==='joined',activeEntry=data?.entry?.status==='active';
   const removalNotice=user&&participantRemovalNotice(data?.entry);
   const now=useJamClock(data?.event.schedule,()=>{if(data?.event?.type==='game')void refresh();});
+  if(notFound)return <MissingJam message={error}/>;
   if(data?.event?.type==='game')return <>
     <h1>{data.event.title}</h1>
     <Retry error={error} loading={loading} refresh={refresh}/>

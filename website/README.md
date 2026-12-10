@@ -265,8 +265,15 @@ ZeroJams hosting has its own entitlement. If an app slot grant is removed,
 existing cards stay visible while the owner trims the queue to the Free limit. Leave the app listings flag off until
 the database and both browser and desktop acceptance are ready.
 
-To exercise real transactions, apply the SQL to a disposable local database
-and run `node --test website/tests/hub-listings.test.mjs` with
+For automatic Game Jam entries, apply the additive
+`website/sql/zerohub-listings-jam-promotions.sql` migration as the database
+owner and grant the runtime role SELECT, INSERT and UPDATE on the new journal table.
+Enable `ZERO_JAMS_PROJECT_LISTINGS_ENABLED=1` only with the authenticated recheck
+workflow and verified listings and Jam authority. This uses the same listing
+queue and lets later owner actions take precedence over retries.
+
+To exercise real transactions, apply the base and Jam promotion SQL to a
+disposable local database and run `node --test website/tests/hub-listings.test.mjs` with
 `ZERO_HUB_LISTINGS_TEST_DATABASE` set to its connection URL.
 
 #### Browse Projects directory
