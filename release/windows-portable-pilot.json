@@ -1,15 +1,15 @@
 {
-  "kitVersion": "0.5.103",
-  "sourceRevision": "9d8debd1a7462c494106fb890b939040740390bf",
-  "kitSha256": "4d6d410060f2194a5844acc0ffca9d6305c0940f8c87517c4974569e1672b195",
+  "kitVersion": "0.5.104",
+  "sourceRevision": "598661520a5f5c92fd8d90b729dd598c69cc3f31",
+  "kitSha256": "86d6f10bbff473799caa44b83f2d6b74a2c7c3d953c93132c631673c50e12767",
   "publication": {
     "status": "published",
-    "tag": "windows-portable-pilot-v0.5.103"
+    "tag": "windows-portable-pilot-v0.5.104"
   },
   "asset": {
-    "filename": "Zero-0.5.103-windows-portable-pilot-staging-x64.zip",
-    "size": 5806575,
-    "sha256": "f8261d655534c4c28b7b9a5c3de5d188a50025d81b9cc79d81a20cd9423ae5ec",
-    "url": "https://github.com/codepetca/zero/releases/download/windows-portable-pilot-v0.5.103/Zero-0.5.103-windows-portable-pilot-staging-x64.zip"
+    "filename": "Zero-0.5.104-windows-portable-pilot-staging-x64.zip",
+    "size": 5812901,
+    "sha256": "aeaddc2ec2949f6088bfa859a72eb5be12e7d7aa265b698702ff21ac95da9773",
+    "url": "https://github.com/codepetca/zero/releases/download/windows-portable-pilot-v0.5.104/Zero-0.5.104-windows-portable-pilot-staging-x64.zip"
   }
 }

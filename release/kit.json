@@ -3,22 +3,31 @@
   "kitVersion": "0.5.104",
   "coreVersion": "0.3.0",
   "publication": {
-    "status": "local",
+    "status": "published",
     "repository": "codepetca/zero",
     "tag": "v0.5.104"
   },
   "assets": {
     "kit": {
       "filename": "zero-bootstrap.zip",
-      "label": "Complete Zero kit"
+      "label": "Complete Zero kit",
+      "size": 5503253,
+      "sha256": "86d6f10bbff473799caa44b83f2d6b74a2c7c3d953c93132c631673c50e12767",
+      "url": "https://github.com/codepetca/zero/releases/download/v0.5.104/zero-bootstrap.zip"
     },
     "starter": {
       "filename": "zero-starter.zip",
-      "label": "Starter project"
+      "label": "Starter project",
+      "size": 2780420,
+      "sha256": "62ce7a388606a9a432e2c62e0eded2f0d29ce7c298ffc655b2bdd2c9d9e6f861",
+      "url": "https://github.com/codepetca/zero/releases/download/v0.5.104/zero-starter.zip"
     },
     "extension": {
       "filename": "zero-0.5.104.vsix",
-      "label": "Zero extension"
+      "label": "Zero extension",
+      "size": 2699462,
+      "sha256": "24fbb99f916e92ba6d74837917186fb53b5eb6f42f5c18564eb5799b9b4ce431",
+      "url": "https://github.com/codepetca/zero/releases/download/v0.5.104/zero-0.5.104.vsix"
     }
   }
 }
