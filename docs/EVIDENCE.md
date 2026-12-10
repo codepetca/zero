@@ -15700,3 +15700,30 @@ the account lock, validate workflow Pages configuration and moderation
 history, scope the early exception to the exact placed listing, and protect
 later manual listing changes. The focused review found no remaining blocker.
 Hosted verification and activation remain pending.
+
+## Game Jam deletion removes its Projects listings — 2026-12-10
+
+This replaces the early-listing-on-deletion behavior described above. Deleted
+Game Jams leave directory and gallery discovery, release their own discovery
+holds, lose their awards, and stop supplying Projects candidates. The Jam
+that created a Projects listing retains its attribution when another Jam
+finishes with the same verified publication. A normal verified publish
+gives the listing independent ownership. A deleted Jam's listing disappears
+from public and owner views before the next recheck frees its slot. Zero
+retains private Jam and placement records for request recovery.
+
+On the corrected local source at `1fdb8f19d`, the website production build,
+browser-tool parity, 25 least-privilege PostgreSQL listing tests, and the
+authenticated PostgreSQL HTTP fixture passed. The HTTP fixture covers early
+deletion, post-reveal deletion, My Projects, discovery, Play, and the Play
+counter. GitHub and Pages were simulated. The preceding Jam suite passed
+787 tests with six opt-in skips. The focused website and extension tests
+passed 200 with one existing skip.
+
+Independent authority and compatibility reviews requested Astra high and
+Sol high. Follow-up checks verified independent exact-run and quota-blocked
+publications, updated Pages destinations, cross-Jam attribution, and the
+deletion checks for listing opens. The final reviewed correction had no
+remaining blocker. The registry and listings use separate transactions, so
+physical slot cleanup can follow the public deletion. Hosted activation and
+verification remain pending.
