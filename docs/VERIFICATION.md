@@ -1,3 +1,37 @@
+# One review for student publishing — 2026-12-10
+
+The editor now shows the name, cover, public destination and applicable
+consequences in one Publish details screen. Jam submission, replacement,
+rules and eligibility appear in the same review. Existing publishing-file
+upgrades and GitHub permission grants retain their own decisions. A changed
+source, account, Pages destination or Jam route stops the approved operation.
+
+The sidebar offers the relevant permission, deployment, failed-run, setup
+retry or Jam submission action. A deployment check uses the saved run. A
+submission retry uses the same repository ID and saved operation. Pages
+availability and Jam acceptance are shown separately. The read-only path
+for verified unchanged builds still works for ordinary, Jam and Pages-only
+destinations.
+
+The production form ran in a browser fixture with simulated services.
+Keyboard confirmation of an ordinary publish and keyboard cancellation of
+Jam publishing passed. The in-memory editor-host fixture also completed an
+ordinary publish and a Jam submission through one combined review each.
+The focused local suites passed 226 tests at `8b23f5379`, with one skip
+requiring a case-sensitive filesystem. The Git publisher and upload suite
+passed 130 tests, including fresh and interrupted setup with a local Git remote.
+DevQ 1869 passed the repository check and 501 web tests with one skip. The
+final focused run covers the later cached-review fixes.
+
+The browser tools match both the baseline and the released 0.5.103 VSIX.
+DevQ 1870 used the pinned 0.5.91 Coin Game. It confirmed the existing explicit
+browser-tool update requirement, then built and played the updated copy in
+Chrome. The editor change adds no browser-tool update requirement of its own.
+
+Independent Astra High consent and Sol High compatibility reviews covered the
+source through the corrections at `8b23f5379`. Hosted GitHub first publish,
+a real Jam receipt and school-managed Windows acceptance remain pending.
+
 # First publish syncs the generated workflow — 2026-12-10
 
 The 0.5.103 live pilot reached publishing setup and left five generated files
