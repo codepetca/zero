@@ -6,7 +6,7 @@ on:
       mode:
         required: true
         type: choice
-        options: [desktop, relay]
+        options: [probe, desktop, relay]
       recipient:
         description: One-run desktop public key
         type: string
@@ -43,7 +43,7 @@ jobs:
           retention-days: 1
 
   portable:
-    if: inputs.mode == 'desktop' && github.ref == 'refs/heads/codex/portable-0104-live-sign-in' && github.actor == 'armorup' && github.triggering_actor == 'armorup'
+    if: (inputs.mode == 'desktop' || inputs.mode == 'probe') && github.ref == 'refs/heads/codex/portable-0104-live-sign-in' && github.actor == 'armorup' && github.triggering_actor == 'armorup'
     runs-on: windows-2025
     timeout-minutes: 43
     steps:
@@ -53,7 +53,12 @@ jobs:
       - name: Download and verify the published Complete ZIP
         shell: pwsh
         run: ./scripts/test-windows-portable-sign-in.ps1 -Phase Prepare
+      - name: Verify the Portable first-use controls without credentials
+        if: inputs.mode == 'probe'
+        shell: powershell
+        run: ./scripts/test-windows-portable-sign-in.ps1 -Phase Unattended
       - name: Prepare the private desktop on the disposable runner
+        if: inputs.mode == 'desktop'
         shell: pwsh
         env:
           ZERO_DESKTOP_RECIPIENT: ${{ inputs.recipient }}
@@ -63,6 +68,7 @@ jobs:
           node scripts/proof-desktop-channel.mjs begin $work
           if ($LASTEXITCODE -ne 0) { throw 'Private desktop preparation failed.' }
       - name: Share the encrypted one-run desktop configuration
+        if: inputs.mode == 'desktop'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: zero-qa-desktop-${{ github.run_id }}
@@ -70,6 +76,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - name: Observe sign-in and reopen the Portable launcher
+        if: inputs.mode == 'desktop'
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}

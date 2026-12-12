@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([Parameter(Mandatory)][ValidateSet('Prepare','Interactive')][string]$Phase)
+param([Parameter(Mandatory)][ValidateSet('Prepare','Unattended','Interactive')][string]$Phase)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -151,20 +151,39 @@ function Wait-ForSignIn([int]$LimitSeconds) {
     return 'timed-out'
 }
 
-try {
-    Save-Receipt
-    Add-Stage 'starting-cold-launch'
-    Start-Process -FilePath $launcher
-    $report.githubAccess = Wait-ForSignIn 1020
-    if ($report.githubAccess -eq 'timed-out') {
-        $report.coldSignIn = 'timed-out'
-        throw 'The published editor did not show a verified GitHub profile before the deadline.'
-    }
+function Assert-PortableInstalled {
     $installed = Join-Path $data 'editor\extensions\zero.zero-0.5.104\package.json'
     if (-not (Test-Path -LiteralPath $marker) -or -not (Test-Path -LiteralPath $installed -PathType Leaf) -or
         (Get-Content -LiteralPath $installed -Raw | ConvertFrom-Json).version -ne '0.5.104') {
         throw 'The expected Portable launcher and packaged editor extension were not verified.'
     }
+}
+
+try {
+    Save-Receipt
+    Add-Stage 'starting-cold-launch'
+    Start-Process -FilePath $launcher
+    if ($Phase -eq 'Unattended') {
+        $report.coldSignIn = 'awaiting-user'
+        $report.savedSession = 'not-attempted'
+        $deadline = $elapsed.Elapsed.TotalSeconds + 125
+        while ($elapsed.Elapsed.TotalSeconds -lt $deadline) {
+            $visible = Get-VisibleStages
+            if ($visible.Contains('first-time-setup') -or $visible.Contains('sign-in-action')) {
+                Assert-PortableInstalled
+                Add-Stage 'first-use-controls-visible'
+                return
+            }
+            Start-Sleep -Milliseconds 750
+        }
+        throw 'The unattended runner could not observe first-use controls through Windows UI Automation.'
+    }
+    $report.githubAccess = Wait-ForSignIn 1020
+    if ($report.githubAccess -eq 'timed-out') {
+        $report.coldSignIn = 'timed-out'
+        throw 'The published editor did not show a verified GitHub profile before the deadline.'
+    }
+    Assert-PortableInstalled
     $report.coldSignIn = 'verified'
     Add-Stage 'desktop-account-verified'
 
