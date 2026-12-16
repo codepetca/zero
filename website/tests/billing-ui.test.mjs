@@ -45,3 +45,9 @@ test('customers can retry checkout and portal returns or manual refresh reconcil
   assert.equal(shouldReconcile({checkoutReturn:false, hasCustomer:true, requested:false}), true);
   assert.equal(shouldReconcile({checkoutReturn:false, hasCustomer:false, requested:true}), true);
 });
+
+test('the billing page shares the anti-framing policy for authenticated actions', async () => {
+  const config = await readFile(new URL('../next.config.ts', import.meta.url),'utf8');
+  assert.match(config, /'\/zero-account'/);
+  assert.match(config, /frame-ancestors 'none'/);
+});
