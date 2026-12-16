@@ -3,7 +3,7 @@ import {readCatalog} from './sharing-catalog.mjs';
 import {maintainedPlayLink, playLink, selectReleases} from './sharing-client.mjs';
 import {assertJamVisibilityTime, readJamHubVisibility} from './jam-hub-visibility.mjs';
 import {createHubRequestDeadline} from './hub-request-deadline.mjs';
-import {readJamDestinationBinding} from './jam-destination-binding.mjs';
+import {isMissingJamDestination, readJamDestinationBinding} from './jam-destination-binding.mjs';
 
 const REPO_PATTERN = /^https:\/\/github\.com\/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}[A-Za-z0-9])?)\/([A-Za-z0-9._-]{1,100})$/;
 const ID_PATTERN = /^(?:game|lib)-r[1-9][0-9]*-[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -50,6 +50,20 @@ export function hubTargetVisible(target, visibility) {
   try {
     const held = visibility.isHeld(target.repositoryId);
     if (typeof held !== 'boolean') throw new ProjectVisibilityError();
+    return !held;
+  } catch { throw new ProjectVisibilityError(); }
+}
+
+// Only stored listing rows can carry a Jam promotion key. All other sources
+// continue through the repository-wide hold decision.
+export function hubProjectListingVisible(entry, visibility) {
+  checkedVisibility(visibility);
+  if(!entry)return false;
+  if(visibility===null)return true;
+  if(typeof visibility.isProjectListingHeld!=='function')return hubTargetVisible({kind:'game',repositoryId:entry.repositoryId},visibility);
+  try {
+    const held=visibility.isProjectListingHeld(entry);
+    if(typeof held!=='boolean')throw new ProjectVisibilityError();
     return !held;
   } catch { throw new ProjectVisibilityError(); }
 }
@@ -109,8 +123,10 @@ export async function bindHubProjectDestination(target, visibility, options = {}
     const result = {...safe, ownerId:binding.ownerId, ...(safePlayUrl(playUrl, target.repositoryUrl) ? {playUrl} : {})};
     assertJamVisibilityTime(fresh, options.decisionNow, options.env ?? process.env);
     return result;
-  } catch { throw new ProjectVisibilityError(); }
-  finally { deadline.dispose(); }
+  } catch (error) {
+    if (options.omitMissingDestination && isMissingJamDestination(error)) return null;
+    throw new ProjectVisibilityError();
+  } finally { deadline.dispose(); }
 }
 
 // An inactive snapshot cannot authorize unchecked source/Pages results after
@@ -317,7 +333,7 @@ export function createHubProjectStatusService({fetchImpl = fetch, now = Date.now
           if (error instanceof RepositoryIdentityMismatch) return null;
           throw error;
         }),
-      target.playUrl ? cached(pageCache, pageInflight, visibility !== null ?
+      target.playUrl && !options.metadataOnly ? cached(pageCache, pageInflight, visibility !== null ?
         `${target.repositoryId}:${target.playUrl}` : target.playUrl,
         () => pageStatus(target.playUrl, fetchImpl, Math.min(remainingMs, timeoutMs, TIMEOUT_MS), now), now,
         value => value.status !== 'unknown') : {status:'not-checked'}
@@ -386,8 +402,10 @@ export async function hubProjectsResponse(request, {service = hubProjectStatusSe
   const url = new URL(request.url);
   const kind = url.searchParams.get('kind');
   const ids = url.searchParams.get('ids');
-  if (url.searchParams.size !== 2 || url.searchParams.getAll('kind').length !== 1 ||
+  const metadataOnly = kind === 'game' && url.searchParams.get('metadata') === '1';
+  if (url.searchParams.size !== (metadataOnly ? 3 : 2) || url.searchParams.getAll('kind').length !== 1 ||
       url.searchParams.getAll('ids').length !== 1 || !['game','library'].includes(kind) ||
+      (url.searchParams.has('metadata') && !metadataOnly) ||
       // Maintained discovery IDs support 128 characters. Include all eleven
       // separators when accepting a full twelve-ID status selection.
       !ids || ids.length > 12 * MAX_HUB_PROJECT_ID_LENGTH + 11) return Response.json({error:'Invalid project selection.'},{status:400, headers});
@@ -428,7 +446,7 @@ export async function hubProjectsResponse(request, {service = hubProjectStatusSe
         // Keep the route's bound destination private from custom status code.
         // Mutating its argument must not restore a URL the route withheld.
         return (builtIn ? builtInStatusTarget : service.statusTarget).call(service, {...target}, undefined, {visibility, visibilityReader, destinationReader, decisionNow, ...(pagesBindingReader !== undefined ? {pagesBindingReader} : {}), destinationTimeoutMs,
-          env, signal:deadline.signal, check:deadline.check});
+          env, metadataOnly, signal:deadline.signal, check:deadline.check});
       }))));
     }
   } catch {

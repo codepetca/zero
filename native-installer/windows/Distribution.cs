@@ -7,7 +7,16 @@ namespace ZeroSetup
 {
     internal static class Distribution
     {
-#if ZERO_STORE_PRODUCTION
+#if ZERO_PORTABLE
+        internal const string DataFolder = "ZeroPortableData";
+        internal const string KitFolder = "Zero Portable";
+        internal const string BrokerPrefix = "Codepet.Zero.Portable.Launcher.";
+#if ZERO_PORTABLE_BUNDLED
+        internal const string LaunchError = "Zero could not open. Extract the complete Zero Portable ZIP and open Zero.exe from that local folder.";
+#else
+        internal const string LaunchError = "Zero could not open. Run Zero.exe from the folder prepared by school IT.";
+#endif
+#elif ZERO_STORE_PRODUCTION
         internal const string DataFolder = "ZeroStudioStoreData";
         internal const string KitFolder = "Zero Studio";
         internal const string BrokerPrefix = "Codepet.Zero.Store.Launcher.";
@@ -19,6 +28,9 @@ namespace ZeroSetup
         internal const string DataFolder = "ZeroData";
         internal const string KitFolder = "Zero";
         internal const string BrokerPrefix = "Codepet.Zero.Launcher.";
+#endif
+#if !ZERO_PORTABLE
+        internal const string LaunchError = "Zero could not open. Try again from the Start menu. If software is blocked on your school device, ask your device administrator or IT.";
 #endif
 #if ZERO_STORE_PRODUCTION
         private static readonly Guid LocalAppData = new Guid("F1B32785-6FBA-4FCF-9D55-7B8E7F157091");
@@ -49,7 +61,9 @@ namespace ZeroSetup
         internal const string StoreUri = "ms-windows-store://downloadsandupdates";
         internal static void SetChildEnvironment(ProcessStartInfo info)
         {
-#if ZERO_STORE_PRODUCTION
+#if ZERO_PORTABLE
+            info.EnvironmentVariables[Marker] = "portable";
+#elif ZERO_STORE_PRODUCTION
             info.EnvironmentVariables[Marker] = "store";
 #elif ZERO_STORE
             info.EnvironmentVariables[Marker] = "msix-feasibility";
@@ -60,17 +74,36 @@ namespace ZeroSetup
     }
     internal static class DependencyConsent
     {
-        internal const string Message = "Zero needs to download Java and Node.js, and VS Code if a compatible copy is unavailable, plus Java extension support. The first app build also downloads Maven and JavaFX. Continue?";
+        private const byte ConsentIncludesGit = 2;
+        private const string DependencyMarker = "dependency-consent-v1";
+        private const string GitMarker = "git-download-consent-v1";
+        internal const string Message = "Zero needs to download Java, Node.js and Java extension support. It also downloads VS Code and Git if compatible copies are unavailable. The first app build downloads Maven and JavaFX. Continue?";
+        internal const string GitMessage = "Zero needs to download a private copy of Git for GitHub projects. Allow the download? You can still open local projects if you choose No.";
         // Called before extraction or dependency preparation. Decline performs no writes.
         internal static bool Ensure(string dataRoot, Func<bool> approve)
         {
-            string marker = Path.Combine(dataRoot, "dependency-consent-v1");
+            return EnsureMarker(dataRoot, DependencyMarker, ConsentIncludesGit, approve);
+        }
+        internal static bool EnsureGit(string dataRoot, Func<bool> approve)
+        {
+            string marker = Path.Combine(dataRoot, DependencyMarker);
+            KitFiles.RejectReparseAncestors(marker);
+            if (File.Exists(marker))
+            {
+                using (var input = File.OpenRead(marker))
+                    if (input.Length == 1 && input.ReadByte() == ConsentIncludesGit) return true;
+            }
+            return EnsureMarker(dataRoot, GitMarker, 1, approve);
+        }
+        private static bool EnsureMarker(string dataRoot, string name, byte value, Func<bool> approve)
+        {
+            string marker = Path.Combine(dataRoot, name);
             KitFiles.RejectReparseAncestors(marker);
             if (File.Exists(marker)) return true;
             if (approve == null || !approve()) return false;
             Directory.CreateDirectory(dataRoot);
             KitFiles.RejectReparseAncestors(marker);
-            using (var output = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None)) output.WriteByte(1);
+            using (var output = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None)) output.WriteByte(value);
             return true;
         }
     }

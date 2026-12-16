@@ -1,4 +1,789 @@
+# Jam submission and publishing recovery — 2026-12-10
+
+The student editor submits the verified build before offering any browser
+action. The confirmed result offers the Jam receipt and, when the accepted
+build still matches the saved publication, the game. Both actions are scoped
+to the displayed project and submitted version.
+
+The focused publisher and sidebar fixtures cover browser-independent
+submission, stale publication buttons, the standalone browser action, and
+recovery from an interrupted upload, incomplete cleanup or a tracked run.
+The editor, Jam service and sidebar suites passed 183 tests with one
+case-sensitive filesystem skip. All three interrupted-upload cases passed
+with the Git publisher fixture. Astra High reviewed both changes and
+verified the follow-up corrections.
+
+Browser tools matched `origin/main` and the reviewed baseline. DevQ 1871
+built and played the pinned Zero 0.5.91 Coin Game in Chrome after its existing
+tool update requirement. The changed Jam ordering was exercised with fixtures.
+
+# One review for student publishing — 2026-12-10
+
+The editor now shows the name, cover, public destination and applicable
+consequences in one Publish details screen. Jam submission, replacement,
+rules and eligibility appear in the same review. Existing publishing-file
+upgrades and GitHub permission grants retain their own decisions. A changed
+source, account, Pages destination or Jam route stops the approved operation.
+
+The sidebar offers the relevant permission, deployment, failed-run, setup
+retry or Jam submission action. A deployment check uses the saved run. A
+submission retry uses the same repository ID and saved operation. Pages
+availability and Jam acceptance are shown separately. The read-only path
+for verified unchanged builds still works for ordinary, Jam and Pages-only
+destinations.
+
+The production form ran in a browser fixture with simulated services.
+Keyboard confirmation of an ordinary publish and keyboard cancellation of
+Jam publishing passed. The in-memory editor-host fixture also completed an
+ordinary publish and a Jam submission through one combined review each.
+The focused local suites passed 226 tests at `8b23f5379`, with one skip
+requiring a case-sensitive filesystem. The Git publisher and upload suite
+passed 130 tests, including fresh and interrupted setup with a local Git remote.
+DevQ 1869 passed the repository check and 501 web tests with one skip. The
+final focused run covers the later cached-review fixes.
+
+The browser tools match both the baseline and the released 0.5.103 VSIX.
+DevQ 1870 used the pinned 0.5.91 Coin Game. It confirmed the existing explicit
+browser-tool update requirement, then built and played the updated copy in
+Chrome. The editor change adds no browser-tool update requirement of its own.
+
+Independent Astra High consent and Sol High compatibility reviews covered the
+source through the corrections at `8b23f5379`. Hosted GitHub first publish,
+a real Jam receipt and school-managed Windows acceptance remain pending.
+
+# First publish syncs the generated workflow — 2026-12-10
+
+The 0.5.103 live pilot reached publishing setup and left five generated files
+untracked. The ordinary editor upload path requested a commit message for
+setup. The pilot did not establish whether the prompt appeared. This patch
+uses the destination approval to start the guarded upload with a generated
+commit message and verifies the staged paths, modes and bytes. The editor
+deploys the exact commit confirmed by the upload.
+
+The real-Git tests used a disposable local remote and GitHub API fixtures.
+**Publish & open app** created and synced one setup commit and opened the
+matching deployment for both a clean project and a complete unchanged
+untracked kit. Cases with edited, partial, ignored or staged files, unrelated
+changes, a changed remote or an existing Pages site retained review controls.
+The Git attribute test transformed the staged workflow and verified that
+Zero stopped before commit or upload.
+
+DevQ 1861 ran the older Coin Game browser journey with the final runtime,
+the production Git upload operation, a local bare remote and GitHub API
+fixtures. Both fresh setup and interrupted setup passed from one Publish
+action without a separate Commit or Sync. Chrome played the staged output
+and verified L, Right Arrow and Restart. All 72 editor upload and
+authorization tests passed.
+
+The review used GPT-6.2 Astra High for security and GPT-6.2 Sol High for
+compatibility on the patch based on `1c4c1c8a5`. The final changes disclose
+the setup upload in Jam consent and recheck remote main and Pages against
+the verified staged plan. Zero keeps its existing non-force Git push.
+A concurrent remote reset after the final read remains a Git race.
+All five generated publishing files and the browser tools match the
+released 0.5.103 VSIX. The repository check and 493 web tests passed in DevQ
+1860. One test requires a case-sensitive filesystem and was skipped on this
+Mac. Hosted GitHub and native Windows acceptance for the patch remain pending.
+
+# Ordinary game keys in browser exports — 2026-12-09
+
+The contract shipped in Mac 0.5.99 and kit 0.5.101 rejected `KeyCode.L` during
+browser attribution. The same checker accepted `KeyCode.R`. This change groups
+81 exact JavaFX key constants in the browser contract. The saved builder inventory
+changes only the contract and generated `builder.json`.
+
+DevQ job 1825 compiled the helpers and Zero UI fixtures with pinned WebFX.
+Job 1829 reran the final Chrome checks with 86 press, hold and release cases,
+covering the 81 constants, four physical aliases and L with Shift held. The
+checks also verified focus traversal, text entry, and clearing input on blur.
+WebKit job 1828 verified L, 4, numpad 3, semicolon, Left arrow, Tab, Shift+Tab,
+and typing in a focused control. The web test suite in job 1830 passed 480 tests.
+The case-sensitive filesystem test was skipped on this Mac. Twelve
+fixture-selection tests and twenty-five API and documentation tests passed.
+Local `/docs` rendered the expanded support and the L and Shift examples.
+
+Job 1831 put Java bindings for L and 4 in a copy of the Zero 0.5.91 Coin Game
+before opening it with the candidate tools. The original tools produced an
+update-required result. After the project tool updater ran, the same Java
+source built with WebFX, and each key collected a coin in Chrome. Both project
+copies retained the exact Java source throughout the update and replay. The
+standard older Coin Game check in job 1832 also passed with the Right arrow
+and restart after the tool update.
+
+The release build retains the exact previously published compatibility
+contract in the tutorial scaffold overlay. All four tutorial digests still
+match their published templates, and the installed browser builder includes
+the expanded key set.
+
+Independent review requested GPT-6.2 Astra at high effort on the patch based on
+`ea6188952`. The final review accepted corrections to the action-key test
+boundary, the blur precondition and the keyboard documentation. Testing used
+local fixtures. The change is pending a release.
+
+# Compact Game Jam calendar in the main card — 2026-12-03
+
+Chrome and WebKit exercised the local Game Jam detail route with fixture data.
+Both confirmed the 1440px desktop layout, 320px reflow, and tap at 390px, in
+the website's light and dark appearances. The checks covered a three-day Jam,
+the December–January split, an intervening month without milestones, the clock
+icon, multiple milestones on one date, Toronto midnight and time formatting,
+today outside the visible months, arrow-key navigation, and Escape dismissal.
+The fixture also verified that a configured late cutoff stays available under
+Theme and rules while the calendar omits it.
+
+DevQ job 1632 passed type checking. The website suite passed 977 tests with
+four skips at concurrency six in job 1635. Job 1636 passed the production
+website build and its TypeScript phase. The build reported file-tracing warnings
+from the unchanged macOS updater.
+
+# Game Jam organizer controls in the card — 2026-12-03
+
+Chrome verified the organizer card at 1200, 390 and 320 CSS pixels. WebKit
+verified 390 and 320 pixels. Browser fixtures covered the owner, maintainer
+and signed-out visitor. The Edit and Play Jams links shared the same desktop
+row. Enter on Edit opened the organizer page, and mobile widths fit the
+viewport in light and dark appearance.
+
+DevQ job 1623 passed website typecheck, the production build and 99 focused
+tests. The tests include count visibility and independent organizer access
+before gallery reveal or during a gallery failure.
+
+Chrome verified the solid Edit fill across all six jam themes. WebKit verified
+the violet card at 320 CSS pixels. White text meets at least 5.19:1 contrast
+against the fill across the six palettes. The website production build passed
+in DevQ job 1624.
+
+# Direct ZeroHub game launch — 2026-12-03
+
+Chrome reproduced the ZeroHub loading document from a live Browse Projects
+card and a live Game Jam card. The same cards opened their GitHub Pages games
+through the local redirect handler with fixture authority and a 1.8-second
+availability delay. Both responses were empty HTTP 302 redirects and both
+games rendered their canvases. A separate same-origin anchor check reached the
+counter callback in Chrome and WebKit. The browser checks used fixture counts.
+
+At 320 CSS pixels in WebKit, the local Next.js recovery page fit the viewport,
+showed the Jam return link and retried the same reference with Enter. The retry
+target met the website's 44 px default. Focused tests covered published and
+maintained Play, Game Jam Play and source, invalid and hidden requests, and
+counter scheduling failure. The browser tools matched the reviewed baseline
+and `origin/main`.
+
+DevQ job 1618 passed website typecheck, the production build, the function
+bundle audit and traced runtime checks. The website suite passed 975 tests
+with four skips. The final assertion-only review delta also passed all 40
+focused tests.
+
+After the same-tab follow-up, Chrome opened fixture-backed games from Browse
+Projects by click and from Jams by Enter. Both used one browser tab and Back
+returned to the respective gallery. The new-tab modifier opened a separate
+Play request, leaving the gallery in its original tab. Focused tests also
+covered the existing new-tab behavior of exact release links. Website
+typecheck passed. DevQ job 1621 passed the production build and 976 website
+tests with four skips using four test workers. An earlier suite run hit a
+Jam Pages binding timeout assertion in unchanged code. Its full test file
+passed in isolation and in the retry.
+
+# ZeroHub homepage and downloads — 2026-12-03
+
+[PR #478](https://github.com/codepetca/zero/pull/478) moves the existing
+gallery to the homepage and gives Mac, Windows and Windows Portable one
+downloads page. The signed-out desktop and mobile browser checks covered
+the headline link, navigation, legacy download bookmarks and portable setup.
+DevQ job 1613 passed website typecheck, the production build, the function
+bundle audit and the traced runtime check.
+
+Independent Astra High review covered the source through `639955444` and
+cleared the fixes through `534083d5d`. The reviewer verified one welcome
+animation across Back and keyboard navigation, no animation with reduced
+motion, visible focus after Next page, and preservation of the selected
+Hub view in the sign-in link. The browser checks used local catalog and
+signed-out session fixtures.
+
+# Game Jam gallery and Play availability — 2026-12-02
+
+Game Jam tests covered 0, 29, 30, 31, 60, 61, and 200 eligible cards, release
+and withdrawal boundaries, old API cursors, and no provider calls for the
+database card projection. The local website and a disposable PostgreSQL
+registry showed 30 and 6 cards from a 36-entry jam. Paging moved keyboard
+focus to the gallery heading. On both Jam and Published Projects cards,
+the main Play overlay was hidden at rest and visible on keyboard focus.
+
+Local browser Play opened a guarded retry page for missing Jam and listing
+fixtures. A reload kept each card visible with its saved retry state.
+Provider fixtures and the disposable health database verified that a fresh
+successful check saved recovery for both publications. PostgreSQL tests
+covered concurrent claims and reversed completion of a successful check and
+a later inconclusive one. The shared browser tools comparison matched
+`origin/main` and the reviewed baseline.
+
+DevQ job 1551 passed website typecheck, 971 website tests (four skips), and
+the Next.js production build. The optional health-store PostgreSQL test ran
+separately and passed. The build reported four file-tracing warnings in the
+existing updater and Jam template code.
+
+The browser run used local desktop IAB and fixture GitHub responses. Live
+Neon/provider latency, physical touch, production configuration, and the
+hosted scheduler remain unverified.
+
+# Game Jam late submissions — 2026-12-01
+
+Local organizer and editor fixtures exercised setting the late date after
+gallery reveal, submitting from a linked project, and rejecting a new build at
+the cutoff. The earlier publish receipt still recovered. Clearing the date
+preserved both entries and resumed winner selection. Both Postgres selector
+fixtures carried the rollout flag to the service and persisted a late date.
+The focused suite passed 267 tests with one skip, and two dedicated selector
+regressions passed separately.
+The broader Jam and publishing suites, website typecheck, and repository check
+passed through DevQ jobs 1512 and 1513. Saved browser tools matched the reviewed
+baseline and `origin/main`. The pinned 0.5.91 Coin Game built and played in
+Chrome with its original saved browser tools. Participation and publish
+admission used local fixture providers.
+
+# Game Jam submission reports — 2026-12-01
+
+The disposable cross-system test accepted repo A, started its analysis,
+accepted repo B as a replacement, and then completed both reports. Each saved
+result kept its own repository and commit. A remained reopenable with its
+original feedback. The same workspace's bound and unbound API read keys
+could not read either Jam report. The test used synthetic GitHub responses.
+
+Focused tests on the current Organizer tools surface also covered organizer
+and maintainer access, distinct historical revisions, reopening after
+cancellation, and the active project name after a rename. Credential setup
+and an authenticated live organizer run are separate rollout steps.
+
+# Project display names — 2026-12-01
+
+56 focused Jam and editor tests passed, including desktop authentication,
+stale name edits, lost-response settlement, republishing, older writer
+compatibility, and verified gallery and winner bindings. The native menu
+test uses the editor command with a stubbed VS Code host.
+
+22 listing and client tests passed using a disposable PostgreSQL instance.
+The additive migration preserved an existing listing's fallback title.
+Concurrent edits from the same baseline accepted one title, and later
+publishes preserved the saved display name. Local Chrome exercised the real
+My Projects page with fixture responses at 390 px. It verified editing,
+keyboard focus, cancellation, stale refresh, and explicit replacement after
+another action refreshed the listing. Website typecheck and browser-tool
+comparison passed. The local change requires the listings migration before
+the website rollout.
+
+# Game Jam visitor and organizer views — 2026-12-01
+
+Local Chrome exercised the built Next.js pages with fixture data. The released
+visitor gallery opened a sample game in a new tab, and the title opened the
+details. The mobile check covered adjacent closing and checkpoint timers,
+receipt display after acceptance, and organizer navigation and access denial.
+
+All 152 focused tests and website typechecking passed. Coverage includes
+schedule ordering and optional checkpoint edits, accepted
+publish history and retries, signed organizer authorization, calendar clock
+boundaries, and exposed or withheld entry states. The desktop join and publish
+tests exercise the existing handoff and submission contract. Browser tools
+matched the reviewed baseline and `origin/main`. Live GitHub Pages and native
+editor publishing were outside this run. The implementation is local.
+
+# Repeat-preview fallback — 2026-12-01
+
+Disposable local Git histories exercised the optional Vercel ignore command from
+the website root. A repeat update limited to the three reviewed GitHub workflows
+returned the skip status. The command requested builds for a first deployment,
+a duplicate SHA, an explicitly requested preview, divergent and shallow history,
+a missing or mismatched branch ref, a fork, a merge, a mixed edit, a rename,
+a site edit followed by a revert, and installer and teaching inputs.
+The CLI evaluated a symlinked entrypoint and built when that path changed.
+The documented dashboard command bypassed repository code for production,
+custom environments, other branches, and missing or mismatched Git metadata.
+Provider Git checkout metadata,
+GitHub check conclusions, alias behavior, manual redeploy, and billed build
+CPU still require the [hosted canary](../website/README.md#repeat-preview-canary).
+
+# Sync problem reporting — 2026-11-30
+
+The registered sidebar Sync and saved-commit Sync commands were exercised with
+the real opted-in reporter and a fake report endpoint. An injected internal
+error in each command sent the existing `sync` / `git` report with an internal
+type-error code and with no raw message, repository URL, or local path. Both
+cases failed on the unpatched source. Tests also exercised the real Git helpers
+through destination checks, push confirmation, and incoming branch updates,
+preserving only the approved diagnostic code across error sanitization. A
+handled network failure and a Source Control handoff preserved Sync context for
+**Report a problem**. No
+production reports were sent. The reported student failure remains unreproduced.
+
+# Game Jam Neon connection timeout — 2026-11-30
+
+The desktop destination regression simulated a 3.5-second Neon acquisition.
+The previous selector returned HTTP 503. The candidate returned the linked Jam
+with submissions open using both the legacy and current desktop queries.
+The fixture uses a test pool and a simulated clock.
+
+Focused Game Jam, authority, Hub listings and editor publishing checks passed
+208 tests with two skips for filesystem behavior and opt-in Postgres. The
+repository check and browser-tool comparisons against the reviewed baseline
+and `origin/main` passed. Live Neon timing and publishing from a previously
+shipped editor remain unverified.
+
+# ZeroHub listing credential recovery — 2026-11-30
+
+Focused editor authentication, publishing, Game Jam and website suites passed
+276 tests with two skips. The separately exercised listing suite passed all
+17 tests against a disposable Postgres instance. Website typecheck and root
+`npm run check` passed. Browser tools matched the reviewed baseline,
+`origin/main`, and the shipped Zero 0.5.93 VSIX.
+
+The tests exercise renewal of an unexpired token after a confirmed rejection,
+the exact same Pages receipt on retry, account changes, cancellation, and a
+queued sign-out between credential capture and sending the request. The
+provider-error test distinguishes invalid tokens from GitHub App authentication
+and throttling responses. Production accepted both newly issued and renewed
+credentials. The Pages proof used the maintainer's live fixture and an in-memory
+test store. Classroom accounts and Windows remain unverified. This change is local.
+
+# Game Jam sign-in progress — 2026-11-30
+
+The registered Game Jam link and Start Page sign-in command were exercised on
+macOS with a stubbed editor and the real loopback listener. A new profile, a
+legacy Zero account and a saved GitHub identity all reached the browser
+handoff. Start Page cancellation closed the listener and kept the linked jam
+open for retry. The original notification could cancel the retried attempt.
+A page refresh could neither discard cancellation of the current attempt nor
+allow an old attempt to cancel a new one.
+
+The production Start Page renderer in the Zero Dev Chromium preview showed
+the waiting message, accepted **Cancel sign-in**, and re-enabled **Connect to
+GitHub** at 320 px with simulated sign-in state. All 215 focused extension
+tests and `npm run check` passed. The full `npm test` suite passed 2,844 tests
+with 155 skips after removing inherited Git configuration overrides from the
+test process.
+
+For the 0.5.94 candidate, regression tests dispatch a click after the jam list
+changes, reject a replay after account eligibility changes, and cancel from a
+replacement Start Page before retrying. The registered command also shows
+its preflight status during a delayed SecretStorage read, then makes Cancel
+available once the browser handoff starts. All 217 focused tests passed.
+Live sign-in with an existing GitHub account on the student's device needs
+separate verification.
+
+# Catalog refresh Blob verification — 2026-11-29
+
+The publisher adapter fixture counted two metadata checks and two delivery
+GETs for an unchanged catalog before the fix. The same refresh now uses one
+metadata check and one GET. A new snapshot still gets a final verification
+before the registry pointer advances. A corrupt snapshot fails verification,
+and a missing snapshot is recreated and verified.
+
+These counts come from the fixture SDK and delivery transport. Live usage
+depends on the active publisher revision and the number of unchanged runs.
+
+# Automatic repair on browser actions — 2026-11-28
+
+On macOS, the registered Export for Web command repaired a disposable Zero
+0.5.91 Coin Game from the published starter after its saved builder README
+was removed. In a stubbed VS Code host the command ran once, saved the prior
+incomplete folder, restored the installed tools and completed a real WebFX
+build. Chrome 158 collected a coin and restarted the game (score 0 → 1 → 0).
+
+All 33 command integration tests passed. They exercise absent and partial
+tools through Run in Browser, Export, Publish, Publish & Open, and the Jam
+destination with simulated GitHub and Jam services. Separate tests cover
+cancellation and publication consent. All 25 builder upgrade and recovery
+tests passed. The candidate's saved browser tool files match the reviewed
+baseline and the shipped 0.5.92 VSIX. Windows and live publication were
+outside this local verification.
+
+The full macOS suite passed 2,839 tests with 155 skips and zero failures.
+The [hosted Windows command log](https://github.com/codepetca/zero/actions/runs/46164885106/job/141040168235)
+also recorded both Jam cases passing. Each restored the expected tools and
+reached Jam confirmation once without a Repair click. Two separate fixture
+teardowns then encountered locked temporary folders. The test now disposes
+the extension before removing the project and retries transient Windows locks.
+
+Independent Terra medium review of `011ddb4e9` found the command paths and
+publication confirmations intact. Sol high filesystem review identified a
+rollback race with a concurrent file edit. The follow-up review of
+`51d58f4a8` verified the fix and its regression test. Interrupted installations
+are retained intact in an ignored recovery folder.
+
+# Older project build and play in CI — 2026-11-28
+
+The macOS run used the checksum-pinned Zero 0.5.91 starter, the shipped Coin
+Game sources, and candidate editor build service at `392b7c96c`. Chrome held
+Right until the score changed from 0 to 1 and clicked Restart to return to 0.
+
+| Local run | Original tools | Second copy |
+| --- | --- | --- |
+| Branch candidate | WebFX build and Chrome play passed | Update unnecessary |
+| Temporary candidate with different browser-builder README bytes and a matching regenerated manifest | Editor required a tool update before compilation | Real updater, WebFX build and Chrome play passed |
+
+Both runs checked the original saved-tool hash. The fixture and changed test
+bundle were disposable. All 33 focused CI and project-builder contract checks
+passed, as did actionlint for the browser workflow. An independent GPT-6.1
+Terra medium review of the implementation found no actionable issues.
+Hosted Linux CI, physical Windows and live publishing were outside these runs.
+
+# Browser tool development check — 2026-11-28
+
+The source assembler produced the same 65 project-builder paths and bytes as the
+installed Zero 0.5.92 VSIX on macOS. The dedicated CI test exercises unchanged,
+added, removed and edited files, a missing change rationale, an intentional
+baseline update, and comparison against a packaged extension. The nine saved
+builder contract tests passed. The change affects development tooling only.
+Hosted CI and student publishing were outside this local verification.
+
+An independent GPT-6.1 Terra medium review of `fb8668083` requested regression
+coverage for the comparison command. The added fixture runs in both the PR
+CI contract step and the normal extension test suite.
+
+# Sidebar during sign-in — 2026-11-27
+
+In isolated Mac VS Code 1.148.0 profiles, both shipped extensions left an
+open Zero project in standard Explorer during sign-in. The behavior also
+reproduced after installing 0.5.91 over 0.5.90 in the same editor profile.
+On shipped 0.5.91,
+**View: Open View** → **Zero 0.5.91** reopened Project and Files while the
+browser sign-in notification was pending. The local patch on the extracted
+0.5.91 extension showed Project and Files before sign-in, while waiting for
+the browser, and after cancellation.
+
+The 136 focused onboarding, sidebar, Start Page, WorkOS and GitHub browser
+tests and `node scripts/check.mjs` passed. The full `npm test` suite passed
+2,815 tests with 155 skips and zero failures. The new test exercises sidebar
+navigation and the native Run guard while first-use sign-in is pending. It
+failed against the previous source because the sidebar was never revealed.
+The packaged 0.5.92 VSIX showed Project and Files before sign-in, during the
+browser wait and after cancellation in an isolated Mac editor. The
+[0.5.92 hosted Windows run](https://github.com/codepetca/zero/actions/runs/46046954607)
+verified Project, Files and Run at all three stages with the provisioned
+editor and exact candidate extension source. A separately test-signed copy
+of the Store candidate passed installation, first run and cleanup. The
+editor trials stopped before completing GitHub sign-in. Physical and
+school-managed Windows devices were outside the trial.
+
+# ZeroHub Java library packages — 2026-11-25
+
+New original current-core extractions use `zero.lib`. The contract tests verify
+that old `zero.contrib` releases keep their IDs, Maven coordinates and artifact
+paths. A managed publication test rejects a package change on the same minor
+line and records the correction. The v2 catalog passed a mixed-release fixture
+with the exact Zero 0.5.87 decoder. The v3 catalog includes both packages.
+
+The four published tutorial scaffold inventories still match their verified
+hashes. Lesson 11 keeps its practice package for the existing saved builder.
+The disposable pilot author project re-extracted Collision Helper 0.2.0 with
+`zero.lib.r1471779330.collision_helper`, passed all three checks and compiled
+under JDK 17. The local withdrawal tests verify exact-key authorization and
+preserve accepted artifact bytes.
+
+[PR #421](https://github.com/codepetca/zero/pull/421) passed all 13 exact-head
+checks before deployment. The [withdrawal run](https://github.com/codepetca/zero/actions/runs/45661227349)
+removed 0.1.0 from browse results and preserved all three verified artifacts.
+The [hosted checker](https://github.com/codepetca/zero/actions/runs/45662300206)
+accepted [issue #422](https://github.com/codepetca/zero/issues/422). The
+[delivery recovery](https://github.com/codepetca/zero/actions/runs/45664685586)
+made 0.2.0 available using the accepted bytes. The exact release appeared in
+ZeroHub, and the v2 catalog excluded the new package. The updated editor
+command, driven with automated prompts, added all three verified artifacts
+to a second project. JDK 17 collision assertions passed. The saved WebFX
+export validated, and Chrome displayed the expected message.
+
+# ZeroHub library request status — 2026-11-25
+
+The regression reproduced the `library-closed` result for a queued library on
+base `b9f22e42e`. With the fix, game and library request tests verify the queued,
+retrying, paused, failed and cancelled results and their messages. All 76 focused
+website sharing, request deadline and Jam route tests passed. GPT-6.2 Astra was
+requested at high reasoning for the independent review of the status and test
+diff. It found no actionable issues and independently passed all 23 request
+tests. Verification was local.
+
+# Current-format ZeroHub library verification — 2026-11-24
+
+GPT-6.2 Astra at high reasoning reviewed the existing checker and publication
+path before implementation. Independent changed-source security and compatibility
+reviews used Astra High and GPT-6.1 Sol High. Follow-up reviews verified strict
+MIT text, worker-side JAR inspection and mixed-catalog isolation fixes.
+
+A disposable current-core project extracted an original MIT-licensed Hit Test
+helper, passed local Check and committed its exact source. The Share editor
+command produced the prefilled form. The Linux ARM64 Docker checker ran all six
+stages against the reviewed Zero core JAR. The managed evidence verifier and
+publisher wrote a schema 2 release to a disposable registry and artifact store.
+GitHub issue and Actions responses were fixtures. A second project verified
+and saved the published dependency and used it in Maven and in a real WebFX
+build. Chrome rendered the expected result. A separate Docker test exercised a
+widget returning `zero.ui.Element` on the JavaFX thread. All 22 checker and
+end-to-end tests passed with JDK 17 and the exact Linux ARM64 image.
+
+Production policy promotion, real GitHub Actions provenance and public catalog
+delivery remain pending the authorized rollout. No new editor installer is part
+of this local proof. See [sharing operations](SHARING-OPERATIONS.md#current-format-rollout).
+
+# Zero 0.5.86 release verification — 2026-11-24
+
+Source PRs [#405](https://github.com/codepetca/zero/pull/405) and
+[#406](https://github.com/codepetca/zero/pull/406) passed all 12 checks. The
+[canonical run](https://github.com/codepetca/zero/actions/runs/45410523444) used
+the release VSIX and the public starter for Project → New and built the native
+and WebFX outputs.
+
+The packaged Mac extension and the [exact Windows Store package](https://github.com/codepetca/zero/actions/runs/45412895310)
+displayed the release version on Start Page. A deliberate native compile error
+produced a source diagnostic and one **Show Problems** action on both systems.
+The Mac action opened the exact error. The Windows trial used a separately
+test-signed MSIX and an isolated editor, with real first-run setup verified.
+Apple notarization, Gatekeeper, the Mac download bytes and the sealed build 85
+appcast were verified independently of the Mac editor exercise.
+
+See the [release ledger](RELEASE-LEDGER.md) for published artifact identities,
+Store distribution evidence and remaining device coverage.
+
+# Starter preparation fallback local checks — 2026-11-24
+
+116 tests pass across `release-review`, `release-publish`, `verify-project-new`,
+`ci-gate` and `ci-scope`; actionlint passes for `release-review.yml`.
+The new synthetic-token cases preserve public identity/tree/size/second-read
+checks and restrict authentication to one retry at fixed public API endpoints.
+The existing publisher tests still require anonymous starter requests.
+Independent source review, exact-head hosted checks and the manual native/WebFX
+replay passed in PR #406 and preparation run 45410523444.
+See [evidence and primary sources](EVIDENCE.md#manual-preparation-starter-api-fallback--2026-11-24).
+
+# Zero 0.5.85 release verification — 2026-11-23
+
+[Source PR #403](https://github.com/codepetca/zero/pull/403) passed all 12 checks.
+The signed, notarized Mac installer provisioned the native editor and a signed-in
+Pages publication completed from that editor. The exact submitted Store package
+passed the hosted repair and fresh browser export on a test-signed copy.
+Package 1.5.85.0 x64 appeared in the Canadian Store catalog. The kit, Mac and
+both Portable releases passed anonymous size and checksum verification. The
+reporting reconciliation and tutorial links were verified in production.
+
+The promotion CI exercises the exact public complete Portable ZIP on hosted
+Windows. Production installer links and signed appcast are checked after merge.
+See the [release ledger](RELEASE-LEDGER.md) for runs, artifact identities and
+device coverage.
+
+# AI triage operational acceptance — 2026-11-19
+
+PR396 merged `8d87dcd3c`; all 12 checks pass on reviewed `398962e8b`.
+Independent initial security/compatibility, targeted correction and cumulative
+integration reviews are clear after one batched fix. Local 37-case validation,
+queued source check, website typecheck/build and actionlint pass. Hosted source,
+real WebFX/browser and Windows installer/Portable lanes pass; see [evidence](EVIDENCE.md).
+
+The four-hour local Codex heartbeat was enabled and read back ACTIVE with the
+reviewed prompt. Production privacy disclosure is live (HTTP200, exact merge's
+READY deployment). Actual post-merge intake/investigation recorded report6 as
+insufficient-evidence, ended the run and left zero active leases, outbox entries
+or proposals. The unchanged expected missing-tooling guard test passes.
+
+This proves intake and a conservative real triage outcome, not a Windows bug
+reproduction, scheduled wake, defect fix or live draft publication. No existing
+issue was edited/closed, and no student project or reporting credential was read.
+The worker remains draft-only and requires Codex/Mac running.
+
+# Zero 0.5.82 release completed — 2026-11-19
+
+Promotion PR393 merged `6638d24d2` after all 12 final-head checks passed.
+Independent promotion reviews and the single fixture correction are clean.
+All kit/native/Portable public assets pass anonymous size/hash checks; the exact
+public complete Portable ZIP passes hosted cold/warm opening. Store submission 17
+is live with the validated 1.5.82.0 package. Installed-VSIX consent/reporting and
+actual hourly recovery are verified. Production deployment `dpl_BqrdVB6pyBEi6fiSG5ZhdENcimGz`
+is READY from the exact merge; live links, public DMG and signed feed match the seal. The AI runner, physical school devices and interactive updater delivery
+remain separate. See [final evidence](EVIDENCE.md) and [release ledger](RELEASE-LEDGER.md).
+
+# Zero 0.5.82 release verification — 2026-11-19
+
+Source PR392 passed all 12 checks; canonical preparation 44550447823 and Windows
+preparation 44550453843 passed. Anonymous downloads verified the three-file kit,
+Mac setup and its two source archives, and the small Portable ZIP. Installed VSIX
+reporting passed its actual editor walkthrough. Complete Portable is public after
+authenticated verification; anonymous ZIP/source-TAR and exact public ZIP
+cold/warm proof are pending. Store submission 17 remains in
+certification. Promotion CI and live website/feed read-back are pending. Physical
+school devices, interactive updater delivery and the AI runner remain separate.
+Detailed artifact identities and proof references are in [the release ledger](RELEASE-LEDGER.md)
+and [evidence](EVIDENCE.md).
+
+# One-time setup choice — 2026-11-19
+
+The revised editor offers explicit public consent once during first-run setup.
+Accepted consent gives silent automatic errors and direct manual submission;
+opted-out manual reports retain confirmation. Workspace values, a local offer
+marker and legacy private settings never grant public permission.115 focused
+cases, source checks, website typecheck and3legal-page cases pass. Actual native
+setup acceptance, reload persistence and direct manual flow are verified against
+the still-disabled service. Native success follows reviewed production deployment.
+
+All Windows/browser/source gates passed at prior head `4f83811f3`; the new consent
+delta requires its own independent review and final CI. See [receipt](EVIDENCE.md#one-time-public-consent-and-silent-reporting--2026-11-19).
+
+# Reporting merge/activation gate — 2026-11-19
+
+Reviewed Windows source `7a929a131`: published assets bind original release source
+and hashes; new candidate parity/compilation remains strict. 24 focused cases,
+actionlint and source checks pass. Two independent full-delta reviewers plus one
+targeted parent-directory correction review are clean. Final hosted CI is pending.
+
+Actual installed VS Code/current extension in a separate walkthrough profile
+verifies the concise public confirmation, Cancel, default-off opt-in and safe
+Retry/Copy fallback while the service is not deployed. Final native success is
+pending production deployment. The reporting Neon project's history window is
+verified at6h; records/public issues have no automatic expiry. See
+[the complete receipt](EVIDENCE.md#windows-reporting-gate-and-native-walkthrough--2026-11-19).
+
+# Reporting live backend acceptance — 2026-11-18
+
+Source `d41f4582bfd09878ecb87a59041e6d127ddd1b0c`: real collector/local HTTP receiver
+with real Neon and GitHub App passes automatic/manual delivery, same-ID dedup,
+recovery, legacy/free-text rejection and privacy-canary exclusion. Two bot-authored
+public test issues are labelled and closed. Read-only health and authenticated
+local reconciliation pass with no pending groups. Independent security/integration
+setup reviews and final Vercel environment isolation verification are clean.
+
+Hosted source and browser checks pass. Windows packaging is blocked by comparing
+the already published 0.5.81 kit to newer PR source; preserve strict verification
+and bind published-artifact checks to its release source. Production collection
+is staged disabled. Native UI, hosted route/scheduler, physical Windows and release
+acceptance remain pending. See [the complete receipt](EVIDENCE.md#reporting-appdatabase-live-acceptance--2026-11-18).
+
+# Reporting integration acceptance — 2026-11-18
+
+Source `118409a91d1f6526802519e1b3bf51d53d9c979b` passes 128 focused cases and
+`npm run check`. Independent targeted integration review is clean, with 32
+reviewer-run cases passing and unchanged public-policy coverage reused.
+[Draft PR386](https://github.com/codepetca/zero/pull/386) is pushed and mergeable;
+full hosted CI started and is pending. Website code retains its prior successful
+typecheck/build coverage. This receipt changes documentation only.
+
+# Public reporting repository — 2026-11-18
+
+GitHub readback verifies `codepetca/zero-reports` is public, numeric ID `1463652567`,
+with issues enabled and README present. Service activation, App credentials and
+live report attribution remain pending. Historical provisioning limits below
+refer to the earlier implementation checkpoint.
+
+# Public structured reporting refinement — 2026-11-18
+
+Owner selected public structured-only issues and a concise user confirmation.
+Schema version 2 rejects legacy requests, free text and extra fields. A separate
+public opt-in and queue prevent private-consent carryover. The server validates
+stored payloads, public visibility and canonical App-bot issue authorship.
+
+Reviewed source `65580f1093661b3d9d62cca4163d99cc3dac2edb` passes all 116
+consolidated schema, reporter, native/browser, onboarding and service cases.
+Actual isolated PostgreSQL and fake GitHub cover provenance, visibility and
+legacy payload checks. Source checks, website typecheck and the current
+production build pass. Independent security and compatibility reviews found no
+actionable blockers in the complete public-policy delta.
+Live GitHub App attribution, repository provisioning, deployment and native
+report-dialog acceptance remain separate. See [the current reporting guide](PROBLEM-REPORTING.md).
+
+# Automatic problem reporting — 2026-11-18
+
+Reviewed source `2aad43a5d4bfe74a886b351a0e301941b4721476`, based on `d098d0d2f`.
+See [operation and activation](PROBLEM-REPORTING.md) and
+[review receipts](EVIDENCE.md#automatic-problem-reporting-implementation--2026-11-18).
+Automatic collection defaults off and requires both the Zero setting and VS Code
+telemetry permission. The service requires a verified private destination and
+explicit server configuration.
+
+| Evidence | Result and limits |
+| --- | --- |
+| Schema, collector, native/browser context and service | All 57 cases are covered on final source or unchanged reviewed code and pass. The collector's final 17-case run includes consent epochs, retry identities and disabled startup. |
+| Service concurrency and failure injection | 7 cases, actual temporary socket-only PostgreSQL, fake GitHub. Includes private destination/permission refusal, delivery ambiguity, orphan recovery rejection and read-only health. |
+| Existing startup behavior | Both affected onboarding cases pass with no default profile write. |
+| Sidebar gallery | 10 cases pass after adding the fixture's report state. Actual browser view shows Report a problem beside local error guidance. |
+| Publishing | New failed-result/browser-open UI cases and actual GitHub conclusion fixture pass. Expected cancelled/action-required/skipped outcomes stay unreported. |
+| Git regressions | All 31 cases across branch-status UI, network-denied cleanup and saved-commit synchronization pass sequentially on final source. |
+| Website suite | 873 passed, 2 timing failures, 3 skipped in the broad run. Both affected unchanged files then pass 37/37. |
+| Source checks and website | Configuration/syntax/local links and typecheck pass. Production build succeeds with both new API routes. Guard-only corrections reuse build coverage with current focused/typecheck evidence. |
+| Broad source run | Interrupted after 25 minutes because it spanned intermediate fixes and remained nongreen. Its failing files were corrected or rerun successfully. No complete green full-source/hosted-CI run is established. |
+| Native and external acceptance | Dedicated source extension host activated. Actual report-dialog walkthrough, physical Windows and live GitHub/App/private service remain unverified. |
+| Independent review | Security and compatibility complete, 5 review turns / 2 correction batches, no remaining source blockers at the reviewed source. |
+
+Source implementation does not activate production collection. The private
+repository/App, dedicated PostgreSQL schema/credentials, scheduler enablement,
+full hosted CI and an authorized editor release remain rollout work. Reports
+carry bounded technical evidence. Java and builder release versions, macOS
+product version and unmarked distributions can remain `unknown`. Initial
+recovery transitions cover matching publishing operations in the same session.
+
 # Verification
+
+## ZeroHub publish guide — 2026-11-17
+
+Local web changes on `6bdcfa7cc` move listing help into **Publish an app** and
+forward the old help URL to the new section. Chromium verified the old URL,
+keyboard focus and 320 px reflow with doubled guide text. Mobile WebKit at
+393 px verified the guide and the sidebar link to **My Projects**. Browser
+checks used a local server with listings enabled and no account credentials.
+TypeScript passed. The website suite passed 823 tests with 3 skipped, and the
+production build passed on retry after Next.js displayed a dependency advisory.
+One independent Terra/medium review (`publish_guide_review`) covered the scoped
+diff and listing feature gate with no actionable findings or fixes.
+
+## Automatic Git commit identity — 2026-11-16
+
+On local base `353707d42`, 85 focused extension tests and 17 generated
+example-project tests passed. The extension tests exercise sign-in with an
+open project, opening a project with a restored session, workspace trust,
+simulation to live, inherited Git settings, an occupied config lock, and
+a real local Git commit using the generated identity. Zero Dev preparation and
+`npm run check` passed. The full repository suite passed with 2,497 passed and
+154 skipped. Physical Windows and live GitHub sign-in and attribution remain
+unverified.
+
+## Restore a saved ZeroHub connection after sign-in — 2026-11-13
+
+On `289c94b80`, the website suite passed with 835 tests passed and 3 skipped.
+The production build, bundle audit, runtime checks and diff check passed.
+Fixtures verify restoration after a three-day break, the original expiry,
+both account checks, browser cookie binding, callback retries, simultaneous
+sign-ins, GitHub token recovery and deletion on sign-out. They use simulated
+WorkOS and GitHub responses. A hosted restore after inactivity remains untested.
+
+## Renewable ZeroHub GitHub connection — 2026-11-13
+
+On `e059077c9`, the website suite passed with 825 tests passed and 3 skipped.
+The production build, bundle audit, runtime trace checks and
+`git diff --check` passed. Redis 7.2.7 verified conditional creation, one
+winner for concurrent replacements, unchanged expiry, and refusal to restore
+a deleted grant. Session tests cover returning after a day, WorkOS session
+mismatch, temporary provider and store failures, sign-out during renewal,
+and a delayed Stars 401 from the previous credential.
+
+Chromium fixtures on the local production build verified that the account menu
+keeps the Zero sign-in visible during a GitHub connection error and returns to
+the GitHub-connected state on retry. Hosted WorkOS and GitHub renewal require
+a live acceptance run after deployment.
+
+For the 180-day cap in `ffda99f70`, TypeScript and 22 focused tests passed.
+The fixture renewed on day 179 and stopped authorizing requests at day 180.
+The production WorkOS session length and inactivity timeout are unverified.
+
+## My Projects account status — 2026-11-12
+
+Local changes on `6bdcfa7cc` share the website account check between the
+header and ZeroHub. TypeScript and 19 focused account and auth tests passed.
+The website suite passed with four test workers (823 passed, 3 skipped) after
+timing failures in the default-concurrency run.
+Chromium fixtures verified navigation to My Projects, signed-out, Zero-only
+and GitHub-connected states, the connection return path, account menu keyboard
+focus, and 320 px reflow. Mobile WebKit emulation verified the Zero-only layout
+in dark mode at 393 px. Independent Terra/medium review found no actionable
+issues in one pass. Browser checks used fixture sessions.
+
+The owner then limited the prompt to My Projects. TypeScript and 70 focused
+account, auth and Jam UI checks passed for the narrowed change. Chromium
+fixtures verified the prompt on My Projects and the previous wording in
+the header and My Libraries. A targeted Terra/medium review found no
+actionable issues.
 
 ## My Projects and My Libraries — 2026-11-10
 
@@ -5887,3 +6672,242 @@ and fsmonitor. Disposable Git tests cover disappearing branch names, incoming
 authority changes, and clean filter suppression. The batch also updates the
 Files and Commit fixtures and the starter’s branch deletion instructions. The
 PR records the corrected head, targeted review and final CI results.
+
+
+## Audit remediation — 2026-11-17
+
+[Plan, review and complete results](FULL-AUDIT-2026-11-17.md#remediation-execution-plan)
+cover eleven locally implemented fixes, preserving the initial dirty checkout.
+Independent fixed-delta Sol/high and Terra/high reviews plus one targeted Sol/high
+correction review are complete; three launches and one fix batch. Effective model
+and token telemetry are unknown.
+
+The full candidate-v1 suite passed 2,462, skipped 154 and failed two published
+scaffold assertions. The preserved baseline passes the 22 tutorial tests. New
+project-owned builder bytes require all four tutorial templates to be republished
+and their actual commit/tree/digest records refreshed under separate owner
+approval; expected hashes were not changed to bypass this gate. Four local drafts
+pass exact source inventory checks. Packaging/release remains blocked.
+
+The integrated four-file reviewed correction passes 106 tests with one
+case-sensitive-filesystem skip. Final configuration/syntax/contracts/documentation
+checks and diff whitespace pass. Website tests pass 828 with three skips;
+typecheck, Next.js 16.4.6 production build, runtime/bundle checks and online
+production audit pass. Zero Dev smoke passes. Fresh reviewed native receipts
+validate against current source for all 194 declarations; the qualified/inherited
+zero-ui fixture passes pinned WebFX/GWT plus actual Chrome, with 37 browser
+declarations covered. Full browser coverage is not claimed. Production Home,
+Tutorials, Docs and ZeroHub pass measured 320 CSS-pixel reflow; API overload search,
+keyboard deep links and Account Escape/focus checks pass.
+
+Full-suite repetition after the bounded correction was not performed; affected
+unit tests and fresh native/browser proof were used. Physical Windows, actual
+VS Code host, authenticated hosted recovery, Postgres concurrency, case-sensitive
+filesystem, other browser engines, zoom, assistive technology and novice
+acceptance remain unverified. No source publication, release or account change
+was performed. Detailed ignored receipts are under
+`.verification/audit-remediation-2026-11-17/`.
+
+
+## Tutorial publication gates cleared — 2026-11-18
+
+Owner-authorized template PRs Greeting9, Study9, Game9 and Pet8 merged. Their
+[canonical records](../teaching/tutorial-templates.json) now identify the actual
+public fixed commits, Git trees and scaffold digests. The coordinator and an
+independent reviewer each fetched anonymous repository metadata and archives;
+all 97 files and executable modes per archive matched the reviewed candidate
+and current generator. Readiness gates were preserved; no local-only digest
+was stamped as publication proof.
+
+Validation: 55 builder tests, 39 tutorial/generator tests and 71 editor/kit tests
+passed, with no failures or skips. `npm run check:tutorial-templates` passes four.
+An actual isolated VSIX was built and its tutorial bundle passes
+`checkPackagedTutorialTemplates`, the same gate called by `verify:kit`.
+The two original full-suite publication failures pass in the affected suite;
+the whole full suite was not rerun after these record/inventory-only updates.
+
+Two initial frozen-diff reviews (Sol/high source safety and Terra/high
+compatibility) and one final Terra/high records/public-provenance review passed
+with no actionable findings. Three launches, zero fix batches; effective model,
+per-turn token and precise attributable elapsed telemetry are unknown. Source
+patches are identical across the four repos and no source changed after review.
+Detailed receipts are ignored under `.verification/tutorial-publication-2026-11-18/`;
+the [execution tracker](FULL-AUDIT-2026-11-17.md#authorized-tutorial-publication--2026-11-18)
+links PRs and preserves the original failures as historical evidence.
+
+These gates establish current tutorial-source publication and packaged payload
+parity. Native editor, physical Windows, authenticated hosted, other-engine,
+zoom/assistive-technology and novice acceptance remain scoped to earlier evidence.
+No new Zero kit/installer or website release was performed; the local Zero
+publication-record edits were not pushed.
+
+
+## Cloud failure remediation and exact local integration — 2026-11-18
+
+The [cloud receipt](FULL-AUDIT-2026-11-17.md#cloud-validation-and-remediation--2026-11-18)
+records source import proof, the one product correction, environment diagnoses,
+review and final check results. The elapsed-deadline correction in
+`website/lib/jam-pages-binding.mjs` preserves caller cancellation precedence and
+source authorization. A deterministic regression and independent fixed-delta
+review pass. The coordinator imported the reviewed production/test patch only
+after matching before hashes, then matched both final hashes to the tested cloud
+candidate. Local related tests pass 42/42, with no skips; the publication gate
+passes all four templates. Other source and preexisting owner changes are preserved.
+
+Final cloud: 2,458 root tests passed/163 skipped, 828 website tests passed/4
+skipped, zero failures. Website typecheck/build/bundle/runtime checks pass. Seven
+native and ten pinned WebFX fixtures pass; actual Chrome main/mobile checks pass
+136 assertions each. Combined source-current evidence covers 388/388 targets with
+zero gaps and was independently rechecked. Publication and actual VSIX tutorial
+payload gates pass four templates; website 16-layout and interaction checks pass.
+
+The initial process/native/compiler/probe issues were resolved in task-local
+runtime setup or external probes without changing source assertions or compatibility
+contracts. Local exact-byte integration reuses the cloud full-suite proof; a second
+complete local run was not performed. Actual physical installations/devices, VS Code
+hosting, authenticated hosted recovery, Postgres concurrency, other browser engines,
+zoom/assistive technology and novice acceptance remain unverified. No new push,
+merge, deployment, release, account/access or saved Default configuration change.
+
+
+## Scoped audit PR integration — 2026-11-18
+
+Owner authorized commit, PR, CI and merge of the reviewed changes while preserving
+unrelated work. Integration uses a separate `codex/zero-audit-remediation` checkout
+at main `8192a7ab7208346d9dbce6746b231fb499b1a48e`. The saved pre-remediation
+baseline defines the reviewed hunk boundary; 55 files include the original audit
+report/receipt and preserved latest-main release-state archive. Original checkout
+file hashes, staging and working status were verified unchanged before commit.
+
+Latest-main Git/publishing changes were retained. The Start Page outcome boundary
+keeps the Get Git recovery action, with an actual-registration regression. Selected
+project saves apply to fresh publishing, while saved-dispatch/recheck/resume flows
+preserve current dirty buffers and the final source-open guard. One bounded
+Sol/high worker integrated the publishing pair; a Terra/high read-only scope
+check identified shared-file and original-audit receipt boundaries. No unrelated
+owner hunk or release record was copied from the dirty checkout.
+
+Pre-review checks passed: 72 onboarding/Start Page, 83 builder/evidence and 67
+website-focused tests; the publishing worker passed 92 with one filesystem skip.
+Website typecheck, all four template publication gates and configuration/syntax/
+command/documentation checks pass. Historical cloud suites remain scoped to their
+recorded candidate; GitHub CI must validate this new integrated head before merge.
+Independent fixed-diff review and CI state are recorded with the PR. No installer,
+kit, website or service release is authorized by source-merge authority.
+
+
+## PR380 review and local candidate correction — 2026-11-18
+
+[PR380](https://github.com/codepetca/zero/pull/380) integrates the scoped audit
+changes onto main `8192a7ab7`. Independent Sol/high correctness and Terra/high
+compatibility reviews covered head `44a4b401b` with no actionable findings. The
+cloud production build of that exact head passed 16 Chrome layouts (Home,
+Tutorials, Docs and Hub; light/dark; 320/1280px), distinct setImage overload
+labels, keyboard destination focus, Account Escape/focus return and navigation.
+Nineteen screenshots were captured; no page errors or horizontal overflow. Hub
+discovery exercised the local 503 retry state, not authenticated hosted success.
+
+Initial Windows CI compared changed builder source against immutable published
+0.5.79 assets and correctly failed kit parity. Following RELEASING, the source
+candidate now uses local/unpublished kit and extension 0.5.80, with the new tag
+and VSIX filename and cleared public URLs, sizes and hashes. Core remains 0.3.0.
+The exact previously published 0.5.79 kit manifest is retained in published-kit.json
+so local-candidate fallback preserves current public downloads and Portable parity.
+The installer and Portable publication records and README download remain unchanged. Getting Started and starter README use
+version-independent VSIX instructions already. This correction builds source
+candidates; it does not publish a kit, installer or website.
+
+The PR records final targeted review, check runs and merge state. Initial browser
+compatibility CI passed. Prior cloud full-suite results retain their original
+source scope. Current source integration, package parity, release contracts and
+publication gates are checked separately. The original checkout remains untouched;
+all commits and generated outputs belong to the isolated PR worktree.
+
+
+## Full0.5.80 release — 2026-11-18
+
+The [release ledger](RELEASE-LEDGER.md#zero-0580--2026-11-18) records the exact
+source, manual preparation44339762972, starterPR6, kitPR382, native notarization,
+artifact measurements, independent reviews and acceptance limits. [PR383](https://github.com/codepetca/zero/pull/383)
+promotes the independently verified native/feed/Portable records and current
+starter/public-kit fallback. Only the fallback fixture's exact immutable values
+change; no production implementation or key changes. The signed appcast is copied
+byte for byte from the sealed candidate.868 local website tests pass with3 skips;
+typecheck, production build and11 focused published-download tests pass.
+
+The kit, native and small Portable public downloads match their measured bytes. Complete Portable draft downloads are checked against all five sealed files. Final acceptance on the promotion PR additionally requires all five anonymous downloads, the exact-ZIP Windows cold/warm trial and live download/feed read-back.
+
+The PR is authoritative for its final head, CI, hosted Windows cold/warm trial and
+merge. Source-only checks do not establish physical school-device acceptance,
+interactive Sparkle upgrade, authenticated student publication or Store delivery.
+Original owner checkout files/staging remain preserved. Bulky evidence remains
+ignored under `.verification/release-080/`.
+
+## Browser tools update — 2026-11-18
+
+Explicit browser export/publish can now confirm a `.zero-build`-only update rather
+than failing at the installed-builder hash gate. Full project update/recovery stays
+disabled. Source checks cover cancellation, trust loss, incomplete recovery,
+customized core/source/assets preservation, exact old-builder backup, missing
+tooling and prompt-free reuse after updating. Browser actions no longer require
+a full core update plan.
+
+`node --test extension/test/mandatory-browser-update.test.js
+extension/test/project-builder-upgrade.test.js extension/test/project-builder.test.js
+extension/test/web-publish-ui.test.js extension/test/project-update.test.js`:
+151 passed, 14 intentionally skipped full-update tests, zero failures.
+`git diff --check` passed. A subsequent actual Mac Zero Dev walkthrough used the
+published 0.5.79 starter: confirmation, old-tool backup, real WebFX/GWT build,
+**Export ready**, and **Hello, world!** in the embedded preview all passed.
+The 65 backed-up builder files and 158 untouched project files were compared with
+the published ZIP. Focused update/diagnostic tests passed 25; publish/export tests
+passed 105 with one skip. `npm run check` passed. Physical Windows acceptance and
+authenticated student publication remain untested. No release of this fix was
+performed.
+
+## Windows Portable Java prompt — 2026-11-26
+
+The public 0.5.89 Complete ZIP pairs Java 21 with Red Hat's universal Java
+extension 1.57.0, which requires Java 25 to start its language server.
+Portable now pins universal extension 1.56.0 and sets its experimental
+Java 25 compiler option to off in the isolated editor profile.
+
+The .NET Framework harnesses passed under Mono, including fresh and returning
+Portable profiles and preservation of an unrelated editor preference. Nine
+Portable release and download tests passed. The downloaded universal VSIX
+matched its pinned size and SHA-256. An isolated VS Code 1.148.0 profile on
+macOS replaced the real 1.57.0 VSIX with 1.56.0 using the launcher's CLI
+arguments. The actual 1.56.0 language server returned LSP initialization
+capabilities on Java 21 on macOS. The local Complete ZIP candidate was built
+from the verified public kit with the corrected launcher and VSIX. Its
+archive integrity and SHA-256 checks passed.
+
+Independent GPT-6.1 Terra review found no definite launcher issue and noted
+that the added Windows cold/warm probe observes the bundled JDK starting the
+language server. PowerShell parsed the probe locally. The actual Windows
+editor prompt and existing Windows profile migration still need Windows
+verification before publication.
+
+## Browse Projects verified directory — 2026-12-08
+
+Source revision `2b4056180` renders the first Browse Projects page from recent
+verified records behind `ZERO_HUB_PROJECT_DIRECTORY_ENABLED`. The response reads
+current Jam holds and listing membership. Cold pages wait for background
+verification. Repository and report links confirm the current destination on use.
+The [website rollout procedure](../website/README.md#browse-projects-directory)
+records the database migration, grants, expiry and rollback flag.
+
+Local Chrome exercised cold loading, warm server-rendered cards with the live
+request held open, navigation from Libraries, search beyond the first page,
+Next page, and a guarded GitHub source redirect. Three warm requests with 24
+cards from a disposable Postgres database and fixture providers took 10.9–13.2 ms.
+These timings cover only the local endpoint. A separate Postgres test verified
+late-success fencing and detection of an overlapping listing owner.
+
+Website checks passed with 1,001 tests passed and six opt-in tests skipped.
+Production build, function runtime verification and bundle audit passed. GPT-6.1
+Sol at high effort passed the compatibility review. GPT-6.2 Astra at high effort
+found visibility and refresh issues. Corrections covered stored denials,
+repository reassignment, overlapping owners, browser expiry, separate admission,
+and preserving denials during pending checks. The targeted delta review passed
+at `2b4056180`. Production migration and activation are pending.

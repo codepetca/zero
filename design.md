@@ -8,6 +8,21 @@ in [Product](docs/PRODUCT.md), and commands in [Development](docs/DEVELOPMENT.md
 
 ## Current interaction rules
 
+Owner browser repair refinement, 2026-11-28. An explicit Browser Run, Export,
+Publish, or Publish to Jam restores missing bundled project tools and continues
+the same action. Show progress and recovery guidance in the existing feedback
+area. Keep **Repair and continue** available when enabling browser checks.
+A change to a complete browser toolset still requires explicit confirmation.
+
+Owner reporting refinement, 2026-11-26. Place the Terms, Privacy Notice and
+checked public-reporting checkbox on the first Start Page. **Start building**
+saves the selection, which carries across updates. Closing the page saves no
+choice. Keep sidebar errors concise with **Show Problems** or **Repair and
+continue** when relevant. Keep **Report a problem** in the Zero sidebar menu. With reporting
+enabled, eligible reports send silently and manual reports send directly.
+A one-off manual report still asks before sending when automatic reporting is
+off. Public reports contain structured technical data only.
+
 Owner header refinement, 2026-11-10. Show **Beta** as plain text beside the
 Zero wordmark, with a full click and tap target and visible keyboard focus.
 
@@ -22,10 +37,21 @@ Under **Jams**, show **How jams work** to everyone and **Create a jam** only to
 accounts with hosting access. Keep the sidebar free of the discovery blurb.
 Put **My Projects** under **Projects** and **My Libraries** under **Libraries**.
 
+Owner ZeroHub refinement, 2026-11-17. Put **How app listings work** in the
+**Publish an app** guide, with **My Projects** available from the sidebar.
+
 Owner ZeroHub sidebar approval, 2026-11-10. Use the Soft highlight design.
 Submenu links have no underline, and the current row has a subtle accent fill.
 Put **Share a game** under **Projects** and **Share a library** and
 **Requests and results** under **Libraries**.
+
+Owner ZeroHub grid approval, 2026-11-10. Use the Compact grid when the
+sidebar and Projects pane sit side by side. Keep the square previews and
+existing control sizes. Keep the roomier cards on narrow screens.
+
+Owner text overflow refinement. Fade horizontally clipped titles and labels
+in Zero's own UI. Keep the full text available to assistive technology and
+through existing tooltips or details.
 
 Owner wording refinement, 2026-11-10. Call published work in ZeroHub **apps**
 in listing controls. Use **app listing** where the copy needs to
@@ -92,6 +118,13 @@ when there are supported saved changes. Right-click an unstaged modified file
 for **Discard File Changes…**. Open Source Control, Refresh, Show All Project
 Files and Collapse All belong in the three-dot menu.
 
+Owner Files refinement, 2026-11-16. Clicking a file opens it in the regular
+editor, including when it has changes. Right-click a modified file and choose
+**Compare with Last Commit** to review its changes.
+
+Owner Files refinement, 2026-11-17. Keep **Show All Project Files** in the Files
+three-dot menu only.
+
 Owner naming refinement,2026-10-26: show `java` and `resources` in the student
 project tree and destination prompts, matching the real folder basenames. Keep
 Libraries and its grouping unchanged.
@@ -111,7 +144,8 @@ when adding features; a new feature does not reset the agreed interaction style.
 - Use one primary **Run**/**Stop** button. It offers Stop while queued, checking,
   compiling or running; show disabled **Stopping…** until owned work settles.
   A connected, ready project adds an adjacent **Run options** arrow with
-  **Publish & open app**. The main click still runs locally; disable the publishing
+  **Publish & open app** or **Publish to Jam** for a linked Game Jam repository.
+  The main click still runs locally; disable the publishing
   dropdown while running or stopping. Mac 0.5.34 includes this split control.
   Failures and closing the native JavaFX window return to Run. Preserve explicit
   Run App/Stop App palette commands and existing cancellation/generation guards.
@@ -121,6 +155,8 @@ when adding features; a new feature does not reset the agreed interaction style.
   retain browser compatibility checks and production compilation; explicit export
   preview remains available. Mac 0.5.34 ships native Run; earlier
   downloads retain their bundled Run behavior.
+  When the Java extension offers **Run Java** for the project's app entry
+  point, it uses the same Zero run action.
 - Keep a native **Zero** status-bar action in Zero windows so students can
   return from Source Control or other panels to Explorer and the Zero controls.
   It is navigation only, available independently of sign-in or busy work.
@@ -139,16 +175,41 @@ when adding features; a new feature does not reset the agreed interaction style.
   instead of copying its styles. Record repeated patterns in
   [editor components](design/EDITOR-COMPONENTS.md) and compare actual renderer
   states in the local `/components` prototype before introducing a new variant.
-- The **Zero Start Page** owns onboarding: a direct **Zero Docs** button opens
-  the latest lessons without sign-in. A separate GitHub sign-in action and
+- The **Zero Start Page** owns onboarding. **Zero Web** opens the latest
+  lessons after connecting GitHub. **Sign in to Zero** and
   **Project ▾ → New / Clone / Open** support project work. Students use Project
   → New and follow the lesson’s starting code; there is no tutorial scaffold button.
   Show the page automatically in an empty Zero window; preserve existing editors
   and restore its native editor tab. Reopen it through **Zero: Start Page** or the
-  sidebar’s **⋯ → Start Page**. Keep local opening available without GitHub.
-- On the Start Page, ready GitHub access is one line: **GitHub · username**.
-  Signed out shows **Sign in to GitHub**. Keep checking, setup and error guidance
-  visible when action is needed; omit the routine Ready to start line.
+  sidebar’s **⋯ → Start Page**.
+- The Start Page heading shows the Zero mark and **Zero**, with the **Zero Web**
+  open-in-browser icon beside the title. Show the installed Zero version below
+  the title. On distributions with a native updater, place **Check for updates**
+  beside the version as a text button after first-time setup (owner direction,
+  2026-11-27). Below the version row, show the profile icon and GitHub username
+  without an `@` prefix when connected. Include the version in the native Zero
+  sidebar title.
+  Use the profile icon inside **Sign in to Zero** and **Connect to GitHub**.
+  Show **Connect to GitHub** when Zero has saved sign-in and GitHub is
+  disconnected. Disable **Zero Web** and **Project** until GitHub is connected.
+  Keep **Install Zero for GitHub** and permission recovery contextual to
+  repository access. Keep checking and errors visible when action is needed.
+  Omit the routine Ready to start line.
+- Game Jam joining starts on the website with **Open in Zero** or in
+  **Open Game Jams** on the Start Page. Students can also use
+  **Project → Join a Game Jam**. A shaded panel on the Start Page groups the full
+  rules and eligibility, registration and submission deadlines, and the next
+  action. Show **Manage projects** for a registered student, and
+  **Continue joining** for a new participant. Joining opens the project picker
+  with **New project** first and **Use an existing repository** second. The website directs
+  students to this action. Zero saves the repository to the jam registration
+  and opens the project. An existing repository opens from a matching local
+  checkout or offers **Clone & open** when no checkout is known.
+  The linked project’s existing Run menu action reads **Publish to Jam**.
+  It publishes to GitHub Pages and submits the verified build to the jam.
+  If several jams share the same project, the student chooses a destination
+  before confirming. **Leave Game Jam** is a confirmed action in project
+  management. The confirmation explains entry withdrawal and rejoining.
 - The sidebar is for project development: Run/Stop, native Explorer, contextual repository
   and branch actions, Commit & push, Merge to main and ZeroHub. Empty controls
   offer Open Start Page alongside the Project header menu. A local project needing cloud setup offers GitHub
@@ -171,6 +232,8 @@ when adding features; a new feature does not reset the agreed interaction style.
   it never clones another copy. Repository discovery loads in the background and
   preserves local choices when offline or cancelled. Remember at most 20 projects
   per numeric GitHub account, excluding the bundled setup project.
+  Show **Game Jam** on recent repositories with a known jam link in the
+  Start Page and GitHub picker. Keep the recent order and open behavior.
   Zero's explicit clone commands use its guarded GitHub App
   transport and a fresh destination. General Source Control and terminal network
   commands do not automatically share Zero's authentication.
@@ -187,10 +250,18 @@ when adding features; a new feature does not reset the agreed interaction style.
   Show the current repository and branch beside the commit message input.
 - Merge keeps the feature branch locally and on GitHub. On main, the branch
   menu offers **Delete merged local branch…** as a separate action.
-- First publication, or a changed publishing destination, gets one short warning:
-  **“Your app and included assets will be public.”** Show the destination.
-  Do not ask again after setup/upload or for routine updates to the same site.
-  Keep native authorization, account, destination, source and conflict checks.
+- Use one **Publish details** screen from **Publish & open app** and **Publish to
+  Jam**. Show the public destination, repository and branch, one editable name
+  and the cover preview. Include the public visibility warning, workflow sync
+  when required, and replacement when the publication can affect an existing
+  app or Jam entry. Jam review also shows the named Jam, rules and eligibility.
+  Use one final **Publish publicly** or **Publish to [Jam]** action in this
+  screen. Keep separate GitHub permission grants, existing publishing file
+  upgrade review, and account, destination, source and conflict checks.
+  Prefill a readable name from the repository slug and the same generated pixel
+  art as ZeroHub for a new project. **Choose screenshot…** adds a square PNG
+  and **Use default image** restores the pixel art. Commit and sync changed
+  settings to the student's repository on publication.
 - Show routine success in the sidebar, without success popups. Use brief results
   such as **“Pushed to main”**, **“Merged to main”**, **“App published”**,
   **“Export ready”**, **“ZIP saved”** and **“App running”**. Keep relevant branch
@@ -199,6 +270,14 @@ when adding features; a new feature does not reset the agreed interaction style.
   include the next step: for example, **“Branch updated. Run App, then Merge to
   main.”** or **“Choose a merged local branch to delete”**. A concise
   message must still describe the actual outcome accurately.
+- In publishing feedback, offer the next relevant action, such as **Check
+  deployment**, **Check upload**, **Recheck GitHub permissions**, **Open GitHub run**, **Retry
+  publishing**, or **Retry submission**. When an upload stops before deployment
+  and Zero has cleaned up the temporary bundle, say that the project is saved
+  on GitHub. Show when the public build is verified, including during browser
+  handoff. After ZeroJams accepts the submission, show **View submission** and
+  **Open game** in the feedback. Opening the browser is a separate action for
+  Jam entries.
 - Keep **Publish & open app** in Run options and **Preview export / Save ZIP /
   Share export** for completed exports. The browser address shares the app; saved-link
   palette commands remain available without duplicate sidebar or overflow controls.
@@ -212,6 +291,29 @@ These are student-product interaction decisions. They do not authorize agent
 pushes, merges to the integration branch, public publication, releases or account
 changes. Ordinary Java, explicit object updates, student-owned repositories and
 separate Pika submission remain the product baseline.
+
+## One Zero sign-in — owner decision, 2026-11-11
+
+Use **Sign in to Zero** for account entry in the managed desktop and website
+flows. GitHub remains the identity provider. One explicit desktop sign-in
+uses the GitHub App grant from the WorkOS exchange and checks it before saving
+the expiring GitHub credentials. Repository installation and repository
+selection remain separate, explicit decisions. Keep signed-in status compact.
+Signing out of the editor clears the account and GitHub session while
+preserving established offline access to local projects. Web browsing,
+downloads, lessons and Play remain public. Browser and editor sessions are
+stored separately.
+
+Owner clarification, 2026-11-12. In My Projects, show **Signed in to Zero.**
+when the website confirms the Zero session and GitHub access is missing.
+Put **Connect to GitHub** below the status when the connection is available.
+Show the GitHub handle and the user's app listings once GitHub is connected.
+
+The desktop browser return centers **Return to Zero** with the Zero mark
+immediately before **Zero**. The page tells students to close the tab and
+check the app as sign-in finishes. Cancellation and errors use the same
+layout and direct students back to the app to try again. Browser pages follow
+the browser’s light or dark preference.
 
 ## Shared GitHub identity — owner decision, 2026-10-18
 
@@ -286,8 +388,11 @@ current task's content visually prominent.
 | API reference | Category titles scroll away; each method name sticks through its own details. |
 | Learning and documentation | Tutorials are the single learning path; Docs is the API reference. Explain startup, appearance, objects and screen flow in the relevant lessons. Keep setup help and teacher material separate, and maintainer records in the repository. |
 | Scrollbars | Transparent tracks matching the surrounding background, with thin muted thumbs. |
-| Website title | Use the approved icon followed by outlined lowercase zero as one SVG image. Dark mode uses the light-purple accent icon without a background and white lettering. |
-| ZeroHub Projects | One square with title over a contrasting image header and long-text fade; muted unconfirmed previews; stars/flag/author at the bottom. Reveal description on hover/focus with a title toggle for touch. Preserve readable content when text is enlarged. |
+| Website title | Use the approved theme-aware Zero icon followed by lowercase **zerohub** as one word and the existing Beta control. |
+| ZeroHub Projects | Square previews with a contrasting top row and a fade for long titles. Play counts sit at the top right. Select the title to open project details. Leave the bottom of the preview clear. Mute previews that cannot be played. Owner refinement, 2026-11-24. |
+| ZeroHub Play overlay | Published Projects and Game Jam cards expose Play on thumbnail hover and keyboard focus, with Play visible on touch. Game Jam paging shows the entry range and up to 30 eligible games per page. |
+| ZeroHub Play | Play in Browse Projects and the Jam gallery opens in the current tab. Browser Back returns to the gallery. Owner decision, 2026-12-03. |
+| Game Jam organizer controls | Center **Play Jams** below the jam description when the gallery is open. Organizers see the pencil **Edit** button below it, or on its own before the gallery opens. Give **Edit** a solid fill using the jam theme. Center organizer counts beneath the buttons on the jam background. Owner refinement. |
 | Website account | The header shows a GitHub avatar when signed in. Match the visible avatar to the height of the Zero mark and keep a 44 px click and tap target (2026-11-10). Its dropdown holds sign-out and appearance settings. |
 | Themes | Apply the same choices in light and dark; the root page follows the selected theme too. |
 
@@ -296,7 +401,7 @@ focus and ordinary scrolling usable. See the dated corrections below for details
 
 | Surface | Status |
 | --- | --- |
-| Home page with app header, Learn to Build, Starting from zero, a short description and Mac/Windows downloads | Copy updated by the owner 2026-11-10. GitHub welcome belongs in desktop Zero. |
+| ZeroHub home, shared headline and unified Downloads | Owner-approved 2026-12-03. Home opens Projects. The purple **zero** link opens Downloads. |
 | Shared Learn/downloads design in light and dark | Owner-approved 2026-10-13; applies to the tutorial reader and Downloads. |
 | Minimal editor sidebar in light and dark | Owner-approved 2026-10-13: one Run/Stop, GitHub and ZeroHub view; idle status hidden; Sign in/username; New branch; Tutorials/Setup overflow. Native VS Code adaptation remains required. |
 | Docs reader | Owner-approved 2026-10-14 API mock: method/category sidebar, search and concise entries; preserve current shared navigation, themes and code copying. Setup and longer guides stay linked. |
@@ -346,19 +451,15 @@ those roles to each surface. The approved dark companion applies to Home, Learn 
 
 ## Surface adaptations and review scope
 
-Home uses the shared app header above **Learn to Build**, **Starting from zero**,
-the short product description and the two direct platform buttons, **Get Zero for
-Mac Silicon** and **Get Zero for Windows**. GitHub connection is handled
-by the downloaded app's native welcome, using Zero's GitHub App connection and
-GitHub's device-code/consent flow after activation.
-It uses the centered full-viewport layout and shared appearance toggle. Tutorials opens
-lesson 0 directly with the complete lesson sidebar and a reading pane. The owner
-removed the overview landing on 2026-10-13. The separate Download page offers
-**Download for Mac Silicon** above the Windows complete-kit ZIP/manual-setup action.
-Center the heading and stacked buttons within the available page area. Do not
-invent availability, offer an unpublished Windows EXE, add Linux support, or add
-long instructions to the download controls. Release metadata remains
-the authority for actual downloads.
+Home uses the existing Projects gallery and shared Account menu. Show
+**Learn to build from zero** above Projects, Libraries and Jams, with the purple
+**zero** link opening Downloads. Keep the existing Play overlay and compact
+desktop gallery. At narrow widths put the available Hub sections in one row
+with icons and show the selected group's options below it. The unified
+Downloads page groups Mac, Windows and Windows Portable in one list and puts
+the portable setup instructions under a disclosure. Published release metadata
+governs availability. GitHub connection also remains available in the desktop
+welcome. Tutorials opens lesson 0 directly with its lesson sidebar.
 
 The editor adapts shared hierarchy and roles through VS Code theme variables and
 supported extension APIs. Honor user-selected light, dark and high-contrast
@@ -377,13 +478,20 @@ states in the playground or real host. Record actual keyboard, responsive,
 theme and operating-system coverage before implementation acceptance. Screenshots
 and browser fixtures do not substitute for native/editor verification.
 
-## Download page — owner correction, 2026-10-13
+## Download page — owner update, 2026-11-14
 
-Platform downloads live on `/downloads`, separate from Tutorials (`/learn`).
-Download is a regular navigation item with the same spacing and current-page
-indicator as the other pages, without a divider or special emphasis. Both pages
-retain the approved shared light/dark themes. Landing Download Zero and fallback
-links open the Download page. Old `/learn#downloads` links redirect for compatibility.
+Restore `/downloads` to give the Windows portable school pilot its own entry
+alongside the regular platform downloads. Keep the existing Home download
+actions and reuse their layout, buttons and theme on the separate page.
+The pilot entry reflects the artifact's current availability.
+
+### Historical download routing — 2026-11-11
+
+Platform downloads live on Home (`/`), separate from Tutorials (`/learn`). The
+separate `/downloads` page is removed because Home already offers the same
+buttons; `/downloads` permanently redirects to Home. Fallback download links and
+old `/learn#downloads` links also open Home. Both pages retain the approved
+shared light/dark themes.
 Verified platform availability and frozen release bytes remain unchanged.
 
 ## Header theme control — owner correction, 2026-10-13

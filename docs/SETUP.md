@@ -30,10 +30,10 @@ The Codepet Zero GitHub App is registered under `codepetca`, with public IDs
 pinned in source. Students approve access on GitHub. See
 [the identity plan](ZERO-IDENTITY-PLAN.md) for account and permission details.
 
-The Project dropdown offers New, Clone, and Open. In current local source, the
-Start Page’s **Zero Docs** button opens the latest lessons without creating a
-project or signing in. **Project → New** begins project setup. Published downloads
-retain their bundled controls.
+In current local source, connect GitHub to enable the **Zero Web** icon beside
+the Start Page title and the **Project** dropdown. **Zero Web** opens the latest lessons and
+**Project → New** begins project setup. Published downloads retain their bundled
+controls.
 
 Opening a project keeps the Zero Start Page tab available in the same window.
 Return to that tab to choose another project or tutorial.
@@ -59,8 +59,9 @@ before starting a tutorial project: student-owned verified account, Git 2.31+, s
 GitHub device sign-in and compiler-download access, awareness that repositories
 created through Zero are public, and reviewer access where needed. Keep secrets and
 private files out of those repositories. Existing or GitHub-created private repositories
-can grant collaborator access to the intended reviewer. Configure a per-repository commit identity that follows school policy;
-copy the exact GitHub `noreply` email when using email privacy. Publishing remains
+can grant collaborator access to the intended reviewer. After sign-in, Zero fills
+missing commit identity settings in the trusted project with your GitHub username
+and `noreply` email. Use an identity that follows school policy. Publishing remains
 optional and public, and private-repository Pages eligibility depends on the plan.
 No paid plan is required for tutorial work.
 
@@ -72,7 +73,7 @@ explicit project commands create repositories only after collecting the choices 
 
 ## Start a tutorial or project
 
-On the **Zero Start Page**, follow: **Sign in to GitHub**, then
+On the **Zero Start Page**, follow: **Sign in to Zero**, then
 **Install Zero for GitHub** if requested, then **Project → New**.
 Sign-in opens GitHub in your browser and returns to Zero. After sign-in,
 Zero checks App access for repository creation and contents writing; the check is
@@ -159,7 +160,8 @@ a bad JAVA_HOME must not be hidden by a working PATH installation. The new nativ
 Mac launcher explicitly selects Zero’s private JDK only for its own editor and
 child processes; it does not repair or change the system JAVA_HOME.
 Git 2.31+ is required before starting a tutorial project because the lessons use real
-uploads. Troubleshooting includes Git in tutorial Run readiness; ordinary local apps
+uploads. The Windows launcher prepares a verified private copy when a compatible
+installation is unavailable. Troubleshooting includes Git in tutorial Run readiness; ordinary local apps
 can run without Git. Java editor support and the debugger are checked in the
 active VS Code profile; debugger absence does not block Run App. Installed
 extensions in another profile do not satisfy this check.
@@ -177,8 +179,8 @@ execute permission; re-extract the complete kit or follow the reported local
 permission repair guidance. Checks do not execute the project's Maven build.
 
 Before starting a tutorial project, students complete the GitHub account, school access
-and privacy steps, then create and clone their own tutorial repository. In that
-clone, configure a Git identity that follows school policy before the first upload.
+and privacy steps, then create and clone their own tutorial repository. After
+GitHub sign-in, Zero fills any missing Git name or email in the trusted repository.
 After cloning and caching the build tools, local Run works offline
 without an active GitHub session; uploads require sign-in and internet access.
 GitHub actions default to live. Check your work before choosing an action;

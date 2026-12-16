@@ -39,23 +39,29 @@ export function Downloads()`);
   const {Downloads, DownloadRequirements} = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
   return renderToStaticMarkup(createElement(requirements ? DownloadRequirements : Downloads));
 }
-test('fallback preserves exact published versions, filenames, digests and explicit URLs', () => {
+test('fallback accepts verified assets with exact versioned URLs', () => {
   validateManifest(current);
   assert.equal(validatePublishedKit(fallback, current), fallback);
-  assert.equal(fallback.kitVersion, '0.5.68');
-  for (const [key, size, sha256, filename] of [
-    ['kit',5028352,'77d381dd68aeb60d3fa3095eeef05c3186f3536e516ca9a78df9492e30585111','zero-bootstrap.zip'],
-    ['starter',2773776,'816a5cd27e69832a7bd3d1541eac9c9fa047867868553ca03970be2e3431b183','zero-starter.zip'],
-    ['extension',2247921,'ffa52cee382bb4b51ea17fb0bfd61c1817f8b4677af5ba115f087d4e2cab85e5','zero-0.5.68.vsix']]) {
-    assert.equal(fallback.assets[key].filename,filename);
-    assert.equal(fallback.assets[key].size,size);
-    assert.equal(fallback.assets[key].sha256,sha256);
-    assert.equal(releaseAssetHref(fallback,key),`https://github.com/codepetca/zero/releases/download/v0.5.68/${filename}`);
+  for (const [key, filename] of [
+    ['kit', 'zero-bootstrap.zip'],
+    ['starter', 'zero-starter.zip'],
+    ['extension', `zero-${fallback.kitVersion}.vsix`],
+  ]) {
+    assert.equal(fallback.assets[key].filename, filename);
+    assert.equal(
+      releaseAssetHref(fallback, key),
+      `https://github.com/codepetca/zero/releases/download/v${fallback.kitVersion}/${filename}`,
+    );
   }
-  assert.equal(validatePublishedKit(null,current),null);
-  assert.throws(() => validatePublishedKit(current,current), /must be published/);
-  assert.throws(() => validatePublishedKit(fallback,{...current,kitVersion:'0.5.2'}), /newer/);
-  assert.throws(() => validatePublishedKit({...fallback,assets:{...fallback.assets,kit:{...fallback.assets.kit,sha256:undefined}}},current), /digest/);
+  assert.equal(validatePublishedKit(null, current), null);
+  assert.throws(() => validatePublishedKit(current, current), /must be published/);
+  assert.throws(() => validatePublishedKit(fallback, {...current, kitVersion: '0.0.0'}), /newer/);
+
+  for (const invalid of [{sha256: undefined}, {size: 0}, {url: undefined}, {url: '/download/kit'}]) {
+    const manifest = structuredClone(fallback);
+    Object.assign(manifest.assets.kit, invalid);
+    assert.throws(() => validatePublishedKit(manifest, current), /explicit versioned URL and verified digest\/size/);
+  }
 });
 test('current publication and explicit local preview take precedence, hosted flags use public fallback', () => {
   assert.equal(availableKitRelease(current,fallback),fallback);
@@ -71,7 +77,7 @@ test('current publication and explicit local preview take precedence, hosted fla
   assert.equal(availableKitRelease(published,fallback),published);
   assert.equal(availableKitRelease(published,fallback,true),published);
   assert.equal(availableKitRelease(current,fallback,localDownloadsAllowed({ZERO_LOCAL_DOWNLOADS:'1',VERCEL:'1'})),fallback);
-  assert.equal(landingDownloadHref(releaseAssetHref(fallback,'kit'),native),'/downloads');
+  assert.equal(landingDownloadHref(releaseAssetHref(fallback,'kit'),native),'/');
 });
 test('downloads offer the Microsoft Store listing and Mac download', async () => {
   const publishedNative={...native,publication:{...native.publication,status:'published'},asset:{...native.asset,url:`https://github.com/codepetca/zero/releases/download/${native.publication.tag}/${native.asset.filename}`}};
@@ -83,7 +89,7 @@ test('downloads offer the Microsoft Store listing and Mac download', async () =>
   assert.doesNotMatch(html,/Manual setup \(ZIP\)/);
   assert.equal((html.match(/<a class="button /g)||[]).length,2);
   assert.doesNotMatch(html,/Download for Windows \(unsigned\)|href="\/(privacy|terms)"|download-legal/);
-  assert.equal(landingDownloadHref(fallback.assets.kit.url,publishedNative),'/downloads');
+  assert.equal(landingDownloadHref(fallback.assets.kit.url,publishedNative),'/');
 });
 test('Store link is available independently of local or published kit', async () => {
   const local=await render(current,fallback,native,true);
@@ -102,8 +108,8 @@ test('hosted starter and setup share download-aware guidance rather than package
   assert.match(prepare,/setup: "docs\/GETTING-STARTED\.md"/);
   assert.match(prepare,/starter: "docs\/GETTING-STARTED\.md"/);
   const guide=await readFile(new URL('../../docs/GETTING-STARTED.md',import.meta.url),'utf8');
-  assert.match(guide,/\[downloads page\]\(https:\/\/zero\.codepet\.ca\/downloads\)/);
-  assert.match(guide,/\*\*Zero Docs\*\*/);
+  assert.match(guide,/\]\(https:\/\/zero\.codepet\.ca\/downloads\)/);
+  assert.match(guide,/\*\*Zero Web\*\*/);
   assert.match(guide,/\*\*Project → New\*\*/);
   assert.match(guide,/\*\*Project → Open\*\*/);
   assert.match(guide,/\*\*Project → Clone\*\*/);

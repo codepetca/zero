@@ -2,7 +2,6 @@
 import {useEffect, useId, useRef, useState} from 'react';
 import {HubAccount, useHubGitHub} from './HubGitHub';
 import {Icon} from './Icon';
-import {useZeroAccount} from './useZeroAccount';
 import './AccountMenu.css';
 
 function ProfileAvatar({id, login}: {id?:string|null; login?:string}) {
@@ -16,8 +15,7 @@ function ProfileAvatar({id, login}: {id?:string|null; login?:string}) {
 }
 
 export function AccountMenu({dark, onToggleTheme, platform, onChangePlatform}: {dark:boolean; onToggleTheme:()=>void; platform:'mac'|'windows'; onChangePlatform:(platform:'mac'|'windows')=>void}) {
-  const {configured, user, error, callbackError} = useHubGitHub();
-  const {state: zeroAccount, error: zeroAccountError} = useZeroAccount();
+  const {configured, user, error, callbackError, zeroAccount: {state: zeroAccount, error: zeroAccountError}} = useHubGitHub();
   const zeroUser = zeroAccount?.user;
   const signedIn = Boolean(user || zeroUser);
   const avatarId = user?.id ?? zeroUser?.avatarId;
@@ -59,10 +57,11 @@ export function AccountMenu({dark, onToggleTheme, platform, onChangePlatform}: {
       {!user && zeroUser ? <>
         <span className="account-identity">Signed in to Zero</span>
         <form action="/zero-account/sign-out" method="post"><button type="submit">Sign out</button></form>
+        {configured === true && <span>GitHub connection was not completed. Reconnect to use ZeroHub.</span>}
         {(configured || error || callbackError) && <HubAccount showSignOut={false}
-          signInLabel="Connect GitHub to ZeroHub" onRetryComplete={() => trigger.current?.focus()} />}
+          signInLabel="Reconnect GitHub to Zero" onRetryComplete={() => trigger.current?.focus()} />}
       </> : !user && configured !== true && zeroAccount?.configured ?
-        <a href="/zero-account/sign-in">Sign in to GitHub</a> :
+        <><a href="/zero-account/sign-in">Sign in to Zero</a><span>Use your GitHub account.</span></> :
         <HubAccount onSignedOut={() => {setOpen(false); trigger.current?.focus();}} onRetryComplete={() => trigger.current?.focus()} />}
       {!signedIn && zeroAccountError && <p role="status">Could not check your Zero account. Reload to try again.</p>}
       <a href="/zero-account">Account and billing</a>

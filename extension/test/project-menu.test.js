@@ -40,6 +40,7 @@ test('student explorer owns New and ZeroHub while its controls stay minimal',asy
  assert.deepEqual(project.filter(item=>item.group.startsWith('navigation')).map(item=>item.submenu||item.command),['zero.projectNewMenu']);
  assert.deepEqual(commands.find(item=>item.command==='zero.discardProjectChanges'),{command:'zero.discardProjectChanges',title:'Discard All Changes…',icon:'$(discard)',enablement:'zero.projectHasDiscardableChanges'});
  for(const command of ['zero.refreshStudentExplorer','zero.showAllProjectFiles','zero.collapseStudentExplorer','zero.openGitSourceControl'])assert.ok(project.some(item=>item.command===command&&!item.group.startsWith('navigation')));
+ assert.equal(menus.commandPalette.find(item=>item.command==='zero.showAllProjectFiles')?.when,'false');
  assert.ok(menus['view/title'].some(item=>item.command==='zero.browseZeroHub'&&item.when==='view == zero.studentProject'));
  for(const command of ['zero.explorerNewFile','zero.explorerNewFolder'])assert.ok(menus['view/item/context'].some(item=>item.command===command));
 });
@@ -56,6 +57,22 @@ test('Project New is a supported dropdown with selected-area choices and file co
   assert.match(entry.when,/zeroCodeFile/);
   assert.doesNotMatch(entry.when,/zeroReadonly/);
  }
+});
+
+test('Files Delete is a trusted context action for editable files and folders',()=>{
+ const {commands,menus}=require('../package.json').contributes;
+ const command='zero.explorerDeleteEntry';
+ const entry=menus['view/item/context'].find(item=>item.command===command);
+ assert.equal(commands.find(item=>item.command===command).title,'Delete…');
+ assert.equal(menus.commandPalette.find(item=>item.command===command).when,'false');
+ assert.match(entry.when,/^view == zero\.studentProject && isWorkspaceTrusted/);
+ const contexts=new RegExp(entry.when.split(' =~ /')[1].slice(0,-1));
+ for(const context of ['zeroCodeFile','zeroAssetFileModified:compare','zeroProjectFileModifiedAndCommitted','zeroCodeFolder','zeroAssetsFolder','zeroProjectFolder'])
+   assert.match(context,contexts);
+ for(const context of ['zeroCode','zeroAssets','zeroProject','zeroReadonly:compare','zeroDeletedFile','zeroLibrary'])
+   assert.doesNotMatch(context,contexts);
+ for(const suffix of ['NewClass','NewPackage','NewFile','NewFolder','ImportAssets'])
+   assert.match(menus['view/item/context'].find(item=>item.command==='zero.explorer'+suffix).when,/\bzeroCodeFolder\b/);
 });
 
 test('Project controls offer New, Clone, and Open in a native header menu',()=>{

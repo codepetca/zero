@@ -95,7 +95,7 @@ test('lifecycle fault checks match the named Java failure across actual window a
 });
 
 test('helper action keys require matching completed Java witnesses and always release before snapshot',async()=>{
- const source=await fs.readFile(new URL('web-browser-checks.js',import.meta.url),'utf8'),start=source.indexOf('  // Complete the action-key declarations'),end=source.indexOf("  await page.evaluate(() => window.dispatchEvent(new Event('blur')));",start);
+ const source=await fs.readFile(new URL('web-browser-checks.js',import.meta.url),'utf8'),start=source.indexOf('  // Complete the action-key declarations'),end=source.indexOf('  // Use physical DOM codes',start);
  assert.ok(start>0&&end>start&&end<source.indexOf('  const helperEvidence='));
  const block='(async()=>{'+source.slice(start,end)+'})()',keys=['w','a','s','d','Enter','r'],names=['W','A','S','D','ENTER','R'];
  // Synthetic driver scheduling only; these bytes are not Java execution evidence.

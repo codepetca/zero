@@ -19,7 +19,17 @@ const gitHash=bytes=>createHash('sha1').update(`blob ${bytes.length}\0`).update(
 function fakeBlob() {
   const objects=new Map(),calls=[];let serial=0,failPath=null;
   class BlobNotFoundError extends Error {}
-  const fetcher=async (url,options)=>{assert.equal(options.redirect,'error');assert.equal(options.cache,'no-store');assert.equal(options.headers.authorization,undefined);const parsed=new URL(url);assert.ok(parsed.searchParams.has('zero_verify'));const key=parsed.pathname.slice(1),object=objects.get(key);return new Response(object?.bytes||null,{status:object?200:404,headers:object?{etag:object.etag}:{}});};
+  const fetcher = async (url, options) => {
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.cache, 'no-store');
+    assert.equal(options.headers.authorization, undefined);
+    const parsed = new URL(url);
+    assert.ok(parsed.searchParams.has('zero_verify'));
+    const key = parsed.pathname.slice(1);
+    calls.push({method: 'get', key});
+    const object = objects.get(key);
+    return new Response(object?.bytes ?? null, {status: object ? 200 : 404, headers: object ? {etag: object.etag} : {}});
+  };
   return {objects,calls,fetcher,setFailure:value=>{failPath=value;},sdk:{BlobNotFoundError,
     async put(key,input,options) {
       calls.push({method:'put',key,options});
@@ -199,6 +209,47 @@ test('real observed GitHub fixture pipeline packages game, recovers final failur
   const zip=await f.storage.get('games/game-r11-coin-game/0.1.0/project.zip');assert.ok(inspectGamePackage(zip).some(file=>file.path==='assets/coin.png'));
   assert.equal(Object.keys(state.requests).length,1);assert.equal(Object.keys(state.releases).length,1);
   validateRegistryState(state);
+});
+
+test('catalog refresh verifies unchanged Blob snapshots once and keeps new snapshot checks', async () => {
+  const fixture = await gameFixture();
+  const methods = () => fixture.blob.calls.splice(0).map(({method}) => method);
+  const catalog = await fixture.platform.refreshCatalog();
+  assert.deepEqual(methods(), ['head', 'put', 'head', 'get', 'head', 'get']);
+  const revision = fixture.remote.sha();
+  const {path} = fixture.remote.state().catalog;
+
+  assert.deepEqual(await fixture.platform.refreshCatalog(), catalog);
+  assert.deepEqual(methods(), ['head', 'get']);
+  assert.equal(fixture.remote.sha(), revision);
+
+  fixture.blob.objects.get(path).bytes[0] ^= 1;
+  await assert.rejects(fixture.platform.refreshCatalog(), /Blob integrity verification failed/);
+  assert.deepEqual(methods(), ['head', 'get']);
+  assert.equal(fixture.remote.sha(), revision);
+
+  fixture.blob.objects.delete(path);
+  assert.deepEqual(await fixture.platform.refreshCatalog(), catalog);
+  assert.deepEqual(methods(), ['head', 'put', 'head', 'get']);
+  assert.equal(fixture.remote.sha(), revision);
+});
+
+test('catalog refresh does not advance the pointer when the new Blob fails final verification', async () => {
+  const fixture = await gameFixture();
+  const revision = fixture.remote.sha();
+  let deliveryReads = 0;
+  fixture.storage.fetcher = async (url, options) => {
+    const response = await fixture.blob.fetcher(url, options);
+    if (++deliveryReads !== 2) return response;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    bytes[0] ^= 1;
+    return new Response(bytes, {headers: response.headers});
+  };
+
+  await assert.rejects(fixture.platform.refreshCatalog(), /Blob integrity verification failed/);
+  assert.equal(deliveryReads, 2);
+  assert.equal(fixture.remote.state().catalog, null);
+  assert.equal(fixture.remote.sha(), revision);
 });
 
 test('library path has no active evidence/execute bypass and source descriptors cannot drift',async()=>{

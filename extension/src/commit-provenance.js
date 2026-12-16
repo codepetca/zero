@@ -7,9 +7,11 @@ const fs=require('node:fs/promises');
 const fsSync=require('node:fs');
 const path=require('node:path');
 const crypto=require('node:crypto');
+const {setTimeout:delay}=require('node:timers/promises');
 const core=require('./core');
 const {assertNoUnresolvedFileRestore}=require('./git-retained-recovery');
 const name='zero-commit-provenance.json',lockName='zero-commit-provenance.lock',switchOwners=new WeakMap();
+const windowsDeleteRetry=new Set(['EACCES','EBUSY','EPERM']);
 const oid=value=>typeof value==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
 async function directory(root) {
   if(typeof root!=='string'||await fs.realpath(root)!==root)throw new Error('The project changed; review it again.');
@@ -48,13 +50,65 @@ async function assertFileRestoreClear(root) {
     const failure=new Error('A deleted-file restoration needs inspection before continuing. Inspect the recovery folder and project before retrying.');failure.recoveryPath=path.join(dir,names[0]);throw failure;
   }
 }
+async function removeOwnedLock(scope) {
+  const waits=process.platform==='win32'?[25,75,150]:[];
+  for (const wait of [...waits,null]) {
+    await assertLock(scope);
+    try {await fs.unlink(scope.lock);return;}
+    catch(error) {
+      if(wait===null||!windowsDeleteRetry.has(error.code))throw error;
+      await delay(wait);
+    }
+  }
+}
 async function locked(root,operation) {
-  const dot=await directory(root),lock=path.join(dot,lockName);let h;
-  try{h=await fs.open(lock,'wx',0o600);}catch(error){if(error.code==='EEXIST'){const failure=new Error('Another Zero action may be running. Close other Zero windows, then inspect the lock before continuing; it will not be removed automatically.');failure.recoveryPath=lock;throw failure;}throw error;}
-  const scope={dot,root,lock,identity:await h.stat(),retainLock:false};
-  try{await h.sync();await syncDir(dot);if(await directory(root)!==dot)throw new Error('The project Git directory changed; review it again.');await assertLock(scope);return await operation(scope);}finally{
-    try {await h.close();if(!scope.retainLock){await assertLock(scope);await fs.unlink(lock);await syncDir(dot);}}
-    catch(error) {try{await fs.lstat(lock);error.recoveryPath=lock;}catch{}throw error;}
+  const dot=await directory(root),lock=path.join(dot,lockName);
+  let handle;
+  try {handle=await fs.open(lock,'wx',0o600);}
+  catch(error) {
+    if(error.code!=='EEXIST')throw error;
+    const failure=new Error('Another Zero action may be running. Close other Zero windows, then inspect the lock before continuing; it will not be removed automatically.');
+    failure.code='ZERO_PROJECT_LOCKED';
+    failure.recoveryPath=lock;
+    throw failure;
+  }
+  const scope={dot,root,lock,identity:undefined,retainLock:false};
+  let failure;
+  try {
+    scope.identity=await handle.stat();
+    await handle.sync();
+    await syncDir(dot);
+    if(await directory(root)!==dot)throw new Error('The project Git directory changed; review it again.');
+    await assertLock(scope);
+    return await operation(scope);
+  } catch(error) {
+    failure=error;
+    throw error;
+  } finally {
+    let lockRemoved=false;
+    try {
+      // A failed initial stat must still close the handle. Retry on that same
+      // handle for cleanup, never infer ownership from the path alone.
+      try {scope.identity??=await handle.stat();}
+      finally {await handle.close();}
+      if(!scope.retainLock) {
+        await removeOwnedLock(scope);
+        lockRemoved=true;
+        await syncDir(dot);
+      }
+    } catch(error) {
+      if(!lockRemoved) {
+        error.recoveryPath=lock;
+        if(failure)failure.projectLockCleanupError=error;
+        else {
+          const cleanup=new Error('Zero could not finish cleaning up its project lock.',{cause:error});
+          cleanup.code='ZERO_PROJECT_LOCK_CLEANUP';
+          cleanup.recoveryPath=lock;
+          throw cleanup;
+        }
+      }
+      if(!failure)throw error;
+    }
   }
 }
 async function invalidate({dot}) {
@@ -102,6 +156,8 @@ async function withCommit(root,commit) {
       const failure=new Error('Your commit was saved locally, but its recovery lock or record needs inspection before syncing.');
       failure.localCommitRecovery={root,branch:saved.branch,head:saved.head};
       if(error.recoveryPath)failure.recoveryPath=error.recoveryPath;
+      failure.projectLockCleanupError=error.projectLockCleanupError||
+        (error.code==='ZERO_PROJECT_LOCK_CLEANUP'?error.cause:undefined);
       throw failure;
     }
     throw error;
@@ -196,4 +252,4 @@ async function assertOwnedReftableSwitch(binding,root,folder){const state=switch
 function assertReftableSwitchOwner(binding,root){const state=switchOwners.get(binding);if(!state||state.root!==root||state.kind!=='switch')throw new Error('A live switch owner is required.');state.checkNow();}
 function assertReftableUpdateOwner(binding,root){const state=switchOwners.get(binding);if(!state||state.root!==root||state.kind!=='update')throw new Error('A live update owner is required.');state.checkNow();}
 async function assertOwnedReftableUpdate(binding,root,folder){const state=switchOwners.get(binding);if(!state||state.root!==root||state.kind!=='update')throw new Error('The update owner has expired.');state.checkNow();const owned=state.owned();if(!owned||owned.folder!==folder)throw new Error('This update owner does not own that recovery folder.');await binding.assertCurrent();state.checkNow();}
-module.exports={withCommit,withPush,withLocalMutation,withReadOnly,withDeferredRefMutation,withOwnedAddedRemovalMutation,withOwnedReftableSwitch,withOwnedReftableUpdate,assertOwnedReftableUpdate,assertReftableUpdateOwner,assertOwnedReftableSwitch,assertReftableSwitchOwner,assertFileRestoreClear};
+module.exports={lockName,withCommit,withPush,withLocalMutation,withReadOnly,withDeferredRefMutation,withOwnedAddedRemovalMutation,withOwnedReftableSwitch,withOwnedReftableUpdate,assertOwnedReftableUpdate,assertReftableUpdateOwner,assertOwnedReftableSwitch,assertReftableSwitchOwner,assertFileRestoreClear};

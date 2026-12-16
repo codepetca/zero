@@ -44,7 +44,7 @@ test('four tutorial scaffolds omit solutions and own-project remains an original
   }
 });
 test('published scaffolds match their verified file inventories',()=>{
-  const expected={greeting:'ee75631c0527815422814d877fd41dcb50a9e570e239e3b4378def3d598b6d0b',study:'c918df9911ae15110cda2acab825775300549c35b76dca75cecef429114574d1',game:'eac461f4f8fdcc6394bc45cec4a9b13af76bf7da6da8137a12ad66a6b15e4c7c'};
+  const expected={greeting:'7fa338d0e0058ff8213113925b6b1bbce1705e364740b7e94957b655e1f66457',study:'cbf949c5a7f031648e7dda3f92ea444578198d6ea4d8eeaf76e90e434947d85e',game:'7d36c0e63411f89070f2a19bcc0d1ed6d499edaeab8e26031542c09e17491b95'};
   for(const project of bundle.projects.filter(project=>project.id!=='pet')) {
     assert.equal(createHash('sha256').update(JSON.stringify(project.files)).digest('hex'),expected[project.id],project.id);
     assert.doesNotThrow(()=>readiness.assertTutorialTemplateReady(lessonModule.validateBundle(bundle).find(item=>item.id===project.id)));
@@ -112,6 +112,16 @@ test('Coin movement and scoring lessons use Zero input, drawing and controls', (
       assert.match(main, /showGame\(\)/);
       assert.match(main, /!each\.isCollected\(\) && each\.touches\(player\)/);
     }
+  }
+});
+test('Coin game recovery blocks match the complete finished checkpoint', () => {
+  const lesson = readFileSync(path.join(root, 'student-template/lessons/09-coin-game.md'), 'utf8');
+  const recovery = lesson.split('## Restore the finished game\n')[1];
+  assert.ok(recovery);
+  const files = [...recovery.matchAll(/^### (\w+\.java)\n\n```java\n([\s\S]*?)^```$/gm)];
+  assert.deepEqual(files.map(([, name]) => name), ['Main.java', 'Player.java', 'Coin.java']);
+  for (const [, name, code] of files) {
+    assert.equal(code, readFileSync(path.join(root, 'teaching/checkpoints/9', name), 'utf8'), name);
   }
 });
 test('shared component teaching path uses Zero views in both consumers', () => {
@@ -320,7 +330,12 @@ test('practice contribution uses a harmless badge, not duplicate input utilities
   assert.match(lesson,/Copies are expected/);
   assert.match(lesson,/tutorial-credits-badge/);
   assert.match(lesson,/Optional extension: contribute an original idea/);
-  assert.match(lesson,/Library publication is currently paused/);
+  assert.match(lesson,/libraries\/tutorial-credits-badge\/LICENSE/);
+  assert.match(lesson,/MIT licence originally published with CreditsBadge/);
+  assert.match(lesson,/Requests and results/);
+  assert.match(lesson,/View exact release/);
+  assert.match(lesson,/import zero\.lib\.r1471779330\.collision_helper\.CollisionHelper;/);
+  assert.match(lesson,/CreditsBadge uses\s+`zero\.contrib`/);
   for(const variant of ['12/media','12/scrolling'])assert.equal(readFileSync(path.join(root,'teaching/checkpoints',variant,'CreditsBadge.java'),'utf8'),badge);
   for(const name of ['LibraryCheck','FirstExample','SecondExample']) {
     const source=readFileSync(path.join(root,'teaching/checkpoints/11/practice',name+'.java'),'utf8');

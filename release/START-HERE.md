@@ -4,7 +4,7 @@
 
 Build Java apps and games, practice GitHub workflows, learn to read documentation, and publish your work to the web.
 
-This local kit candidate **0.5.69** includes core **0.3.0**, targeting **Mac with Apple Silicon** and **Windows**.
+Zero **0.5.104** includes core **0.3.0**, targeting **Mac with Apple Silicon** and **Windows**.
 Use the guide bundled with an older download for its controls. Linux and Intel
 Macs are unsupported; physical Windows/classroom testing remains pending.
 
@@ -23,9 +23,9 @@ Tutorials require **your own GitHub account and Git 2.31+**. Before starting:
    before creating one. If private work is required, create a private repository
    on GitHub, invite the intended reviewer’s confirmed GitHub username and verify
    access. A link alone does not grant access.
-4. Configure a Git name/email that follows school policy in each cloned repository before
-   uploading. For email privacy, copy your exact GitHub `noreply` address from
-   Settings → Emails; do not put passwords or tokens in the project.
+4. After GitHub sign-in, Zero fills missing Git name and email settings in the
+   trusted project with your GitHub username and `noreply` email. Use an identity
+   that follows school policy and keep passwords and tokens out of the project.
 
 The ordinary Hello World setup check needs no account. After tutorial cloning
 and compiler caching, Run App works offline. Uploading needs internet/sign-in.
@@ -35,19 +35,22 @@ lessons. Read the [complete account/privacy setup](https://zero.codepet.ca/docs/
 
 ## Open a tutorial project
 
-Choose **Zero Docs** on the Start Page to open the latest lessons. Reading does
-not require sign-in. When you are ready to make a project, choose **Sign in to
-GitHub** separately, then **Install Zero for GitHub** if requested. Sign-in opens
-GitHub in your browser and returns to Zero. If sign-in fails, check your connection
-and default browser and try again. Local Run and Files remain available signed out.
+Connect GitHub before creating a project. On the Start Page, choose **Sign in
+to Zero** or **Connect to GitHub**, whichever Zero shows, and follow the browser
+prompts. Choose **Install Zero for GitHub** if Zero asks. Choose **Zero Docs**
+to open the latest lessons. If the button is already enabled, you can read the
+lessons before connecting GitHub. If sign-in fails, check your connection and
+default browser and try again. Local Run and Files remain available signed out.
 
 Choose **Project → New**, name your repository and choose where to save its clone.
 Follow the lesson to add its starting code. Zero creates a public repository in
 your account and opens its clone. Keep that project across its continuing lessons.
 Use **Project → Open** for an existing local folder or **Project → Clone** for an
-existing GitHub repository. Opening a project does not update its files. If its
-browser tooling is outdated, create a new project and retain the original and any
-recovery copies. Published downloads retain their bundled instructions.
+existing GitHub repository. Opening a project does not update its files. When a browser build or publish
+needs current tools, Zero offers **Update Browser Tools**. After confirmation,
+it keeps a backup of the old tools and updates only `.zero-build`; Java, assets
+and framework files stay unchanged. Test the app and review the changed tools
+before committing. Published downloads retain their bundled instructions.
 
 ## Zero app for Mac
 
@@ -99,7 +102,7 @@ lesson 0, then create and clone your own tutorial repository.
 2. Optionally import **optional/Zero.code-profile** through VS Code Profiles
    **before installing extensions**. In your chosen profile, use the Command
    Palette (**Ctrl+Shift+P** on Windows, **Command+Shift+P** on macOS):
-   **Extensions: Install from VSIX…** → select **zero-0.5.69.vsix** beside this
+   **Extensions: Install from VSIX…** → select **zero-0.5.104.vsix** beside this
    file; then **Extensions: Install Extensions** → install **Language Support
    for Java by Red Hat** (`redhat.java`) and **Debugger for Java**
    (`vscjava.vscode-java-debug`). These Java extensions provide editor errors
@@ -159,23 +162,17 @@ the previously published version. If publishing is pending or fails, follow the
 stated next action; Zero keeps the previous live page and does not open stale output.
 This game link is separate from **Copy repository link** for Pika.
 
-**Share project** prepares a separate ZeroHub source submission. This candidate
-can attach a verified playable link for that exact uploaded commit; ZeroHub’s
-**Play latest** opens the student-hosted app, while its source download stays an
-exact version. Checker acceptance and public activation are still pending;
-public ZeroHub uploads are not open yet.
-
 ## Use a ZeroHub component
 
-This kit includes automatic library setup. Choose **Browse ZeroHub → Libraries**
-in the sidebar, pick a component, then choose
-**Add library → Apply**.
+In the Command Palette, choose **Zero: Libraries and Games → Browse libraries**.
+Pick a component, then choose **Add library → Apply**.
 Zero sets up the library for your app. Use the component's Java import and
 example, then **Run App**. You do not need to edit the project setup file.
 
 Choose **Update** when a newer compatible version is available; **Revert** returns
 to your preceding version. Existing app code is kept. Browsing and using public
-libraries needs no GitHub sign-in. Public library uploads are not open yet.
+libraries needs no GitHub sign-in. [Lesson 11](https://zero.codepet.ca/tutorials/11)
+shows how to check and share your own library and try Collision Helper in a new project.
 
 The starter also includes readable examples and editable ordinary Java
 framework source.

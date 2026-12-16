@@ -28,13 +28,13 @@ test('local branches, explicit Sync and merges stay serialized and recover confl
   let projectResolves=0;
   core.resolveProject=(...args)=>{projectResolves++;return original.resolve(...args);};
   let branch='main',branchRows,selectedSwitch,remote='https://github.com/student/app.git',mode='simulation',session={id:'session',account:{id:'1',label:'student'},accessToken:'NEVER_RENDER_TOKEN'},authEvent,provider,publishedState;
-  let accessFailure,repositoryId=12,installationId=99,gitStatus='',warningChoice,pendingRecovery,storedPending,storedLocal,currentHead='f'.repeat(40);const accesses=[];
+  let accessFailure,repositoryId=12,installationId=99,gitStatus='',mergeStatusError,warningChoice,pendingRecovery,storedPending,storedLocal,currentHead='f'.repeat(40);const accesses=[];
   let saved=0,authCalls=0,prepared=0,uploadSnapshots=0,transportDispatches=0,synced=0,syncError,syncUpdates=false,startGate,syncGate,afterSyncFetch,afterCheckout,activeUncertain=false,checkoutWarning=false,syncApplied=0,executed=0,deleted=0,input,choice,prepareGate,pickGate,warningGate,finishError,nativeScm=true,finishDrift=false,recoveryPushes=0,switchGuardError,switchPreparations=0,forbidRawSwitchStatus=false,switchFingerprintDrift=false;
   let retainedFinish,localFeatureHead='f'.repeat(40);
-  const transportCalls=[],statusEnvironments=[];
+  const transportCalls=[],statusEnvironments=[],manualReports=[];
   const commands=new Map(),picks=[],reviews=[],warnings=[],warningDetails=[],errors=[],notices=[],dispatch=[],deletions=[],logs=[],metadata={},progressRuns=[];
   core.assertRepositoryRoot=async()=>root;core.repositoryRoot=async()=>root;
-  core.git=async(_,args,options)=>{if(args[0]==='-c'&&args[1]==='core.fsmonitor=false')args=args.slice(2);if(args[0]==='ls-files')return '';if(args[0]==='remote'){if(!remote)throw new Error('No origin');return remote;};if(args[0]==='symbolic-ref'){if(args.at(-1)!=='HEAD')throw Object.assign(Error('Direct branch'),{code:1});return `refs/heads/${branch}`;}if(args[0]==='for-each-ref')return branchRows??`refs/heads/feature\t${currentHead}`;if(args[0]==='status'){statusEnvironments.push(options?.env?.GIT_OPTIONAL_LOCKS);if(forbidRawSwitchStatus)throw new Error('Unsafe status before guarded switch review');return gitStatus;}if(args[0]==='rev-parse')return args.includes('--show-toplevel')?root:args.includes('--git-common-dir')||args.includes('--absolute-git-dir')?path.join(root,'.git'):currentHead;throw new Error('Unexpected Git mutation');};
+  core.git=async(_,args,options)=>{if(args[0]==='-c'&&args[1]==='core.fsmonitor=false')args=args.slice(2);if(args[0]==='ls-files')return '';if(args[0]==='remote'){if(!remote)throw new Error('No origin');return remote;};if(args[0]==='symbolic-ref'){if(args.at(-1)!=='HEAD')throw Object.assign(Error('Direct branch'),{code:1});return `refs/heads/${branch}`;}if(args[0]==='for-each-ref')return branchRows??`refs/heads/feature\t${currentHead}`;if(args[0]==='status'){statusEnvironments.push(options?.env?.GIT_OPTIONAL_LOCKS);if(mergeStatusError){const error=mergeStatusError;mergeStatusError=undefined;throw error;}if(forbidRawSwitchStatus)throw new Error('Unsafe status before guarded switch review');return gitStatus;}if(args[0]==='rev-parse')return args.includes('--show-toplevel')?root:args.includes('--git-common-dir')||args.includes('--absolute-git-dir')?path.join(root,'.git'):currentHead;throw new Error('Unexpected Git mutation');};
   github.prepareUpload=async()=>{uploadSnapshots++;return {root,head:currentHead,remote:'https://github.com/student/app.git',page:'https://github.com/student/app',branch,changes:[],summary:'No changes'};};
   github.syncExistingHead=async(plan,{beforeUpload,networkRun})=>{await beforeUpload();await networkRun(root,['push',plan.remote,`${plan.head}:refs/heads/${plan.branch}`]);await networkRun(root,['ls-remote','--heads',plan.remote,`refs/heads/${plan.branch}`]);return {uploaded:true,head:plan.head,branch:plan.branch};};
   github.checkUpload=async(_root,_record,{beforeNetwork})=>{await beforeNetwork();return {confirmed:false,remoteHead:syncUpdates?'a'.repeat(40):null};};
@@ -74,6 +74,13 @@ test('local branches, explicit Sync and merges stay serialized and recover confl
   };
   const startPanels=require('./fixtures/start-page-panel').startPagePanels(vscode);
   const oldLoad=Module._load;delete require.cache[require.resolve('../src/extension')];Module._load=function(id,...args){
+    if(id==='./problem-reporting'){
+      const reporting=oldLoad.call(this,id,...args);
+      return {...reporting,createProblemReporter(editor,context,options){
+        const reporter=reporting.createProblemReporter(editor,context,options);
+        return {...reporter,recordManual(...fields){manualReports.push(fields);reporter.recordManual(...fields);}};
+      }};
+    }
     if(id==='./git-tracking')return {updateRemoteTracking:async()=>({updated:true})};
     if(id==='./transport')return {createTransport:(_destination,authenticate,{assertCurrentNow,deleteAuthorization})=>async(_cwd,args,binding)=>{
       assert.equal(deleteAuthorization,undefined);
@@ -218,6 +225,32 @@ test('local branches, explicit Sync and merges stay serialized and recover confl
   const dirtyMerge={isDirty:true,version:1,uri:{scheme:'file',fsPath:path.join(alias,'Main.java')}};vscode.workspace.textDocuments=[dirtyMerge];
   let beforeBlockedMerge={saved,prepared,executed,transportDispatches};await commands.get('zero.finishChange')();assert.deepEqual({saved,prepared,executed,transportDispatches},beforeBlockedMerge);assert.match(errors.at(-1),/Save or undo.*merging/);assert.equal(dirtyMerge.isDirty,true);
   vscode.workspace.textDocuments=[];gitStatus=' M Main.java\0';beforeBlockedMerge={saved,prepared,executed,transportDispatches};await commands.get('zero.finishChange')();assert.deepEqual({saved,prepared,executed,transportDispatches},beforeBlockedMerge);assert.match(errors.at(-1),/Commit or discard.*merging/);gitStatus='';
+  for (const command of ['zero.finishChange', 'zero.chooseBranch']) {
+    choice = 'finish';
+    const previousLogs = logs.length;
+    mergeStatusError = Object.assign(new Error('PRIVATE_GIT_OUTPUT'), {code:128, stderr:'fatal: index file corrupt\nPRIVATE_GIT_OUTPUT'});
+    await commands.get(command)();
+    assert.match(errors.at(-1), /Git status failed \(exit 128\)\. fatal: index file corrupt/);
+    assert.ok(logs.slice(previousLogs).includes('Git status failed (exit 128). fatal: index file corrupt.'));
+    assert.deepEqual(manualReports.at(-1), ['merge','checking',128,root]);
+  }
+  choice = undefined;
+  assert.doesNotMatch([...errors,...logs].join('\n'), /PRIVATE_GIT_OUTPUT/);
+  assert.deepEqual({saved,prepared,executed,transportDispatches},beforeBlockedMerge);
+  {
+    const prepareStart = workflow.prepareStart;
+    const previousReports = manualReports.length;
+    workflow.prepareStart = async () => {throw new Error('This project contains a nested repository.');};
+    choice = 'start';
+    try {
+      await commands.get('zero.startChange')();
+      await commands.get('zero.chooseBranch')();
+      assert.deepEqual(manualReports.slice(previousReports), [
+        ['branch-create','git',undefined,root],
+        ['branch-create','git',undefined,root]
+      ]);
+    } finally {workflow.prepareStart = prepareStart;choice = undefined;}
+  }
   await commands.get('zero.chooseBranch')();assert.deepEqual(picks.at(-1).items.map(item=>item.action),['start','finish','switch']);
   warningChoice='Merge';let releasePrepare;prepareGate=new Promise(resolve=>{releasePrepare=resolve;});const preparedBeforeFinish=prepared;const pending=commands.get('zero.finishChange')();await waitFor(()=>prepared>preparedBeforeFinish, 'Finish preparation should start directly');
   const before={saved,prepared,authCalls};for(const id of ['zero.startChange','zero.finishChange','zero.syncProject','zero.uploadToGitHub','zero.githubAccount','zero.chooseRepository','zero.chooseBranch','zero.connectRepository','zero.signInToGitHub'])await commands.get(id)();
@@ -225,6 +258,7 @@ test('local branches, explicit Sync and merges stay serialized and recover confl
   session={...session,id:'changed'};authEvent({provider:{id:'zero-github'}});releasePrepare();await pending;prepareGate=undefined;
   assert.equal(executed,1,'Changed account cannot execute the reviewed finish');assert.equal(deleted,0);assert.match(errors.at(-1),/sign-in changed/);
   finishError=Object.assign(new Error('Merge conflicts need your attention'),{conflict:true});await commands.get('zero.finishChange')();assert.equal(dispatch.at(-1),'workbench.view.scm');assert.equal(deleted,0);assert.match(notices.join('\n'),/Stage the resolved files/);assert.match(webview.html,/add-score<\/span>/);
+  assert.deepEqual(manualReports.at(-1), ['merge','merging',undefined,root]);
   nativeScm=false;await commands.get('zero.finishChange')();assert.match(notices.at(-1),/Open Source Control/);assert.equal(deleted,0);
   finishError=undefined;
   let releaseDirtyMerge;prepareGate=new Promise(resolve=>{releaseDirtyMerge=resolve;});const beforeDirtyMerge={prepared,executed,transportDispatches,saved};
@@ -233,6 +267,58 @@ test('local branches, explicit Sync and merges stay serialized and recover confl
   finishDrift=true;warningChoice=undefined;await commands.get('zero.finishChange')();assert.equal(recoveryPushes,0,'Cancelling recovery does not push');assert.match(warningDetails.at(-1).options.detail,/bbbbbbbb.*github\.com\/student\/app/);warningChoice='Merge';await commands.get('zero.finishChange')();assert.equal(recoveryPushes,1,'Only explicit Merge retries the exact candidate');assert.equal(branch,'add-score','Recovery keeps newer work checked out');assert.match(webview.html,/Earlier merge confirmed/);finishDrift=false;
   const picksBeforeMerge=picks.length;warningChoice='Merge';const unrelatedMerge={isDirty:true,version:1,uri:{scheme:'file',fsPath:path.join(path.dirname(root),'unrelated-merge.txt')}};vscode.workspace.textDocuments=[unrelatedMerge];const mergeSaves=saved;const accessBeforeFinish=accesses.length,transportBeforeFinish=transportDispatches,logBeforeFinish=logs.length;await commands.get('zero.finishChange')();
   assert.equal(saved,mergeSaves);assert.equal(unrelatedMerge.isDirty,true);vscode.workspace.textDocuments=[];assert.equal(accesses.length,accessBeforeFinish+1,'Merge checks repository access once at push');assert.equal(transportDispatches,transportBeforeFinish+2,'Merge dispatches push and confirmation');assert.equal(deleted,0);assert.deepEqual(deletions,[],'Merge keeps the feature branch');assert.equal(picks.length,picksBeforeMerge,'Merge skips the cleanup picker');assert.equal(warnings.at(-1),'Merge add-score into main?');assert.deepEqual(warningDetails.at(-1).options,{modal:true});assert.equal(reviews.length,0);assert.match(webview.html,/main<\/span>/);assert.match(webview.html,/>Merged to main<\/p>/);assert.match(logs.slice(logBeforeFinish).join("\n"),/local feature branch was kept/);assert.ok(!notices.some(text=>/Started add-score|Merged change and pushed main|Main updates added/.test(text)),'Successful Git outcomes never toast');
+  {
+    const {prepareSync, syncPrepared, prepareFinish, finishPrepared} = workflow;
+    let updatesApplied = 0, switches = 0;
+    const remoteHead = 'a'.repeat(40);
+    branch = 'add-score';
+    workflow.prepareSync = async () => ({...plan(), refStorage:'files', filesAncestryReviewed:true, cleanMerge:{tree:'b'.repeat(40), changedPaths:2}});
+    workflow.syncPrepared = async (reviewed, options) => {
+      assert.ok(await fs.stat(phaseLock));
+      await options.beforeMutation();
+      options.beforeMutationNow();
+      updatesApplied++;
+      return {synced:true, updated:true, root, branch, head:currentHead, page:reviewed.page, remote, remoteBranch:'main', remoteHead};
+    };
+    syncUpdates = true;
+    const updateStart = transportCalls.length;
+    warningChoice = undefined;
+    await commands.get('zero.syncProject')();
+    assert.equal(updatesApplied, 0);
+    assert.equal(warnings.at(-1), 'Update from main?');
+    assert.match(warningDetails.at(-1).options.detail, /add-score.*2 project files.*Run your app/);
+    assert.equal(transportCalls.slice(updateStart).filter(args => args[0] === 'push').length, 0);
+    warningChoice = 'Update';
+    await commands.get('zero.syncProject')();
+    assert.equal(updatesApplied, 1);
+    assert.deepEqual(transportCalls.slice(updateStart).filter(args => args[0] === 'push'),
+      [['push',remote,`${currentHead}:refs/heads/add-score`]]);
+    assert.match(webview.html, /Updated add-score · synced to GitHub/);
+    syncUpdates = false;
+
+    workflow.prepareFinish = async () => ({...plan(), alreadyMerged:true});
+    workflow.finishPrepared = async (reviewed, options) => {
+      assert.ok(await fs.stat(phaseLock));
+      await options.beforeMutation();
+      options.beforeMutationNow();
+      switches++;
+      branch = 'main';
+      return {finished:true, alreadyMerged:true, branch, head:reviewed.remoteMainHead, finishedBranch:reviewed.branch, remote};
+    };
+    const switchStart = transportCalls.length;
+    warningChoice = undefined;
+    await commands.get('zero.finishChange')();
+    assert.equal(switches, 0);
+    assert.equal(warnings.at(-1), 'Switch to updated main?');
+    assert.deepEqual(warningDetails.at(-1).actions, ['Switch to main']);
+    warningChoice = 'Switch to main';
+    await commands.get('zero.finishChange')();
+    assert.equal(switches, 1);
+    assert.equal(transportCalls.slice(switchStart).filter(args => args[0] === 'push').length, 0);
+    assert.match(webview.html, /Switched to updated main/);
+    Object.assign(workflow, {prepareSync, syncPrepared, prepareFinish, finishPrepared});
+    warningChoice = 'Merge';
+  }
   publishedState={root,account:'1',resume:{repository:'https://github.com/student/app'}};provider.resolveWebviewView(candidate);
   assert.doesNotMatch(webview.html,/data-command="zero.openPublishedWeb"|data-command="zero.copyPublishedWebLink"/);
   assert.match(webview.html,/data-command="zero.publishAndOpenWeb"/);
@@ -412,7 +498,7 @@ test('local branches, explicit Sync and merges stay serialized and recover confl
 
   // A guarded native no-op can confirm a retained merge boundary through
   // ancestry without issuing a new push. Resolve only that exact prior record.
-  for(const noPush of ['recover','sync']) {
+  for(const noPush of ['recover','sync','already merged']) {
     ledger.clear();storedPending=undefined;storedLocal=undefined;pendingRecovery=undefined;branch='add-score';gitStatus='';mode='live';accessFailure=undefined;syncError=undefined;finishError=undefined;
     const confirmedHead='b'.repeat(40),confirmed={id:`confirmed-${noPush}`,root,remote,page:'https://github.com/student/app',branch:'add-score',head:confirmedHead,operation:'merge',accountId:'1',kind:'network'},unrelated={...confirmed,id:`unrelated-${noPush}`,head:'d'.repeat(40)};
     ledger.set('zero.pendingSync.v1:'+confirmed.id,confirmed);ledger.set('zero.pendingSync.v1:'+unrelated.id,unrelated);
@@ -420,9 +506,20 @@ test('local branches, explicit Sync and merges stay serialized and recover confl
     if(noPush==='recover'){
       finishDrift=true;workflow.preparePendingFinishRecovery=async()=>({...plan(),pending:{id:confirmedHead}});workflow.recoverPendingFinish=async()=>({recovered:true,branch:'add-score',finishedHead:confirmedHead,remoteHead:'c'.repeat(40),remote});
       await commands.get('zero.finishChange')();finishDrift=false;
-    }else{
+    }else if(noPush==='sync'){
       workflow.syncPrepared=async()=>{branch='main';return {updated:true,branch:'main',head:'c'.repeat(40),remoteHead:'c'.repeat(40),remoteBranch:'main',remote,confirmedFinish:{branch:'add-score',featureHead:'f'.repeat(40),head:confirmedHead}};};
       await commands.get('zero.syncProject')();
+    }else{
+      const {prepareFinish, finishPrepared} = workflow;
+      workflow.prepareFinish = async () => ({...plan(), alreadyMerged:true, confirmedArchive:confirmedHead});
+      workflow.finishPrepared = async () => {
+        branch = 'main';
+        return {finished:true, alreadyMerged:true, branch, head:'c'.repeat(40), finishedBranch:'add-score', remote,
+          confirmedMerge:{branch:'add-score', head:confirmedHead}};
+      };
+      warningChoice = 'Switch to main';
+      await commands.get('zero.finishChange')();
+      Object.assign(workflow, {prepareFinish, finishPrepared});
     }
     assert.equal(transportCalls.filter(args=>args[0]==='push').length,beforeNoPush);
     const confirmedMarkers=[...ledger.entries()].filter(([key,value])=>key.startsWith('zero.resolvedSync.v1:')&&value.reason==='confirmed').map(([,value])=>value.id);

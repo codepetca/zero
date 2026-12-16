@@ -40,7 +40,7 @@ const examples = {
   imageRegion: 'ImageRegion portrait = imageRegion(sheet, 0, 0, 32, 32);',
   imageCentered: 'imageCentered(player, 100, 80, 64, 64, 30);',
   imageFlippedY: 'imageFlippedY(player, 20, 30, 64, 64);',
-  keyPressed: 'if (keyPressed(KeyCode.SPACE)) {\n    jump();\n}',
+  keyPressed: 'if (keyPressed(KeyCode.L)) {\n    toggleLight();\n}',
   mousePressed: 'if (mousePressed(MouseButton.PRIMARY)) {\n    shots++;\n}',
   windowFocused: 'if (!windowFocused()) {\n    return;\n}',
   circleHitsRect: 'boolean hit = Collisions.circleHitsRect(100, 80, 20, 90, 70, 40, 50);',
@@ -65,6 +65,7 @@ const methodNotes = {
   loadImage: 'Put player.png in src/main/resources for this example. Successful loads share an app-scoped canonical-resource cache until shutdown.',
   image: 'The example assumes player is an Image loaded in setup().',
   keyDown: 'Click the canvas to focus it. This example belongs in update(seconds) and assumes a double field named x.',
+  keyPressed: 'Use a supported KeyCode for an action that fires once per press. The example assumes your game defines toggleLight().',
   mouseDown: 'Click the canvas to focus it. Losing canvas or window focus clears held input.',
 };
 const related = {

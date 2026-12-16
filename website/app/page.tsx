@@ -1,22 +1,12 @@
-import { Downloads } from "@/components/Downloads";
-import { productDescription, productTagline, productTitle } from "@/lib/product-copy.mjs";
-import { LearnTheme } from "./learn/LearnTheme";
-import "../.generated/learn-theme.css";
-import "./learn/learn.css";
+import { cookies } from "next/headers";
+import { HubFrame } from "@/components/HubFrame";
+import { hubWelcomeCookie } from "@/lib/hub-welcome";
+import Hub from "./hub/page";
 
-export const metadata = { title: { absolute: `${productTitle} | Zero` } };
+export const metadata = { title: { absolute: "Learn to build from zero | Zero Hub" } };
 export const dynamic = "force-dynamic";
-export default function Home() {
-  return (
-    <LearnTheme active="">
-      <main id="page-content" tabIndex={-1} className="hub home-page">
-        <div className="hub-intro">
-          <h1>{productTitle}</h1>
-          <p className="hub-lead">{productTagline}</p>
-          <p className="home-description">{productDescription}</p>
-        </div>
-        <Downloads />
-      </main>
-    </LearnTheme>
-  );
+
+export default async function Home({ searchParams }: Parameters<typeof Hub>[0]) {
+  const firstVisit = (await cookies()).get(hubWelcomeCookie)?.value !== "1";
+  return <HubFrame firstVisit={firstVisit}><Hub searchParams={searchParams} /></HubFrame>;
 }

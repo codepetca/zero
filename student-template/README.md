@@ -13,10 +13,11 @@ Older downloads keep their own bundled instructions and API.
 Zero 0.5.27 uses a native JavaFX window for Run App. Mac 0.5.26 and other
 earlier downloads retain their bundled Run behavior.
 
-This bundled Hello World project is an installation check. To begin a lesson,
-choose **Zero Docs** on the Start Page; it opens the latest lessons without
-sign-in. When ready to create a project, sign in to GitHub separately, choose
-**Project → New**, and follow the lesson to add its starting code. Zero creates
+This bundled Hello World project is an installation check. On the Start Page,
+choose **Sign in to Zero** or **Connect to GitHub** to connect GitHub before
+creating a project. Choose **Zero Docs** to open the latest lessons. If the button
+is already enabled, you can read the lessons before connecting GitHub. Choose
+**Project → New**, then follow the lesson to add its starting code. Zero creates
 a public repository in your account and opens its clone. Keep that project across
 its continuing lessons. Use **Project → Open** for an existing local project or
 **Project → Clone** for an existing GitHub repository. Opening a project does not
@@ -46,8 +47,9 @@ public tutorial source is allowed before creating through Zero. Keep private fil
 out of public repositories. For an existing or GitHub-created private repository,
 invite the intended reviewer’s confirmed username as a collaborator and verify access;
 a private link alone grants none, and collaborators can edit.
-Set a Git name/email that follows school policy per repository; for email privacy, copy
-the exact GitHub `noreply` address from Settings → Emails. Keep passwords/tokens
+After sign-in, Zero fills missing Git name and email settings in the trusted project
+with your GitHub username and `noreply` email. Use an identity that follows school
+policy. Keep passwords and tokens
 out of projects. See [the account/privacy guide](https://zero.codepet.ca/docs/setup#before-lesson-0-github-and-privacy).
 The ordinary local Hello World check below needs no account. After cloning and
 compiler caching, tutorial Run works offline; pushing needs internet/sign-in.
@@ -305,10 +307,12 @@ page URL through **Project → Connect to GitHub…** with the local Zero folder
 needed and adds origin; it asks before replacing origin. It does not authenticate
 or push. Local running works without GitHub sign-in.
 
-Before a real push, configure Git's per-repository name/email identity.
-In your project terminal, replace the examples with a display
-name and commit email. For email privacy, use the exact GitHub `noreply` address
-shown in Settings → Emails, rather than your personal email:
+After GitHub sign-in, Zero fills any missing name and email in the trusted
+repository with your GitHub username and the ID-based GitHub `noreply` address.
+Existing Git settings are preserved. To choose an identity yourself, use the
+commands below in the project terminal with your preferred name and commit email.
+If GitHub **Settings → Emails** shows an older `noreply` address, you can use it
+as your commit email.
 
 ```sh
 git config user.name "Your Name"
@@ -317,8 +321,8 @@ git config user.email "your-email@example.com"
 
 These commands apply only to this repository. For more help, read
 [the online repository setup guide](https://zero.codepet.ca/docs/setup#your-github-repository).
-Signing in does not configure commit identity. Zero supplies the selected native
-GitHub session to its network operations without storing a token in your project
+Zero supplies the selected native GitHub session to its network operations
+without storing a token in your project
 or Git configuration. Account/session changes require a fresh push review.
 Never put a password or token in Java source, the marker or README.
 
@@ -370,17 +374,16 @@ private. Zero does not submit assignments or change Pika grades.
 
 Use your own original project with Git **2.31+** and your own GitHub account.
 **Run App** and test it, then choose **Publish & open app** from the arrow beside Run.
-Publish saves open files, asks for a commit message when there are changes, and
-commits and pushes before deploying. Already committed work is pushed without
-another message; an already uploaded version goes straight to publication.
-On a change branch, finish it with **Merge to main** first; Publish does not merge
-or switch branches. Cancelling the commit message or a failed push stops deployment.
-The first publish reviews the public Pages
-destination, prepares publishing files, and uses the reviewed push flow.
-If VS Code requests workflow permission, use the same GitHub account as Zero.
-Enter a commit message if the setup files need to be committed; Zero then continues
-publishing. The app and included assets will be
-public; your source repository keeps its visibility. Later explicit Publish actions
+Commit and sync your own project changes on **main** before publishing. Finish a
+change branch with **Merge to main** first. On the first publish, approve the
+public Pages destination. Zero commits and syncs its generated publishing files
+and continues to deployment. If setup stopped before the files were committed,
+choose **Publish & open app** again with the saved name and cover. Zero can
+continue when the complete set of generated files is unchanged.
+If Zero asks you to check workflow permissions on GitHub, use the same account
+you connected to Zero.
+The app and included assets will be public. Your source repository keeps its
+visibility. Later explicit Publish actions
 revalidate and update that same approved site without another destination dialog.
 
 Zero deploys the locally checked build and opens the verified live app. If the

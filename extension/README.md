@@ -3,7 +3,7 @@
 **Learn to Build** · **Starting from zero**
 
 Build Java apps and games, practice GitHub workflows, learn to read documentation, and publish your work to the web.
-Use the Start Page to open Zero Docs, manage projects and connect GitHub.
+Use the Start Page to open Zero Web, manage projects and connect GitHub.
 
 Zero **0.5.43** uses core **0.2.1**. Each published download retains its
 bundled extension version and behavior.
@@ -70,11 +70,9 @@ to inspect the current branch's commits and built-in Source Control to review ch
 an earlier project version and the custom undo flow are temporarily unavailable.
 VS Code's auto-save preference applies.
 
-**ZeroHub → Share project** guides game details, Commit & push and optional Publish app
-before the reviewed GitHub form. Cancel preserves saved details. Submit the form
-on GitHub; opening it does not mean gallery acceptance. Each handoff rechecks
-account, repository and exact uploaded source; workflow scope expansion hints the
-selected native account and still rejects an account change.
+Games reach ZeroHub through **Run → Publish & open app**, which lists the app in
+ZeroHub Projects when app listings are enabled. The ZeroHub menu, Libraries and
+games menu and Command Palette no longer offer Share game.
 
 Commands: `zero.importAssets`, `zero.copyImportedAssetPaths`, `zero.recovery`,
 `zero.runApp`, `zero.runNativeApp`, `zero.stopApp`, `zero.exportWeb`,
@@ -172,11 +170,14 @@ Local Git inspection and commits receive no native-session credentials.
 
 Live upload requires Git 2.31 or newer for isolated runtime configuration. Zero
 checks this before obtaining transport credentials and fails closed on older Git.
-Git still needs your name/email identity configured for this student repository.
-GitHub sign-in does not configure commit identity. For example, use
-`git config --local user.name "Your Name"` and
-`git config --local user.email "your GitHub email"` inside your student folder.
-Zero leaves that choice to you. Setup help reports local tools and upload mode.
+After GitHub sign-in, Zero fills missing Git name and email settings when a trusted
+Zero repository is open in live mode. It uses your GitHub username and the
+ID-based GitHub `noreply` address. Existing Git values are preserved. The defaults
+are saved in that repository for VS Code Source Control and terminal Git.
+Setup help reports local tools and upload mode.
+Some GitHub accounts created before July 18, 2017 still use the older
+`username@users.noreply.github.com` format. To use that address, copy it from
+GitHub **Settings → Emails** and set it as the repository's `user.email`.
 
 Copy Repository Link returns the clean page URL for separate Pika submission.
 Students create their own empty repositories; no GitHub Classroom is involved.
@@ -208,12 +209,11 @@ editor restarts; choose Publish & open app again to recheck. Operational errors 
 a next action and preserve the previous live page. Pika still receives the
 separate source repository link.
 
-**Share project** prepares a separate source contribution. It attaches a playable
+The hidden **Share game** command prepares a separate source contribution. It attaches a playable
 receipt only when the saved publication verifies for the exact uploaded commit.
-ZeroHub’s **Play latest** opens the student-hosted app; source downloads remain
-exact versions. Public checker acceptance and activation are still pending;
-public ZeroHub uploads are not open yet. Maintainer details are in
-`docs/WEB-EXPORT.md` in the Zero source repository.
+ZeroHub’s **Play latest** opens the student-hosted app. A source download
+identifies the exact version. Maintainer details are in `docs/WEB-EXPORT.md`
+in the Zero source repository.
 
 ## Development and verification
 
@@ -239,11 +239,11 @@ remain pending. Review focused changes before classroom adoption.
 
 ## ZeroHub libraries
 
-Choose **ZeroHub → Libraries**, or **Zero: Browse Libraries** in the Command Palette. **ZeroHub → Projects** opens shared projects on the website. Signed-in students can use **ZeroHub → Share project** for eligible original projects; advanced library authoring remains under **Zero: Libraries and Games** in the Command Palette. Inspect a component's API/checks at `/hub`, then Add its exact library version. Related classes share a dependency. Update/Revert preserve independent library histories and change only reviewed managed POM blocks using the native undoable editor.
+Choose **ZeroHub → Libraries**, or **Zero: Browse Libraries** in the Command Palette. **ZeroHub → Projects** opens shared projects on the website. Games reach ZeroHub through **Publish & open app**; advanced library authoring remains under **Zero: Libraries and Games** in the Command Palette. Inspect a component's API/checks at `/hub`, then Add its exact library version. Related classes share a dependency. Update/Revert preserve independent library histories and change only reviewed managed POM blocks using the native undoable editor.
 
 Dirty/drifted POMs, incompatible layouts and source copies that shadow installed classes require correction before editing. No automatic upgrade, Git commit or upload occurs. Use the card's exact Java import and ordinary methods, then Run App.
 
-Library authors use **Extract library** inside their existing game repository, then **Check library** locally. Upload the source normally and choose **Share library** to prepare a GitHub request for the exact committed folder/version. `/hub/share` explains this flow and shows public request results. GitHub supplies the real personal-account identity; local Check does not grant hosted acceptance. Public library activation and physical Windows library flows remain unverified.
+Library authors use **Extract library** inside their existing game repository, then **Check library** locally. Upload the source and choose **Share library** to prepare a GitHub request for the exact committed folder and version. Submit it using the same GitHub account as Zero. Follow the hosted check and published release in **Requests and results** at `/hub/share`. Use the exact import on the release card. The hosted release and add flow was verified on an Apple Silicon Mac. Physical Windows library testing remains pending.
 
 ## Setup checklist
 

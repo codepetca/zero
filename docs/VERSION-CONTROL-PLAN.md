@@ -13,9 +13,11 @@ Owner-approved scope supersedes the earlier implementation direction below. The
 sidebar answers: which branch am I on, what changed, and is my work saved on
 GitHub? Project contains New/Clone/Open, branch creation and switching, commit
 message and Commit, Merge, recent commits, History and compact GitHub status.
-Files remains separate, retains file creation and accessible added/modified/
-deleted indicators, and opens supported unstaged text changes in the native VS
-Code diff. Staged, mixed, deleted and unsupported changes use Source Control.
+Files remains separate and retains file creation and accessible added/modified/
+deleted indicators. Click a file to open it in the editor. **Compare with Last
+Commit** in a modified file's context menu opens supported unstaged text changes
+in the native VS Code diff. Staged, mixed and unsupported comparisons and
+deleted files use Source Control.
 
 The first milestone is the complete student journey: open main; create a feature
 branch; edit, run and review a native diff; commit locally even offline; sync on
@@ -50,9 +52,19 @@ also be seen in a fresh clone. Merge keeps the local and GitHub feature branch.
 On clean main, the branch menu offers **Delete merged local branch…**.
 Deletion confirms the selected branch and checks that its reviewed tip is
 already included in main.
-Supported updates remain available. Stale main and unsupported divergent updates
-offer **Open Source Control** and preserve the existing files and commits. An
-existing managed conflict can still use the guarded completion action once it has
+When GitHub main has advanced independently, **Update from main** can preview a
+conflict-free merge into a clean feature branch in a standalone repository with
+ordinary Git refs and supported Git tooling. Review the update, then run the app
+before selecting **Merge** again. If GitHub main already includes the exact
+feature tip and all local main commits, **Merge** offers **Switch to updated
+main**. Accepting updates and selects local main at the reviewed GitHub commit
+and keeps the feature branch. This operation performs only local changes and
+remote reads.
+
+Conflicts and unsupported divergent updates offer **Open Source Control** and
+preserve the existing files and commits. GitHub squash and rebase merges can change
+commit identity, so proof for switching requires ancestry of the exact feature
+commit. An existing managed conflict can still use the guarded completion action once it has
 been resolved in Source Control and the index has been verified.
 
 Zero's custom added-file removal is disabled in both development and installed

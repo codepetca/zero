@@ -9,8 +9,9 @@ projects retain their own source and builds.
 
 1. **Greeting:** make a small interactive app. Commit a checkpoint locally,
    sync it to GitHub, then publish and test.
-2. **Coin:** move a player, collect coins and keep score. Repeat Commit and Sync
-   on main, then publish and test the game.
+2. **Coin:** move a player and save the working one-coin game on main. On a
+   branch, test and commit the score and Restart controls, then three coins and
+   winning. Sync, merge into main, and test before publishing.
 3. **Pet:** show an animated pet, move it and play a sound. Save the working
    version on main and create a local branch. Try and discard a small movement
    experiment, then refactor into a Pet class and test the original behavior.
@@ -18,9 +19,9 @@ projects retain their own source and builds.
    into main. Publish. Confirm source and assets on GitHub,
    protect untracked/ignored work, move the local folder to Trash and re-clone
    the student's own repository; run the recovered game.
-4. **Make your own:** use Project → New for an original project; build and
-   personalize a pleasant title screen and a simple scene with Start/Back.
-   Offer a HUD as an optional extension. Commit, sync, publish and test.
+4. **Make your own (lesson 14):** start a new original game and choose a game
+   rule. Test and commit the controls and goal separately, then sync, merge and
+   test on main. Publish and play it from its ZeroHub listing when eligible.
 
 Optional tutorials: the Study quiz and a clearly labelled tutorial-practice
 component contribution. Preserve the existing legacy lessons and accessible

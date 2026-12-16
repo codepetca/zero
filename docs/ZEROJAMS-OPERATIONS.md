@@ -16,13 +16,79 @@ fails Hub visibility closed. Hosted preview visibility-dependent Hub and catalog
 routes fail closed without production credentials; Jam routes remain hidden.
 Unaffected pages need not access the authority. Local tests are not live acceptance.
 
+## RepoLight submission reports
+
+An official desktop Game Jam publication records its verified source SHA and
+Pages workflow run alongside the accepted entry. The acceptance time and entry
+revision identify the version reviewed. Association-only and older entries show
+**Exact version unavailable**.
+
+Configure the initial organizer connection through the server-only
+`ZERO_JAM_REPOLIGHT_CONNECTION` environment variable. It is a JSON object with
+`organizerId` (GitHub numeric ID as a string), `origin` (the RepoLight HTTPS
+origin), `installationRef` and `key` (the installation-bound create-only
+RepoLight credential). Configure the matching key ID, workspace and installation
+references on RepoLight. Development supports an HTTP loopback origin for
+isolated verification.
+
+Under **Organizer tools**, the private **Submission reports** list opens or queues the report
+for one accepted entry revision. A successful analysis makes the evidence ready
+for review. A permitted replacement makes a new revision current. Earlier
+reports reopen from their historical entries through a replay-only lookup.
+Earlier jobs keep their report links and feedback even if they finish after a
+replacement. Public galleries follow the existing reveal rules.
+
+Deploy compatible RepoLight readers and workers and drain older workers before
+configuring the bridge. Use a disposable workspace to verify a replacement
+with different repository IDs and commits, historical reopening and workspace
+isolation before enabling a live organizer connection.
+
+## Game Jam registration and publishing
+
+From an open Game Jam's official page or embedded panel, **Open in Zero** opens
+that jam in a compatible editor. Students can also find open jams under
+**Open Game Jams** on the Start Page. The app shows the full rules. New
+participants choose **Continue joining** and existing members choose
+**Manage projects**. Earlier editors can use
+**Start Page → Project → Join a Game Jam** after sign-in.
+After managing projects, use an up-to-date Zero editor to submit a build.
+Earlier editors can still recover receipts for submissions they already made.
+
+The authenticated desktop route checks the student's registration and binds the
+verified GitHub repository ID. **Manage projects** adds or removes an
+owned repository before submissions close, including after registration closes.
+Removing a submitted project withdraws the entry and retains the repository's
+discovery hold through reveal. **Run → Publish to Jam** uses the chosen linked
+repository and the verified GitHub Pages build. Each account has one current
+entry per jam. Keep the operation ID when the outcome is
+uncertain. Recovery can confirm an earlier accepted submission after the
+deadline without initiating a new deployment.
+
+Deploy the website and its visibility readers before distributing a desktop
+build with project management. Registrations with an explicit empty project
+list are valid, and retired repository IDs continue to enforce the gallery
+hold. A server rollback to a reader that predates these records can make
+pre-reveal discovery unavailable.
+
+Game Jam student pages and embedded panels direct participants to Zero. Older
+editors and Portable can use the Start Page fallback. Verify Mac and Windows
+launch, desktop registration, and a live Pages submission before rolling out
+the updated website. The existing `ZERO_JAMS_EDITOR_JOIN_REQUIRED` flag
+governs the legacy browser join endpoint independently of what the page shows.
+App Jam registration and submission remain on the website.
+Deploy the website before the editor build that adds **Leave Game Jam** and
+the publish destination picker. The editor's authenticated leave request is
+bound to the registration and entry reviewed before confirmation. An uncertain
+response uses the same operation ID for settlement. The existing destination
+response is preserved for editors that omit the new destination query options.
+
 ## Manual Free and Pro licenses
 
 Free personal use includes joining and submitting to a jam under its ordinary
 rules. Pro is required to create a hosted jam, with up to 100 distinct registered
 accounts. Contact `info@codepet.ca` to request access; licenses are enabled
 manually. New Pro jams are automatically approved and each organizer may have
-one active jam at a time. The slot lasts through gallery reveal (or legacy
+up to five active jams at a time. Each slot lasts through gallery reveal (or legacy
 submission close); suspended and historical pending events still occupy it,
 while cancelled or rejected-without-accepted events release it. An accepted
 event remains active if its later update is rejected. The creator can cancel their
@@ -31,6 +97,35 @@ revoked; existing project holds remain until scheduled reveal. Maintainers retai
 moderation authority; historical review records remain available. This is a
 manual service entitlement, not an automated billing, checkout or subscription
 integration. No owner account receives an automatic grant from its login or role.
+
+Deploy the schedule-aware readers before enabling the server-only
+`ZERO_JAMS_SCHEDULE_EDIT_ENABLED=1` flag. Keep the flag off until active Jam
+and Hub visibility readers run compatible code. After schedule edits are
+enabled, roll back only to a build that understands approved schedule revisions:
+older readers reject a winner selected from an entry submitted under an earlier
+revision. Disabling editing still allows compatible readers to show edited
+schedules and lets hosts recover previously accepted edits.
+
+Late-submission edits additionally require
+`ZERO_JAMS_LATE_SUBMISSION_EDIT_ENABLED=1`. Keep this flag off during rollout,
+then enable it once every serving Jam and Hub reader and writer accepts
+`lateSubmissionsCloseAt` in approved schedule history. An older reader can
+reject these records even after the organizer clears the deadline. Use a
+compatible rollback build once an organizer has saved a late deadline.
+
+Deploy deletion-aware readers and writers before enabling the server-only
+`ZERO_JAMS_DELETE_ENABLED=1` switch. The creator of a Zero-hosted jam can
+delete it from its organizer controls even if the jam is cancelled or their Pro
+grant was revoked. The action writes a terminal `deleted` status and a safety
+receipt together in the existing registry. One terminal deletion can use up to
+1,024 additional bytes even when moderation slots are full. The record stays internal
+to preserve request recovery and rate limits. Deleted Game Jams have no
+remaining placement candidates, discovery holds or winner badges. Their
+automatic Projects cards disappear, and the recheck releases the occupied
+listing slots. App Jam holds remain in force until reveal. GitHub and Pages
+need no write permissions. Disable the switch
+to stop new deletions. After the first deletion, roll back only to a compatible
+build because earlier registry and Hub visibility readers reject the new status.
 
 An authorized operator supplies the server-only `ZERO_JAMS_PRO_GITHUB_IDS`
 environment value as a comma-separated list of independently verified immutable
@@ -85,8 +180,8 @@ an immediate fleet-wide revocation guarantee or verify ongoing payment.
 ## Local work
 
 The local source introduces automatic approval for new Zero-hosted Pro jams.
-The creator supplies public details and a gallery reveal time on Zero; one active
-jam is permitted per organizer. Maintainers can moderate events, and historical
+The creator supplies public details and a gallery reveal time on Zero; up to five active
+jams are permitted per organizer. Maintainers can moderate events, and historical
 review records remain available. The old creator-hosted template code
 is retained, but new creator-hosted proposal submissions are blocked. Existing
 records remain readable. The release candidate shares a transactional Neon authority
@@ -214,8 +309,8 @@ within the normal schedule. The limit is shown before joining from the same
 service value. The owner authorized this 100-account expansion on 2026-11-05
 after disclosure of its untested hosted flow. The live limit changes only
 through separate publication. A local source change does not alter the live
-pilot. New Pro jams are automatically approved; each organizer may have one
-active jam at a time. `armorup` retains maintainer moderation authority.
+pilot. New Pro jams are automatically approved; each organizer may have up to
+five active jams at a time. `armorup` retains maintainer moderation authority.
 There is no participant allowlist. Anyone with the direct URL can participate
 within the event's rules and capacity. The pilot uses direct links by default.
 The owner authorized enabling the ZeroHub sidebar entry on 2026-11-10 after
@@ -264,6 +359,11 @@ prove old instances have stopped. Roll back only to a verified state-compatible
 version that understands automatic approvals and preserves all Hub holds; do not
 remove or rewrite approval records to make an old deployment accept them.
 
+Before serving Game Jam repository replacements, verify that all active Jam and
+Hub readers understand `replacedRepositoryIds`. Older readers reject records
+containing the field and fail discovery closed. Roll back only to a compatible
+reader once a replacement has been recorded.
+
 Before cutover, fence legacy writers and in-flight requests and confirm both Jam
 and Hub use the same complete Neon authority. Provisioning, configuration and
 release must be coordinated: deploying this source without valid Neon configuration
@@ -295,6 +395,7 @@ place credential values in this document, source control or logs:
 | `ZERO_JAMS_PILOT_ENABLED=1` | Exposes direct production pilot Jam routes; does not disable production Hub hold enforcement when removed. |
 | `ZERO_JAMS_ENABLED=1` | Enables new Jam writes; disabling it does not fence dispatched commits or disable Hub holds. |
 | `ZERO_JAMS_DISCOVERY_ENABLED=1` | Shows **Jams** in ZeroHub when both of the preceding settings are enabled. Keep it production-only. |
+| `ZERO_JAMS_EDITOR_JOIN_REQUIRED=1` | Requires editor registration for new Game Jam joins after the compatible editor rollout. App Jam joins and retries of existing receipts remain available. |
 | `ZERO_JAMS_PRODUCTION_AUTHORITY` | Must be `neon-postgres`; production has no Git fallback. |
 | `ZERO_JAMS_PRODUCTION_PROJECT_REF`, `ZERO_JAMS_PRODUCTION_PG_HOST`, `ZERO_JAMS_PRODUCTION_PG_PORT`, `ZERO_JAMS_PRODUCTION_PG_DATABASE`, `ZERO_JAMS_PRODUCTION_PG_ROLE` | Independently verified fixed Neon project, host, port, database and restricted role. |
 | `ZERO_JAMS_PRODUCTION_PG_EPOCH`, `ZERO_JAMS_PRODUCTION_CREATOR_OID`, `ZERO_JAMS_PRODUCTION_ADMIN_OID` | Reviewed database epoch and pinned provider role identities. |
@@ -356,6 +457,74 @@ writes before restoring service. Suspending the shared App or an installation ca
 also interrupt ordinary Zero features; choose the response with that impact in
 view. These are operating steps to rehearse and verify before launch, not evidence
 that the current configuration has been secured or that any action is authorized.
+
+## Game Jam gallery and Play availability
+
+Game Jam details fetch up to 30 eligible cards from the current registry with
+the jam information. The original eight-entry API view and App Jam gallery
+remain available. The card view serves saved public metadata while GitHub is
+slow or unreachable. A released gallery remains readable after event
+suspension or cancellation. Entry withdrawal and cross-jam reveal holds still
+control membership. Play and source actions resolve the current publication
+before returning its destination. Unknown availability never removes a card.
+
+Play checks the selected Jam entry or Published Project. A confirmed missing
+canonical Pages URL can be recorded for the exact publication, and a later
+successful check clears that status. A timeout, provider outage, or an
+unverifiable deployment does not replace the last definitive observation.
+Direct probes establish reachability only. Reviewed noncanonical destinations can still open through the guarded
+launcher after binding; the checker does not fetch them.
+
+The optional availability database is separate from the jam registry. Apply
+`website/sql/play-health.sql` to an operator-selected Postgres database and
+grant the dedicated runtime role only the schema and table permissions listed
+in that file. The website uses `ZERO_PLAY_HEALTH_DATABASE_URL` and
+`ZERO_PLAY_HEALTH_ENABLED=1`. Enable observation storage after checking the
+migration and credentials in a separate rollout. If the store is unavailable,
+browsing and guarded Play continue with best-effort availability.
+
+The disabled-by-default workflow **Recheck public project health** calls
+`POST /api/hub/projects/recheck`. Configure the website and workflow with the
+same purpose-specific `ZERO_PLAY_HEALTH_RECHECK_SECRET`. Enable the workflow
+with the repository variable `ZERO_PLAY_HEALTH_RECHECK_ENABLED=true` only
+after checking its request budget against the number of active publications.
+At five claims per hourly run the ceiling is 120 checks per day. The deadline,
+provider failures, and scheduler timing can reduce actual throughput. The job
+rotates through Jam and Published Project records, checks canonical Pages
+destinations only, and reports aggregate results without project URLs. It
+defers a ref it cannot resolve for a day and prunes refs unseen for 30 days
+in bounded batches.
+
+### Automatic listings for completed Game Jams
+
+Before enabling `ZERO_JAMS_PROJECT_LISTINGS_ENABLED=1`, apply
+`website/sql/zerohub-listings-jam-promotions.sql` to the existing listings
+database after the existing repository-title migration. Grant its runtime
+role SELECT, INSERT and UPDATE on the new journal table.
+Keep Jam and Projects listing admission active and use the existing authenticated
+recheck workflow. It verifies the current public Pages destination and exact
+publication before placing an eligible submission under the entrant's numeric
+account. The existing hourly check verifies up to 12 entries at a time with
+at most four simultaneous verifications. Entries left after the batch wait
+for a later check. Verification failures can be retried after two hours. No GitHub write permissions are added.
+
+The same account lock covers automatic placement, owner publishing, and
+removal from Projects. Completed promotion receipts prevent a later recheck
+from restoring a removed or replaced card. Valid owner listing actions after a
+jam becomes eligible take precedence over a delayed automatic placement.
+A one-slot account lists only the verified Jam game when it takes the slot.
+Existing records stay available in My Projects. For multi-slot accounts,
+later changes to the candidate or its potential replacement take precedence.
+Unrelated cards use the normal queue and protection rules. Deleting a Game Jam
+hides its attributed cards immediately. The recheck releases their listing
+slots, and a later ordinary publication also releases any affected slots under
+the same account lock before placing the new publication. Keep the private Jam
+and placement records for retries. Independently published cards and their
+repositories and Pages sites remain available.
+
+Disable the workflow variable to stop scheduled verification and automatic
+Jam listing passes. Disable `ZERO_PLAY_HEALTH_ENABLED` to stop health reads
+and writes independently. These switches leave the Jam registry intact.
 
 ## Registry and privacy
 

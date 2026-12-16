@@ -11,19 +11,19 @@ function key(value) {
   if (parsed.asymmetricKeyType !== 'rsa') throw new Error();
   return parsed;
 }
-/** Local preview only. Uses the existing Zero App; the observation token is
- * restricted to one repository and Pages/metadata read. No configuration,
- * provider call or token is created until a caller invokes the returned reader.
+/** Uses the existing Zero App under the Jam runtime admission policy. The
+ * observation token is restricted to one repository and Pages/metadata read.
+ * Listing verification also requires current public workflow Pages metadata.
  * The app key retains all authority of that app regardless of token narrowing.
  */
-export function createJamPagesRuntimeReader({env=process.env,fetchImpl=fetch,now=Date.now}={}) {
+export function createJamPagesRuntimeReader({env=process.env,fetchImpl=fetch,now=Date.now,requireWorkflow=false}={}) {
   try {
     if (!jamsPreviewAvailable(env) || env.ZERO_JAMS_ENABLED !== '1' || typeof fetchImpl !== 'function' || typeof now !== 'function') return unavailable;
     const appId = env.ZERO_JAMS_APP_ID;
     // Match the reviewed Codepet Zero App in extension/src/github-app/config.json.
     if (!validId(appId) || appId !== '5367740') return unavailable;
     const appKey = key(env.ZERO_JAMS_PRIVATE_KEY);
-    const observe = createJamPagesAccess({transport:fetchImpl});
+    const observe = createJamPagesAccess({transport:fetchImpl,requireWorkflow});
     const reader = createJamPagesAccessBinding({observe,appId:Number(appId),createAppJwt:async ({signal}) => {
       if (signal.aborted) throw new Error();
       const time = now();

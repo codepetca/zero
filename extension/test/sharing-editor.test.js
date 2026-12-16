@@ -13,7 +13,7 @@ async function fixture(t,{approval,dirty=false,drift=false,policy='b'.repeat(40)
  showInformationMessage:async(message,options)=>{messages.push(message);if(options?.modal){if(drift&&message.startsWith('Extract'))await fs.appendFile(path.join(root,'src/main/java/Health.java'),'// newer');return approval;}return notification;},
  showTextDocument:async()=>{},withProgress:async(_opts,callback)=>callback({report(){}},{onCancellationRequested:()=>({dispose(){}})})
  }};
- const host={setState:message=>states.push(message),project:async()=>root,isBusy:()=>busy,setBusy:x=>{busy=x;},output:{appendLine(){},show(){}},auth:{capture:async()=>({session:{accessToken:'NEVER_LOG',label:'student',accountId:'7'},revision:1}),assertCurrent:async()=>{}}};
+ const host={setState:message=>states.push(message),project:async()=>root,isBusy:()=>busy,setBusy:x=>{busy=x;},output:{appendLine(){},show(){}},auth:{capture:async()=>({session:{accessToken:'NEVER_LOG',label:'student',accountId:'7'},revision:1}),assertCurrent:async()=>{}},verifiedPublication:async(_root,commit)=>({provider:'github-pages',url:'https://student.github.io/game/',commit,runId:42})};
  const git=async(_root,args)=>{gitCalls.push(args);if(args[0]==='rev-parse')return args[1]==='--show-toplevel'?root:'a'.repeat(40);if(args[0]==='remote')return repository.url+'.git';if(args[0]==='status')return '';if(args[0]==='show')return JSON.stringify(descriptor);throw new Error('Unexpected Git action');};
  const reader=()=>({authenticatedUser:async()=>({githubId:owner,login:'student'}),repository:async()=>({...repository,visibility:'public',ownerType:'User'}),source:async()=>{sources++;return {};}});
  const api={...authoring,applyPlan:async plan=>{stagedPlan=plan;return authoring.applyPlan(plan);}};
@@ -34,7 +34,7 @@ test('extraction cancellation, unsaved changes and source drift preserve files; 
  }
  const applied=await fixture(t,{approval:'Apply'});await applied.editor.commands['zero.extractLibrary']();assert.match(await fs.readFile(path.join(applied.root,'src/main/java/Main.java'),'utf8'),/import zero.contrib.r12345.health_bar.Health;/);assert.match(await fs.readFile(path.join(applied.root,'.gitignore'),'utf8'),/\.zero-sharing-recovery\//);assert.ok(applied.stats().stagedPlan.changes.some(c=>c.path==='.gitignore'));assert.equal(applied.stats().busy,false);assert.match(applied.states.at(-1),/Library extracted/);assert.ok(!applied.messages.some(text=>text.startsWith('Library extracted')));
 });
-test('ordinary extraction records current project core support without manual metadata editing',async t=>{
+test('ordinary extraction uses the current library package and records the project core automatically',async t=>{
  const f=await fixture(t,{approval:'Apply'}),core=require('../src/core-contract'),sources={};
  for(const name of core.coreSourcePaths) {
   sources[name]=await fs.readFile(path.resolve(__dirname,'../../framework',name));
@@ -44,7 +44,10 @@ test('ordinary extraction records current project core support without manual me
  await f.editor.commands['zero.extractLibrary']();
  const descriptor=JSON.parse(await fs.readFile(path.join(f.root,'libraries/health-bar/zero-library.json')));
  assert.equal(descriptor.schema,2);assert.deepEqual(descriptor.coreRequirement,{minVersion:'0.3.0',maxExclusive:'0.4.0'});
+ assert.equal(descriptor.namespaceFormat,'lib');
  assert.deepEqual(descriptor.coreInput,{version:'0.3.0',sourceSha256:record.sourceSha256});
+ assert.match(await fs.readFile(path.join(f.root,'src/main/java/Main.java'),'utf8'),/import zero\.lib\.r12345\.health_bar\.Health;/);
+ assert.match(await fs.readFile(path.join(f.root,'libraries/health-bar/src/main/java/zero/lib/r12345/health_bar/Health.java'),'utf8'),/^package zero\.lib\.r12345\.health_bar;/);
  assert.equal(f.stats().stagedPlan.coreSnapshot.length,require('../src/core-contract').coreSourcePaths.length+1);
  const before=await fs.readFile(path.join(f.root,'src/main/java/zero/App.java'),'utf8');assert.match(before,/\\u001e/);
  assert.ok(!f.stats().stagedPlan.changes.some(change=>change.path.startsWith('src/main/java/zero/')));
@@ -121,6 +124,24 @@ test('explicit scoped settings precede bundled operator configuration and real m
  const f=await fixture(t);let observed;f.vscode.workspace.getConfiguration=()=>({get:key=>manifest['zero.'+key].default,inspect:key=>({defaultValue:manifest['zero.'+key].default,globalValue:key==='sharingCatalogUrl'?'https://global.example/catalog.json':key==='sharingArtifactOrigin'?'https://global-files.example':undefined,workspaceValue:key==='sharingCatalogUrl'?'https://workspace.example/catalog.json':undefined,workspaceFolderValue:key==='sharingCatalogUrl'?'https://folder.example/catalog.json':undefined})});
  const editor=createSharingEditor(f.vscode,f.host,{kitConfiguration:bundle,consumer:{loadCatalog:async settings=>{observed=settings;return {catalog:{releases:[]}};}}});await editor.commands['zero.browseHub']();assert.equal(observed.catalogUrl,'https://folder.example/catalog.json');assert.equal(observed.artifactOrigin,'https://global-files.example');
 });
+test('current editor upgrades older bundled catalogs and keeps explicitly selected catalogs',async t=>{
+ const bundle=require('../../release/sharing.json'),legacy='/api/sharing/catalog/web',previous='/api/sharing/catalog/v2',current='/api/sharing/catalog/v3';
+ assert.equal(new URL(bundle.catalogUrl).pathname,legacy);
+ for(const [bundledPath,override,expected] of [[legacy,undefined,current],[previous,undefined,current],[legacy,legacy,legacy],[legacy,previous,previous]]) {
+  const f=await fixture(t),observed=[];
+  f.vscode.workspace.getConfiguration=()=>({
+   get:()=>undefined,
+   inspect:key=>key==='sharingCatalogUrl'?{globalValue:override&&new URL(override,bundle.catalogUrl).href}:undefined
+  });
+  const editor=createSharingEditor(f.vscode,f.host,{kitConfiguration:{...bundle,catalogUrl:new URL(bundledPath,bundle.catalogUrl).href},consumer:{loadCatalog:async settings=>{
+   observed.push(new URL(settings.catalogUrl).pathname);
+   return {catalog:{releases:[]}};
+  }}});
+  await editor.commands['zero.browseHub']();
+  await editor.commands['zero.browseTutorialPractice']();
+  assert.deepEqual(observed,[expected,expected===legacy?'/api/sharing/catalog/practice':`${expected}/practice`]);
+ }
+});
 test('explicit empty operator settings disable bundled activation; policy uses same precedence',async t=>{
  const manifest=require('../package.json').contributes.configuration.properties,bundle={catalogUrl:'https://operator.example/catalog.json',artifactOrigin:'https://artifacts.example',policyRevision:'e'.repeat(40)},f=await fixture(t);let observed;
  f.vscode.workspace.getConfiguration=()=>({get:key=>manifest['zero.'+key].default,inspect:key=>({defaultValue:manifest['zero.'+key].default,...(['sharingArtifactOrigin','sharingPolicyRevision'].includes(key)?{globalValue:''}:{})})});
@@ -145,9 +166,8 @@ test('Share attaches the exact verified playable receipt without changing source
  assert.deepEqual(request.web,web);assert.equal(calls,1);assert.match(detail,/Play latest: https:\/\/student.github.io\/game\//);
  assert.deepEqual(await fs.readFile(path.join(f.root,'zero-game.json')),before);assert.equal(f.stats().busy,false);
 });
-test('source-only sharing stays available and a mismatched web commit cannot enter its form',async t=>{
- const plain=await fixture(t,{approval:'Open GitHub form'});plain.host.verifiedPublication=async()=>undefined;await plain.editor.commands['zero.shareGame']();
- const request=JSON.parse(/```json\n([\s\S]*?)\n```/.exec(new URL(plain.opened[0]).searchParams.get('body'))[1]);assert.equal(Object.hasOwn(request,'web'),false);
+test('game Share without a verified playable app or with a mismatched web commit opens no form',async t=>{
+ const plain=await fixture(t,{approval:'Open GitHub form'});plain.host.verifiedPublication=async()=>undefined;await assert.rejects(plain.editor.commands['zero.shareGame'](),/Publish app/);assert.equal(plain.opened.length,0);assert.equal(plain.stats().busy,false);
  const stale=await fixture(t,{approval:'Open GitHub form'});stale.host.verifiedPublication=async()=>({provider:'github-pages',url:'https://student.github.io/game/',commit:'b'.repeat(40),runId:42});
  await assert.rejects(stale.editor.commands['zero.shareGame'](),/exact shared source/i);assert.equal(stale.opened.length,0);assert.equal(stale.stats().busy,false);
 });
@@ -159,7 +179,7 @@ test('native game discovery offers Play latest without downloading or opening so
  await editor.commands['zero.browseGames']();assert.deepEqual(f.opened,[web.url]);assert.equal(f.stats().busy,false);
 });
 
-test('reconnected same-folder same-commit projects can Share source without a stale playable receipt',async t=>{
+test('reconnected same-folder same-commit projects never share a stale playable receipt',async t=>{
  const {createWebPublishCommands}=require('../src/web-publish-ui');
  for(const accountDrift of [false,true]) {
   const f=await fixture(t,{approval:'Open GitHub form'});let verifyCalls=0,accountChanged=false;
@@ -168,7 +188,7 @@ test('reconnected same-folder same-commit projects can Share source without a st
   t.after(()=>publishing.disposables.forEach(d=>d.dispose()));f.host.verifiedPublication=publishing.verifiedPublication;
   f.host.auth.assertCurrent=async()=>{if(accountChanged)throw Error('The GitHub account changed');};
   if(accountDrift) {await assert.rejects(f.editor.commands['zero.shareGame'](),/account changed/);assert.equal(f.opened.length,0);}
-  else {await f.editor.commands['zero.shareGame']();const request=JSON.parse(/```json\n([\s\S]*?)\n```/.exec(new URL(f.opened[0]).searchParams.get('body'))[1]);assert.equal(request.repository.url,repository.url);assert.equal(request.commit,saved.sha);assert.equal(request.web,undefined);}
+  else {await assert.rejects(f.editor.commands['zero.shareGame'](),/Publish app/);assert.equal(f.opened.length,0);}
   assert.equal(verifyCalls,1);assert.equal(f.stats().busy,false);
  }
 });
@@ -188,8 +208,9 @@ test('guided game Share uploads, optionally publishes, and freezes the fresh pos
  const f=await guidedFixture(t);await f.editor.commands['zero.shareGame']();
  assert.deepEqual(f.statsGuided(),{uploads:1,publishes:1,sha:'d'.repeat(40)});assert.deepEqual(f.sourceCommits,['c'.repeat(40),'d'.repeat(40)]);assert.deepEqual(f.verifiedCommits,['c'.repeat(40),'d'.repeat(40)]);assert.equal(f.request().commit,'d'.repeat(40));assert.equal(f.request().web.commit,f.request().commit);assert.match(f.states.at(-1),/Form opened.*submit on GitHub/);assert.equal(f.stats().busy,false);
 });
-test('game Share can explicitly select source only after upload',async t=>{
- const f=await guidedFixture(t);f.vscode.window.showQuickPick=async entries=>entries.find(e=>e.action==='source')||entries[0];await f.editor.commands['zero.shareGame']();assert.equal(f.statsGuided().uploads,1);assert.equal(f.statsGuided().publishes,0);assert.equal(f.request().web,undefined);assert.equal(f.request().commit,'c'.repeat(40));
+test('game Share offers only Publish app, and declining it pauses without a form',async t=>{
+ const f=await guidedFixture(t);let offered;f.vscode.window.showQuickPick=async(entries,options)=>{if(options.title!=='Publish app before sharing')return entries[0];offered=entries.map(e=>e.action);return undefined;};
+ await f.editor.commands['zero.shareGame']();assert.deepEqual(offered,['publish']);assert.equal(f.statsGuided().uploads,1);assert.equal(f.statsGuided().publishes,0);assert.equal(f.opened.length,0);assert.match(f.states.at(-1),/Share paused.*Publish app/);
 });
 test('cancelled upload decision keeps saved details and opens no form',async t=>{
  const f=await guidedFixture(t),before=await fs.readFile(path.join(f.root,'zero-game.json'));f.vscode.window.showQuickPick=async()=>undefined;await f.editor.commands['zero.shareGame']();assert.equal(f.statsGuided().uploads,0);assert.equal(f.opened.length,0);assert.deepEqual(await fs.readFile(path.join(f.root,'zero-game.json')),before);assert.match(f.states.at(-1),/details kept.*Commit & push/);
@@ -234,10 +255,10 @@ test('existing game without a screenshot saves its chosen path before the normal
  f.vscode.window.showInformationMessage=async message=>message==='Save sharing details?'?'Save details':'Open GitHub form';
  await f.editor.commands['zero.shareGame']();assert.equal(f.request().descriptor.preview,'preview.png');assert.equal(f.statsGuided().uploads,1);assert.equal(f.opened.length,1);
 });
-test('sharingActions delegates within its existing local guard and still opens Share game',async t=>{
+test('sharingActions no longer offers Share game',async t=>{
  const f=await guidedFixture(t),pick=f.vscode.window.showQuickPick;
- f.vscode.window.showQuickPick=async(entries,options)=>options.title==='Libraries and games'?entries.find(e=>e.command==='zero.shareGame'):pick(entries,options);
- await f.editor.commands['zero.sharingActions']();assert.equal(f.statsGuided().uploads,1);assert.equal(f.opened.length,1);assert.equal(f.stats().busy,false);
+ let offered;f.vscode.window.showQuickPick=async(entries,options)=>{if(options.title!=='Libraries and games')return pick(entries,options);offered=entries.map(e=>e.command);return undefined;};
+ await f.editor.commands['zero.sharingActions']();assert.ok(offered.includes('zero.shareLibrary'));assert.equal(offered.includes('zero.shareGame'),false);assert.equal(f.statsGuided().uploads,0);assert.equal(f.opened.length,0);assert.equal(f.stats().busy,false);
 });
 test('a successful publish handoff needs a newly verified receipt and never silently shares source only',async t=>{
  const f=await guidedFixture(t);f.host.publishForSharing=async()=>({status:'live'});await assert.rejects(f.editor.commands['zero.shareGame'](),/could not be verified.*exact source/);assert.equal(f.opened.length,0);
@@ -277,6 +298,7 @@ async function practiceShareFixture(t,{slug=practiceSlug,...options}={}) {
  const f=await fixture(t,options),descriptor={schema:2,kind:'library',slug,version:'0.1.0',title:'CreditsBadge',description:'Tutorial badge exercise',license:'MIT',libraryKind:'widget',coreRequirement:{minVersion:'0.3.0',maxExclusive:'0.4.0'},coreInput:{version:'0.3.0',sourceSha256:'1'.repeat(64)}};
  await fs.writeFile(path.join(f.root,'zero.json'),JSON.stringify(coinMarker));
  const folder=`libraries/${slug}`;await fs.mkdir(path.join(f.root,folder),{recursive:true});await fs.writeFile(path.join(f.root,folder,'zero-library.json'),JSON.stringify(descriptor));
+ await fs.writeFile(path.join(f.root,folder,'LICENSE'),'MIT License\n\nCopyright (c) 2026 Student\n\n'+require('../src/sharing/library-license').MIT_BODY);
  const library={slug,folder,mode:'local',descriptor,identity:require('../src/sharing/contracts').identity('library',repository.id,slug)};
  const api={...authoring,discoverLibraries:async()=>[library]};
  const git=async(root,args)=>args[0]==='show'?JSON.stringify(descriptor):f.git(root,args);
@@ -295,7 +317,8 @@ test('tutorial practice extraction defaults the reserved identity, keeps core/im
  f.vscode.window.showInputBox=async options=>{if(options.title==='Library name'){defaultSlug=options.value;return options.value;}return input(options);};
  await f.editor.commands['zero.extractLibrary']();
  assert.equal(defaultSlug,practiceSlug);assert.equal(f.stats().stagedPlan.descriptor.schema,2);assert.equal(f.stats().stagedPlan.descriptor.libraryKind,'widget');
- assert.match(await fs.readFile(path.join(f.root,'src/main/java/Main.java'),'utf8'),/import zero.contrib.r12345.tutorial_credits_badge.CreditsBadge;/);
+ assert.equal(f.stats().stagedPlan.descriptor.namespaceFormat,undefined);
+ assert.match(await fs.readFile(path.join(f.root,'src/main/java/Main.java'),'utf8'),/import zero\.contrib\.r12345\.tutorial_credits_badge\.CreditsBadge;/);
  assert.match(f.messages.at(-1),/Extract practice library/);
  // A repeated exercise keeps its identity and versions; it cannot create a second folder.
  await fs.writeFile(path.join(f.root,'src/main/java/CreditsBadge.java'),'public class CreditsBadge {}');
@@ -312,6 +335,19 @@ test('Share library allows only exact Coin tutorial practice and labels the expl
  for(const slug of ['credits-badge','tutorial-credits-badge-extra']){const blocked=await practiceShareFixture(t,{slug,approval:'Open GitHub form'});await assert.rejects(blocked.editor.commands['zero.shareLibrary'](),/separate original project/);assert.equal(blocked.opened.length,0);}
  for(const marker of [{tutorialProjectId:'greeting',lessonId:'0',repositoryRequired:true},{tutorialProjectId:'study',lessonId:'3',repositoryRequired:true}]){await fs.writeFile(path.join(f.root,'zero.json'),JSON.stringify(marker));await assert.rejects(f.editor.commands['zero.shareLibrary'](),/separate original project/);}
  await fs.writeFile(path.join(f.root,'zero.json'),JSON.stringify(coinMarker));await assert.rejects(f.editor.commands['zero.shareGame'](),/separate original project/);
+});
+test('MIT preflight matches the hosted license shape',()=>{
+ const {MIT_BODY,isCompleteMitLicense}=require('../src/sharing/library-license');
+ const valid='MIT License\n\nCopyright (c) 2026 Student\n\n'+MIT_BODY;
+ assert.equal(isCompleteMitLicense(valid),true);
+ for(const value of [null,'MIT',valid.replace('Copyright (c) 2026 Student','Copyright'),valid.slice(0,-1),'\uFEFF'+valid,valid.replaceAll('\n','\r\n')])assert.equal(isCompleteMitLicense(value),false);
+});
+test('Share stops early for the copied project license without changing either license',async t=>{
+ const f=await practiceShareFixture(t,{approval:'Open GitHub form'}),libraryLicense=path.join(f.root,f.library.folder,'LICENSE'),projectLicense=path.join(f.root,'LICENSE');
+ const copied='Project license: all rights reserved';await fs.writeFile(projectLicense,copied);await fs.writeFile(libraryLicense,copied);
+ await assert.rejects(f.editor.commands['zero.shareLibrary'](),/complete MIT license with a copyright line.*libraries\/tutorial-credits-badge\/LICENSE/);
+ assert.equal(await fs.readFile(projectLicense,'utf8'),copied);assert.equal(await fs.readFile(libraryLicense,'utf8'),copied);
+ assert.equal(f.opened.length,0);assert.equal(f.stats().sources,0);
 });
 test('practice Share keeps cancellation, dirty source, trust, ownership, metadata and review revalidation gates',async t=>{
  for(const scenario of ['cancel','dirty','unsaved','trust','owner','marker','account','head','metadata']) {
@@ -354,11 +390,11 @@ test('normal browse excludes raw practice fixtures, while explicit practice brow
   f.vscode.window.showQuickPick=async(entries,options)=>{if(options.title.includes('libraries'))assert.equal(entries.length,1);return entries[0];};
   const editor=createSharingEditor(f.vscode,f.host,{consumer:{loadCatalog:async settings=>{observed=settings;return {catalog:{releases:[practice,ordinary]},catalogUrl:settings.catalogUrl};},planChange:async(_root,context,release)=>{selected=release;return {beforeText:before,afterText:before+'<!-- exact pin -->'};},validatePlan:async(_plan,context)=>{assert.equal(context.catalogUrl,observed.catalogUrl);validated++;}}});
   await editor.commands[command]();assert.equal(selected,command==='zero.browseHub'?ordinary:practice);assert.equal(validated,1);
-  assert.equal(new URL(observed.catalogUrl).pathname,command==='zero.browseHub'?'/api/sharing/catalog/web':'/api/sharing/catalog/practice');
+  assert.equal(new URL(observed.catalogUrl).pathname,command==='zero.browseHub'?'/api/sharing/catalog/v3':'/api/sharing/catalog/v3/practice');
  }
  const f=await fixture(t);let loaded=false;
  f.vscode.window.showQuickPick=async entries=>entries.find(entry=>entry.command==='zero.browseTutorialPractice');
- const editor=createSharingEditor(f.vscode,f.host,{consumer:{loadCatalog:async settings=>{loaded=true;assert.match(settings.catalogUrl,/\/catalog\/practice$/);return {catalog:{releases:[]}};}}});
+ const editor=createSharingEditor(f.vscode,f.host,{consumer:{loadCatalog:async settings=>{loaded=true;assert.match(settings.catalogUrl,/\/catalog\/v3\/practice$/);return {catalog:{releases:[]}};}}});
  await editor.commands['zero.sharingActions']();assert.equal(loaded,true);assert.equal(f.opened.length,0);
 });
 test('published practice mode uses its catalog for exact-version selection and review revalidation',async t=>{
@@ -368,7 +404,7 @@ test('published practice mode uses its catalog for exact-version selection and r
   const api={...authoring,discoverLibraries:async()=>[f.library],previewMode:async(_root,options)=>{assert.equal(options.publishedRelease,release);return {changes:[{path:'pom.xml',before:'original',after:'published'}]};},applyPlan:async()=>{applied++;}};
   const editor=f.makeEditor({authoring:api,consumer:{loadCatalog:async settings=>{urls.push(settings.catalogUrl);return {artifactOrigin:'https://files.example',fingerprint:drift&&urls.length>1?'changed':'stable',catalog:{releases:[release]}};},verifyLibrary:async()=>{verified++;},addArtifactRepository:text=>text}});
   if(drift)await assert.rejects(editor.commands['zero.switchLibraryMode'](),/catalog changed during mode review/);else await editor.commands['zero.switchLibraryMode']();
-  assert.equal(urls.length,2);assert.ok(urls.every(url=>url.endsWith('/catalog/practice')));assert.equal(verified,drift?1:2);assert.equal(applied,drift?0:1);
+  assert.equal(urls.length,2);assert.ok(urls.every(url=>url.endsWith('/catalog/v3/practice')));assert.equal(verified,drift?1:2);assert.equal(applied,drift?0:1);
  }
 });
 test('practice discovery groups repository identities before deliberate exact-version and revert selection',async t=>{

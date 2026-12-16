@@ -187,6 +187,7 @@ test('matches atomic-store JSON byte boundaries including the serialization newl
   assert.deepEqual((await (await f.reader().snapshot()).read(s.id)).state,s);
   f.replaceFile('zero-jams-v2/events/jam-101.json',Buffer.concat([stateBytes,Buffer.from(' ')]));
   await assert.rejects(f.reader().snapshot(),unavailable);
+  await assert.rejects(async ()=>(await f.store.snapshot()).read(s.id),unavailable);
   f.replaceFile('zero-jams-v2/events/jam-101.json',stateBytes);
 
   // Current settlement cardinality/string bounds keep canonical ledgers below

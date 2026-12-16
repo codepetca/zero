@@ -125,11 +125,13 @@ test('minimal GitHub section follows Zero App sign-in and connection state; proj
   const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'zero-ui-')));t.after(()=>fs.rm(root,{recursive:true,force:true}));
   await fs.writeFile(path.join(root,'zero.json'),'{}');await fs.writeFile(path.join(root,'mvnw'),'');
   await core.git(root,['init','-b','main']);
+  const cloneParent=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'zero-ui-clone-')));
+  t.after(()=>fs.rm(cloneParent,{recursive:true,force:true}));
   const commands=new Map(),authCalls=[],notices=[],errors=[],opened=[],picks=[],dispatched=[],copied=[],registered=[],removed=[],creations=[],clones=[],inputs=[];let session,connectionSession,authEvent,webviewProvider,repo,nextChoice,inputCount=0,currentBranch='main',symbolicAlias=false,mode='simulation',pickEffect,checkout,checkoutGate,nativeRoot=root;const gitChanges=[];let shareCalls=0,recoveryCalls=0,documentChanged,documentSaved,statusChanges=new Map([['zero.json','modified']]),statusFailure=false;
   let dismissWarning; const warningPending=new Promise(resolve=>{dismissWarning=resolve;});t.after(()=>dismissWarning());
   let reportWarning; const warningShown=new Promise(resolve=>{reportWarning=resolve;});
   const oldAssert=core.assertRepositoryRoot;core.assertRepositoryRoot=async()=>root;t.after(()=>{core.assertRepositoryRoot=oldAssert;});
-  const oldGit=core.git;core.git=async(_,args)=>{if(args[0]==='-c'&&args[1]==='core.fsmonitor=false')args=args.slice(2);if(args[0]==='rev-parse') return args.includes('--verify')?'a'.repeat(40):root;if(args[0]==='symbolic-ref'){if(args.at(-1)!=='HEAD'){if(symbolicAlias)return 'refs/heads/main';throw Object.assign(Error('Direct branch'),{code:1});}if(currentBranch===undefined)throw Object.assign(new Error('Detached HEAD'),{code:1});return `refs/heads/${currentBranch}`;}if(args[0]==='remote'&&args[1]==='get-url'){if(!repo)throw Object.assign(new Error('no origin'),{code:2});return repo;}if(args[0]==='remote'&&args.length===1)return repo?'origin':'';if(args[0]==='status'||args[0]==='ls-files'||args[0]==='for-each-ref'&&args.at(-1)==='refs/heads/')return '';if(args[0]==='config'&&['--get-regexp','--name-only --get-regexp'].includes(args.slice(1,-1).join(' ')))throw Object.assign(new Error('No matching config'),{code:1});gitChanges.push(args);throw new Error('Unexpected Git command: '+args.join(' '));};t.after(()=>{core.git=oldGit;});
+  const oldGit=core.git;core.git=async(_,args)=>{if(args[0]==='--version')return 'git version 2.56.1';if(args[0]==='-c'&&args[1]==='core.fsmonitor=false')args=args.slice(2);if(args[0]==='rev-parse') return args.includes('--verify')?'a'.repeat(40):root;if(args[0]==='symbolic-ref'){if(args.at(-1)!=='HEAD'){if(symbolicAlias)return 'refs/heads/main';throw Object.assign(Error('Direct branch'),{code:1});}if(currentBranch===undefined)throw Object.assign(new Error('Detached HEAD'),{code:1});return `refs/heads/${currentBranch}`;}if(args[0]==='remote'&&args[1]==='get-url'){if(!repo)throw Object.assign(new Error('no origin'),{code:2});return repo;}if(args[0]==='remote'&&args.length===1)return repo?'origin':'';if(args[0]==='status'||args[0]==='ls-files'||args[0]==='for-each-ref'&&args.at(-1)==='refs/heads/')return '';if(args[0]==='config'&&['--get-regexp','--name-only --get-regexp'].includes(args.slice(1,-1).join(' ')))throw Object.assign(new Error('No matching config'),{code:1});gitChanges.push(args);throw new Error('Unexpected Git command: '+args.join(' '));};t.after(()=>{core.git=oldGit;});
   const sidebarShortcut={visible:false,show(){this.visible=true;},hide(){this.visible=false;},dispose(){this.disposed=true;}};
   const nativeRepository={rootUri:{fsPath:root}};
   const nativeApi={getRepository:()=>{nativeRepository.rootUri.fsPath=nativeRoot;return nativeRoot?nativeRepository:null;},get repositories(){return nativeRoot?[{rootUri:{fsPath:nativeRoot}}]:[];}};
@@ -138,7 +140,7 @@ test('minimal GitHub section follows Zero App sign-in and connection state; proj
     extensions:{getExtension:()=>({isActive:true,exports:{getAPI:()=>nativeApi}})},
     authentication:{getSession:async(provider,scopes,options)=>{assert.equal(provider,'zero-github');assert.deepEqual(scopes,[]);authCalls.push({provider,scopes,options});if(options.createIfNone&&connectionSession)session=connectionSession;return session;},registerAuthenticationProvider:(id,label,provider)=>{registered.push({id,label,provider});return disposable();},onDidChangeSessions:fn=>{authEvent=fn;return disposable();}},
     workspace:{isTrusted:true,textDocuments:[],onDidChangeTextDocument:fn=>{documentChanged=fn;return disposable();},onDidSaveTextDocument:fn=>{documentSaved=fn;return disposable();},registerTextDocumentContentProvider:disposable,workspaceFolders:[{uri:{fsPath:root}}],getConfiguration:section=>({get:(_,fallback)=>section==='zero'?mode:fallback}),saveAll:async()=>true,createFileSystemWatcher:()=>({onDidCreate:disposable,onDidChange:disposable,onDidDelete:disposable,dispose(){}}),onDidChangeWorkspaceFolders:disposable,onDidChangeConfiguration:disposable},
-    window:{createStatusBarItem:(id,alignment,priority)=>{assert.equal(id,'zero.backToSidebar');assert.equal(alignment,1);assert.equal(priority,1000);return sidebarShortcut;},createOutputChannel:()=>({appendLine(){},clear(){},show(){},dispose(){}}),registerWebviewViewProvider:(_,provider)=>{webviewProvider=provider;return disposable();},registerTreeDataProvider:disposable,showInformationMessage:async message=>{notices.push(message);},showWarningMessage:async message=>{notices.push(message);reportWarning();await warningPending;},showQuickPick:async(items,options)=>{picks.push({items,options});if(pickEffect)await pickEffect();return items.find(item=>item.action===nextChoice);},showInputBox:async()=>{inputCount++;return inputs.shift();},showOpenDialog:async()=>[{fsPath:root}],showErrorMessage:async message=>{errors.push(message);}},
+    window:{createStatusBarItem:(id,alignment,priority)=>{assert.equal(id,'zero.backToSidebar');assert.equal(alignment,1);assert.equal(priority,1000);return sidebarShortcut;},createOutputChannel:()=>({appendLine(){},clear(){},show(){},dispose(){}}),registerWebviewViewProvider:(_,provider)=>{webviewProvider=provider;return disposable();},registerTreeDataProvider:disposable,showInformationMessage:async message=>{notices.push(message);},showWarningMessage:async message=>{notices.push(message);reportWarning();await warningPending;},showQuickPick:async(items,options)=>{picks.push({items,options});if(pickEffect)await pickEffect();return items.find(item=>item.action===nextChoice);},showInputBox:async()=>{inputCount++;return inputs.shift();},showOpenDialog:async()=>[{fsPath:cloneParent}],showErrorMessage:async message=>{errors.push(message);}},
     tasks:{onDidStartTask:disposable,onDidEndTaskProcess:disposable,onDidEndTask:disposable,registerTaskProvider:disposable},commands:{registerCommand:(id,fn)=>{commands.set(id,fn);return disposable();},getCommands:async()=>['workbench.action.manageAccounts'],executeCommand:async (id,uri)=>{dispatched.push(id);if(id==='git.checkout'){assert.equal(uri.fsPath,root);if(checkoutGate)await checkoutGate;if(checkout)await checkout();}}},
     env:{openExternal:async uri=>{opened.push(uri);return true;},clipboard:{writeText:async text=>{copied.push(text);}}},Uri:{file:fsPath=>({fsPath}),parse:url=>({url})},EventEmitter:class{event(){}fire(){}dispose(){}}
   };
@@ -154,8 +156,8 @@ test('minimal GitHub section follows Zero App sign-in and connection state; proj
   let extension;try{extension=require('../src/extension');}finally{Module._load=originalLoad;}const subscriptions=[];t.after(()=>subscriptions.forEach(value=>value.dispose()));
   const appProvider={removeSession:async id=>{removed.push(id);session=undefined;},dispose(){}};
   const repositories={checkSetup:async()=>{},access:async()=>assert.fail('No live repository access is needed in this sidebar/checkout test'),create:async(input,{ticket})=>{assert.equal(ticket.session.accountId,'1');assert.deepEqual(ticket.session.scopes,[]);creations.push(input);return {ticket,repository:{id:12,html_url:'https://github.com/student/'+input.name},installation:{id:99}};}};
-  const cloneRepository=async input=>{assert.ok(input.signal instanceof AbortSignal);assert.equal(input.signal.aborted,false);const {signal,...reviewed}=input;clones.push(reviewed);return path.join(root,'new-project');};
-  extension.activate({extensionMode:2,subscriptions,workspaceState:{get:()=>true,update:async()=>{}},globalState:{get:key=>key==='zero.cloneParent'?root:undefined,update:async()=>{}}},{env:{},repositoryLedgerFactory,provider:appSessions(vscode,appProvider),repositories,cloneRepository});
+  const cloneRepository=async input=>{assert.ok(input.signal instanceof AbortSignal);assert.equal(input.signal.aborted,false);const {signal,reservation,...reviewed}=input;assert.equal(reservation?.destination,path.join(cloneParent,'score-game'));clones.push(reviewed);return path.join(root,'new-project');};
+  extension.activate({extensionMode:2,subscriptions,workspaceState:{get:()=>true,update:async()=>{}},globalState:{get:key=>key==='zero.cloneParent'?cloneParent:undefined,update:async()=>{}}},{env:{},repositoryLedgerFactory,provider:appSessions(vscode,appProvider),repositories,cloneRepository});
   assert.deepEqual(registered.map(item=>item.id),['zero-github']);
   assert.equal(typeof commands.get('zero.checkForUpdates'),'function');
   assert.equal(typeof commands.get('zero.updateSettings'),'function');
@@ -213,7 +215,7 @@ test('minimal GitHub section follows Zero App sign-in and connection state; proj
   await warningShown;await settle(()=>simulationFinished);assert.equal(simulationFinished,true,'Simulation must release commands while its notification is still open');
   assert.doesNotMatch(webview.html,/data-command="zero.githubAccount"[^>]* disabled/,'Account icon must remain available before notification dismissal');
   assert.match(notices.at(-1),/Simulation only/);assert.deepEqual(gitChanges,[]);dismissWarning();await simulation;
-  await commands.get('zero.githubAccount')();assert.match(errors.at(-1),/Sign in to GitHub/);assert.equal(authCalls.at(-1).options.createIfNone,true);
+  await commands.get('zero.githubAccount')();assert.match(errors.at(-1),/Sign in to Zero/);assert.equal(authCalls.at(-1).options.createIfNone,true);
   nextChoice='create';await commands.get('zero.chooseRepository')();assert.equal(opened.length,0,'Cancelled sign-in cannot open repository creation');
   session={id:'student-session',account:{id:'1',label:'student'},accessToken:'PRIVATE'};
   await commands.get('zero.signInToGitHub')();assert.doesNotMatch(webview.html,/Signed in as student|data-command="zero.githubAccount"/);assert.match(webview.html,/class="repo-label">zero-ui-/);assert.doesNotMatch(webview.html,/data-command="zero.uploadToGitHub"|data-command="zero.createRepository"|data-command="zero.signInToGitHub"/);
@@ -221,7 +223,7 @@ test('minimal GitHub section follows Zero App sign-in and connection state; proj
   await commands.get('zero.chooseRepository')();assert.equal(creations.length,0);assert.equal(inputCount,beforeCreateInput);assert.match(notices.at(-1),/Simulation only/);
   mode='live';inputs.push('score-game');await commands.get('zero.newProject')();
   assert.deepEqual(creations,[{name:'score-game',private:false,template:{owner:'codepetca',repo:'zero-starter'}}]);
-  assert.deepEqual(clones,[{repositoryUrl:'https://github.com/student/score-game',parentPath:root}]);
+  assert.deepEqual(clones,[{repositoryUrl:'https://github.com/student/score-game',parentPath:cloneParent}]);
   assert.equal(dispatched.at(-1),'vscode.openFolder');assert.equal(opened.length,0,'App creation never opens a browser creation page');mode='simulation';
   nextChoice=undefined;await commands.get('zero.githubAccount')();
   assert.deepEqual(picks.at(-1).items.map(item=>item.action),['change','signOut']);
@@ -271,16 +273,13 @@ test('minimal GitHub section follows Zero App sign-in and connection state; proj
   assert.match(webview.html.match(/<button class="repo-choice"[\s\S]*?<\/button>/)[0],/lucide-chevron-down[\s\S]*aria-hidden="true"/,'A decorative right-pointing chevron identifies the project menu');
   assert.doesNotMatch(webview.html,/Browse ZeroHub|data-command="zero.shareGame"/,'Sharing belongs inside the single ZeroHub menu');
   nextChoice=undefined;await commands.get('zero.browseZeroHub')();
-  assert.deepEqual(picks.at(-1).items.map(item=>item.action),['projects','libraries','share']);
-  assert.equal(picks.at(-1).items.at(-1).label,'Share project');
-  nextChoice='share';await commands.get('zero.browseZeroHub')();assert.equal(shareCalls,1,'Share project dispatches the existing guarded sharing command');
-  pickEffect=async()=>{await fs.writeFile(path.join(root,'zero.json'),JSON.stringify({tutorialProjectId:'greeting',repositoryRequired:true,lessonId:'0'}));};
-  await commands.get('zero.browseZeroHub')();assert.equal(shareCalls,1,'Changing to a tutorial while the menu is open cancels sharing');
+  assert.deepEqual(picks.at(-1).items.map(item=>item.action),['projects','libraries'],'Games reach ZeroHub through Publish app, not Share project');
+  nextChoice='share';await commands.get('zero.browseZeroHub')();assert.equal(shareCalls,0,'The ZeroHub menu never dispatches Share game');
   pickEffect=undefined;await fs.writeFile(path.join(root,'zero.json'),'{}');
   pickEffect=async()=>{session=undefined;authEvent({provider:{id:'zero-github'}});};
-  await commands.get('zero.browseZeroHub')();assert.equal(shareCalls,1,'Signing out while the ZeroHub menu is open cancels sharing');
+  await commands.get('zero.browseZeroHub')();assert.equal(shareCalls,0,'Signing out while the ZeroHub menu is open shares nothing');
   pickEffect=undefined;session={id:'student-session',account:{id:'1',label:'student'},accessToken:'PRIVATE'};authEvent({provider:{id:'zero-github'}});await settle(()=>!webview.html.includes('>GitHub setup</button>'));
-  nextChoice='account';await commands.get('zero.chooseRepository')();assert.equal(picks.at(-1).options.title,'GitHub: student','Native account actions remain reachable inside the project menu');
+  nextChoice='account';await commands.get('zero.chooseRepository')();assert.equal(picks.at(-1).options.title,'Zero · @student','Native account actions remain reachable inside the project menu');
   nextChoice='recovery';await commands.get('zero.chooseRepository')();assert.equal(recoveryCalls,1,'The repository menu dispatches the existing guarded file recovery command');
   pickEffect=async()=>{repo='https://github.com/student/changed.git';};await commands.get('zero.chooseRepository')();assert.equal(recoveryCalls,1,'Changing repository cancels pending file recovery');pickEffect=undefined;repo='https://github.com/student/app.git';
   nextChoice='copy';await commands.get('zero.chooseRepository')();assert.equal(copied.at(-1),'https://github.com/student/app');
@@ -336,11 +335,11 @@ test("Zero offers the native student explorer with a standard Explorer escape",(
   assert.deepEqual(manifest.contributes.views['zero-student-explorer'].map(item=>item.name),['Project','Files']);
   assert.ok(manifest.contributes.views['zero-student-explorer'].every(item=>item.when==='zero.studentExplorerPreview'));
   assert.deepEqual(manifest.contributes.viewsContainers.activitybar.map(item=>item.id),['zero-student-explorer']);
-  assert.equal(manifest.contributes.viewsContainers.activitybar[0].title,'Zero');
+  assert.equal(manifest.contributes.viewsContainers.activitybar[0].title,`Zero ${manifest.version}`);
   assert.equal(manifest.contributes.commands.find(item=>item.command==='zero.previewStudentExplorer').title,'Zero: Show Project Explorer');
   assert.equal(manifest.contributes.commands.find(item=>item.command==='zero.standardExplorer').title,'Zero: Show Standard Explorer');
   const standard=manifest.contributes.menus['view/title'].filter(item=>item.when==='view == zero.controls').map(item=>item.command);
-  assert.deepEqual(standard,["zero.githubAccount","zero.chooseRepository","zero.exportWeb","zero.openFirstLesson","zero.showSetup","zero.startPage","zero.showOutput","zero.previewStudentExplorer"]);
+  assert.deepEqual(standard,["zero.githubAccount","zero.chooseRepository","zero.exportWeb","zero.openFirstLesson","zero.showSetup","zero.startPage","zero.showOutput","zero.previewStudentExplorer","zero.reportProblem"]);
   const preview=manifest.contributes.menus['view/title'].filter(item=>item.when==='view == zero.studentControls').map(item=>item.command);
   assert.deepEqual(preview,standard.filter(command=>command!=='zero.previewStudentExplorer'));
   assert.equal(manifest.contributes.commands.find(item=>item.command==="zero.startChange").title,"Zero: New Branch");

@@ -8,8 +8,8 @@
       "visibility": "public",
       "isTemplate": true,
       "defaultBranch": "main",
-      "commit": "be4e47a5ad2e04b1c7186063681ec550a468cb4e",
-      "tree": "68ca304e49bb52ab9ceff574ca54df7580696502"
+      "commit": "32c4d56a706d8d677db0eecfea5b202ca1bee8ca",
+      "tree": "369608a5d9847148dc801b3b1e2499adcb00a767"
     },
     {
       "id": "hello-app",

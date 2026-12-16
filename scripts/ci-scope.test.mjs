@@ -100,7 +100,11 @@ test('real Git publication diff scopes metadata while mixed runtime and CI chang
     git('init','-q');git('config','maintenance.auto','false');git('config','user.name','CI fixture');git('config','user.email','ci@example.invalid');
     const before={schema:1,kitVersion:'0.5.55',coreVersion:'0.3.0',publication:{status:'local',repository:'codepetca/zero',tag:'v0.5.55'},assets:{
       kit:{filename:'zero-bootstrap.zip',label:'Kit'},starter:{filename:'zero-starter.zip',label:'Starter'},extension:{filename:'zero-0.5.55.vsix',label:'Extension'}}};
-    write('release/kit.json',before);git('add','.');git('commit','-qm','local kit');const base=git('rev-parse','HEAD');
+    const portableFile='release/windows-portable-pilot.json';
+    write('release/kit.json',before);
+    write(portableFile,{kitVersion:'0.5.54',sourceRevision:'a'.repeat(40),
+      localAsset:{filename:'Zero-0.5.54-windows-portable-pilot-x64.zip',size:123,sha256:'b'.repeat(64)}});
+    git('add','.');git('commit','-qm','local kit');const base=git('rev-parse','HEAD');
     const after=structuredClone(before);after.publication.status='published';
     for(const asset of Object.values(after.assets))Object.assign(asset,{size:123,sha256:'a'.repeat(64),url:`https://github.com/codepetca/zero/releases/download/v0.5.55/${asset.filename}`});
     const scope=baseSha=>scopeForEvent({pull_request:{base:{sha:baseSha||base},head:{sha:git('rev-parse','HEAD')}}},root);
@@ -108,6 +112,29 @@ test('real Git publication diff scopes metadata while mixed runtime and CI chang
     write('scripts/ci-scope.mjs','standalone classifier change');git('add','.');git('commit','-qm','classifier only');assert.ok(Object.values(scope()).every(Boolean));git('switch','-c','promotion',base);
     publish();const promotedHead=git('rev-parse','HEAD');
     assert.deepEqual(scope(),{source:true,native:false,browser:false,windows:false,website:true,sharing:false,lessons:false});
+    git('switch','-c','portable-promotion',promotedHead);
+    const portableTag='windows-portable-pilot-v0.5.55';
+    const portableZip='Zero-0.5.55-windows-portable-pilot-staging-x64.zip';
+    const portable={kitVersion:'0.5.55',sourceRevision:'b'.repeat(40),kitSha256:after.assets.kit.sha256,
+      publication:{status:'published',tag:portableTag},
+      asset:{filename:portableZip,size:123,sha256:'c'.repeat(64),url:`https://github.com/codepetca/zero/releases/download/${portableTag}/${portableZip}`}};
+    write(portableFile,portable);git('add','.');git('commit','-qm','publish matching Portable metadata');
+    assert.deepEqual(scope(),{source:true,native:false,browser:false,windows:false,website:true,sharing:false,lessons:false});
+    for (const invalid of [
+      {...portable,kitSha256:'d'.repeat(64)},
+      {...portable,kitVersion:'0.5.54'},
+      {...portable,asset:{...portable.asset,url:'https://example.invalid/portable.zip'}}
+    ]) {
+      write(portableFile,invalid);git('add','.');git('commit','-qm','invalid Portable metadata');
+      assert.ok(Object.values(scope()).every(Boolean));
+    }
+    git('switch','-c','malformed-portable-base',base);
+    write(portableFile,{});git('add','.');git('commit','-qm','malformed prior Portable metadata');
+    const malformedBase=git('rev-parse','HEAD');
+    write('release/kit.json',after);write(portableFile,portable);
+    git('add','.');git('commit','-qm','publish with malformed prior Portable metadata');
+    assert.ok(Object.values(scope(malformedBase)).every(Boolean));
+    git('switch','promotion');
     write('README.md','updated public download');git('add','.');git('commit','-qm','document download');assert.equal(scope().windows,false);
     git('switch','-c','classifier-contracts',git('rev-parse','HEAD'));write('scripts/ci-scope.mjs','classifier change');write('scripts/ci-scope.test.mjs','selection regressions');write('docs/FAST-DEV-FLOW.md','document dependency scope');git('add','.');git('commit','-qm','promotion and classifier contracts');
     const recovery=git('rev-parse','HEAD');
@@ -125,6 +152,70 @@ test('real Git publication diff scopes metadata while mixed runtime and CI chang
     // even when the target branch has advanced independently.
     git('checkout','-qb','advanced-base',base);write('docs/advance.md','new base docs');git('add','.');git('commit','-qm','advance target');const advanced=git('rev-parse','HEAD');
     git('switch','-c','promoted-merge-base',promotedHead);assert.equal(scope(advanced).windows,false);
+  } finally {rmSync(root,{recursive:true,force:true});}
+});
+test('a verified Windows preview promotion never rebuilds the published kit', () => {
+  const root=mkdtempSync(path.join(os.tmpdir(),'zero-ci-windows-preview-'));
+  const git=(...args)=>{
+    const result=spawnSync('git',args,{cwd:root,encoding:'utf8'});
+    assert.equal(result.status,0,result.stderr);
+    return result.stdout.trim();
+  };
+  const write=(file,value)=>{
+    const target=path.join(root,file);
+    mkdirSync(path.dirname(target),{recursive:true});
+    writeFileSync(target,JSON.stringify(value));
+  };
+  const commit=message=>{git('add','.');git('commit','-qm',message);return git('rev-parse','HEAD');};
+  const measured=(filename,tag)=>({
+    filename,size:123,sha256:'a'.repeat(64),
+    url:`https://github.com/codepetca/zero/releases/download/${tag}/${filename}`
+  });
+  const publication=tag=>({status:'published',repository:'codepetca/zero',tag});
+  const version='0.5.74';
+  const kit={
+    schema:1,kitVersion:version,coreVersion:'0.3.0',publication:publication(`v${version}`),
+    assets:Object.fromEntries(Object.entries({
+      kit:'zero-bootstrap.zip',starter:'zero-starter.zip',extension:`zero-${version}.vsix`
+    }).map(([key,name])=>[key,{label:key,...measured(name,`v${version}`)}]))
+  };
+  const preview=kitVersion=>({
+    schema:1,kind:'unsigned-preview',kitVersion,sourceRevision:'b'.repeat(40),
+    publication:publication(`windows-preview-v${kitVersion}`),
+    asset:{
+      platform:'windows',architectures:['x64'],minimumOS:'10.0.19041',
+      ...measured(`Zero-Setup-${kitVersion}-windows-development.exe`,`windows-preview-v${kitVersion}`)
+    },
+    authenticodeSigned:false,updaterEnabled:false,nativeWindowsTested:false,
+    manualSetup:measured('zero-bootstrap.zip',`windows-manual-v${kitVersion}`)
+  });
+  const manifest='release/windows-preview.json';
+  try {
+    git('init','-q');
+    git('config','maintenance.auto','false');
+    git('config','user.name','CI fixture');
+    git('config','user.email','ci@example.invalid');
+    write('release/kit.json',kit);
+    write(manifest,preview('0.5.73'));
+    const base=commit('previous preview');
+    write(manifest,preview(version));
+    write('docs/RELEASE-LEDGER.md','Verified downloads');
+    write('scripts/ci-scope.mjs','Classifier update');
+    const promoted=commit('current preview');
+    const scope=(head,baseSha=base)=>scopeForEvent({pull_request:{base:{sha:baseSha},head:{sha:head}}},root);
+    assert.deepEqual(scope(promoted),{source:true,native:false,browser:false,windows:false,website:true,sharing:false,lessons:false});
+    const revisions=[
+      ['same version asset change',promoted,manifest,{...preview(version),sourceRevision:'c'.repeat(40)}],
+      ['no matching manual kit',base,manifest,Object.fromEntries(Object.entries(preview(version)).filter(([key])=>key!=='manualSetup'))],
+      ['incorrect URL',base,manifest,{...preview(version),manualSetup:measured('zero-bootstrap.zip','windows-manual-v0.5.73')}],
+      ['mixed runtime change',base,'native-installer/windows/Program.cs','launcher edit'],
+      ['mixed kit change',base,'release/kit.json',{...kit,coreVersion:'0.4.0'}]
+    ];
+    for(const [name,baseSha,file,value] of revisions) {
+      git('checkout','--detach',promoted);
+      write(file,value);
+      assert.ok(Object.values(scope(commit(name),baseSha)).every(Boolean),name);
+    }
   } finally {rmSync(root,{recursive:true,force:true});}
 });
 test('combined publication requires intact matching snapshots and a signed coherent feed', () => {

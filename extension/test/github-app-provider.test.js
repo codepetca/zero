@@ -18,13 +18,13 @@ const metadata={id:123,client_id:configuration.clientId,slug:configuration.slug,
 const response=value=>new Response(JSON.stringify(value),{status:200});
 async function fixture(t,{saved=record(),overrides={},config=configuration,clock,assertBinding}={}){
  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'zero-provider-'));t.after(()=>fs.rm(directory,{recursive:true,force:true}));
- const events=new Emitter(),data=new Map(saved?[[SECRET_KEY,JSON.stringify(saved)]]:[]),calls=[],diagnostics=[];
+ const events=new Emitter(),data=new Map(saved?[[SECRET_KEY,JSON.stringify(saved)]]:[]),calls=[],diagnostics=[],lockReports=[];
  const context={globalStorageUri:{scheme:'file',fsPath:directory},secrets:{onDidChange:events.event,get:async k=>data.get(k),store:async(k,v)=>{data.set(k,v);events.fire({key:k});},delete:async k=>{data.delete(k);events.fire({key:k});}}};
  let cancelListener,time=1000000;const progress=[];
  const vscode={EventEmitter:Emitter,ProgressLocation:{Notification:15},Uri:{parse:value=>value},env:{openExternal:async()=>{assert.fail('Saved-session tests must not open a browser');}},window:{withProgress:async(_options,callback)=>callback({report:value=>progress.push(value)}, {onCancellationRequested:listener=>{cancelListener=listener;return{dispose(){}};},isCancellationRequested:false})}};
  const fetchImpl=async(url,options)=>{calls.push([url,options]);if(overrides.fetch)return overrides.fetch(url,options);if(url.includes('/apps/'))return response(metadata);if(url.endsWith('/user'))return response({id:42,login:'learner',type:'User'});if(url.endsWith('/access_token')){assert.equal(new URLSearchParams(options.body).get('grant_type'),'refresh_token');return response(pair);}assert.fail('Unexpected request '+url);};
- const create=()=>createGitHubAppProvider({vscode,context,configuration:config,fetchImpl,now:clock||(()=>time),...(assertBinding?{assertBinding}:{}),onDiagnostic:value=>diagnostics.push(value)});
- const provider=create();t.after(()=>provider.dispose());return{provider,create,vscode,context,data,calls,events,progress,diagnostics,fetchImpl,advance:ms=>{time+=ms;},cancel:()=>cancelListener?.()};
+ const create=()=>createGitHubAppProvider({vscode,context,configuration:config,fetchImpl,now:clock||(()=>time),...(assertBinding?{assertBinding}:{}),onDiagnostic:value=>diagnostics.push(value),onConnectionLockRepair:(...args)=>lockReports.push(args)});
+ const provider=create();t.after(()=>provider.dispose());return{provider,create,vscode,context,data,calls,events,progress,diagnostics,lockReports,fetchImpl,advance:ms=>{time+=ms;},cancel:()=>cancelListener?.()};
 }
 test('unconfigured activation leaves local work available and never acquires other provider sessions',async t=>{
  const f=await fixture(t,{config:null});assert.deepEqual(await f.provider.getSessions([]),[]);await assert.rejects(f.provider.createSession([]),error=>error.code==='unconfigured');assert.equal(f.calls.length,0);
@@ -165,7 +165,7 @@ test('actual provider, facade and repository access have a bounded authenticated
 test('integrated metadata mismatch stops repository work and is retried rather than cached',async t=>{
  const f=await fixture(t,{overrides:{fetch:async url=>{assert(url.includes('/apps/'));return response({...metadata,id:999});}}});
  const authentication=integratedAuthentication(f,t),repositories=createGitHubAppRepositories({authentication,configuration,fetchImpl:f.fetchImpl});
- for(let attempt=0;attempt<2;attempt++)await assert.rejects(repositories.access('https://github.com/learner/project'),/Sign in to GitHub/);
+ for(let attempt=0;attempt<2;attempt++)await assert.rejects(repositories.access('https://github.com/learner/project'),/Sign in to Zero/);
  assert.equal(f.calls.length,2);assert.ok(f.calls.every(([,options])=>options.headers.Authorization==='Bearer '+record().accessToken));
 });
 
@@ -175,15 +175,25 @@ test('lock repair diagnostic reaches Zero Output callback even when authenticati
  await fs.writeFile(path.join(f.context.globalStorageUri.fsPath,'github-app-refresh.recovery.lock'),'');
  const auth=integratedAuthentication(f,t);
  await auth.refresh();assert.equal(auth.signedIn,false);assert.ok(f.diagnostics.length>0);assert.match(f.diagnostics[0],/https:\/\/github.com\/codepetca\/zero\/blob\/main\/docs\/ZERO-AUTH-RECOVERY.md/);assert.ok(f.diagnostics[0].includes(f.context.globalStorageUri.fsPath));
+ assert.deepEqual(f.lockReports,[[]],'Reporting receives a signal with no storage or account details');
+});
+
+test('an active connection lock remains ordinary contention',async t=>{
+ let time=1000000;const f=await fixture(t,{clock:()=>time+=10000});
+ await fs.writeFile(path.join(f.context.globalStorageUri.fsPath,'github-app-refresh.lock'),JSON.stringify({
+  nonce:'fixture',pid:process.pid,host:os.hostname(),startedAt:time
+ }));
+ await assert.rejects(f.provider.getSessions([]),{code:'connection-busy'});
+ assert.deepEqual(f.lockReports,[]);
 });
 
 test('staged optional permissions support rollout without accepting stronger or unknown grants',async t=>{
  const config={...configuration,optionalPermissions:OPTIONAL_PERMISSIONS};
- for(const added of [{},{administration:'write'},{email_addresses:'read'},{administration:'write',email_addresses:'read'}]){
+ for(const added of [{},{administration:'write'},{email_addresses:'read'},{administration:'write',email_addresses:'read'},{administration:'write',emails:'read'}]){
   const f=await fixture(t,{config,overrides:{fetch:async url=>response(url.includes('/apps/')?{...metadata,permissions:{...permissions,...added}}:{id:42,login:'learner',type:'User'})}});
   assert.equal((await f.provider.getSessions([]))[0].account.id,'42');
  }
- for(const changed of [{administration:'read'},{email_addresses:'write'},{email_addresses:'admin'},{email_addresses:'read',issues:'write'},{pages:'read'}]){
+ for(const changed of [{administration:'read'},{email_addresses:'write'},{email_addresses:'admin'},{email_addresses:'read',issues:'write'},{emails:'write'},{emails:'read',issues:'write'},{pages:'read'}]){
   const f=await fixture(t,{config,overrides:{fetch:async()=>response({...metadata,permissions:{...permissions,...changed}})}});
   await assert.rejects(f.provider.getSessions([]),error=>error.code==='app-mismatch');
  }
@@ -204,6 +214,55 @@ test('captured operation reuses verified identity, rereads locked storage and ke
  assert.equal(users(),before);assert.equal(f.calls.filter(([url])=>url.includes('/apps/')).length,2,'App metadata retains its existing bounded freshness policy');
  await auth.capture();assert.equal(users(),before+1,'A new operation verifies remote identity');
  await f.provider.getSessions([]);assert.equal(users(),before+2,'Standard provider lookups still verify remotely');
+});
+
+test('a temporary verification outage requires fresh review and keeps the saved connection', async t => {
+  let offline = false;
+  const f = await fixture(t, {overrides:{fetch:async url => {
+    if (offline) return new Response('private provider response', {status:503});
+    return response(url.includes('/apps/') ? metadata : {id:42,login:'learner',type:'User'});
+  }}});
+  const auth = integratedAuthentication(f,t);
+  await auth.refresh();
+  while (auth.busy) await new Promise(resolve => setImmediate(resolve));
+  const ticket = await auth.capture();
+  const stored = f.data.get(SECRET_KEY);
+  f.advance(60001);
+  offline = true;
+  const unavailable = error => error.kind === 'network' && /could not verify/.test(error.message)
+    && !/private|sign-in changed|Sign in to Zero/.test(error.message);
+  await assert.rejects(auth.assertCurrent(ticket), unavailable);
+  await assert.rejects(auth.capture(), unavailable);
+  assert.equal(auth.verificationUnavailable, true);
+  assert.match(auth.status, /verification unavailable/);
+  assert.doesNotMatch(auth.status, /Sign in to Zero/);
+  assert.throws(() => auth.assertCurrentNow(ticket));
+  assert.ok(f.data.get(SECRET_KEY) === stored);
+  offline = false;
+  const next = await auth.capture();
+  await auth.assertCurrent(next);
+  assert.equal(auth.verificationUnavailable, false);
+  assert.equal(next.session.accountId, ticket.session.accountId);
+  assert.ok(next.revision > ticket.revision);
+  await assert.rejects(auth.assertCurrent(ticket), /account or sign-in changed/);
+});
+
+test('revalidation of a revoked connection asks for sign-in', async t => {
+  let revoked = false;
+  const f = await fixture(t, {overrides:{fetch:async url => {
+    if (revoked) return new Response('', {status:401});
+    return response(url.includes('/apps/') ? metadata : {id:42,login:'learner',type:'User'});
+  }}});
+  const auth = integratedAuthentication(f,t);
+  await auth.refresh();
+  while (auth.busy) await new Promise(resolve => setImmediate(resolve));
+  const ticket = await auth.capture();
+  f.advance(60001);
+  revoked = true;
+  await assert.rejects(auth.assertCurrent(ticket), error => error.kind === 'auth' && /Sign in to Zero/.test(error.message));
+  assert.equal(f.data.has(SECRET_KEY), false);
+  assert.equal(auth.verificationUnavailable, false);
+  assert.throws(() => auth.assertCurrentNow(ticket));
 });
 
 test('only the exact session returned by remote verification can use the private operation path',async t=>{
@@ -268,7 +327,7 @@ test('new capture detects server revocation while local operation rereads make n
  await auth.refresh();while(auth.busy)await new Promise(resolve=>setImmediate(resolve));
  const ticket=await auth.capture();revoked=true;
  await auth.assertCurrent(ticket);
- await assert.rejects(auth.capture(),/Sign in to GitHub/);
+ await assert.rejects(auth.capture(),/Sign in to Zero/);
  assert.equal(f.data.has(SECRET_KEY),false);assert.throws(()=>auth.assertCurrentNow(ticket),/account or sign-in changed/);
 });
 
@@ -324,7 +383,7 @@ test('pending signout rejects automatic refresh, capture and new signin before i
  while(auth.busy)await new Promise(resolve=>setImmediate(resolve));
  assert.equal(f.data.has(SECRET_KEY),true,'Removal has not reached storage or acquired its lock');
  assert.equal(auth.signedIn,false,'The removal event must not refresh the old record back into the facade');
- await assert.rejects(auth.capture(),/Sign in to GitHub/);
+ await assert.rejects(auth.capture(),/Sign in to Zero/);
  await assert.rejects(f.provider.getSessions([]),error=>error.code==='connection-removing');
  await assert.rejects(f.provider.getSessionsForOperation(source,[]),error=>error.code==='connection-removing');
  await assert.rejects(f.provider.createSession([]),error=>error.code==='connection-removing');

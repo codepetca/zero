@@ -1,4 +1,5 @@
 'use strict';
+const {gitExecutable} = require('./git-executable');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const {constants} = require('node:fs');
@@ -6,7 +7,7 @@ const {execFile} = require('node:child_process');
 const {promisify} = require('node:util');
 const crypto = require('node:crypto');
 const exec = promisify(execFile);
-const {readProjectModel,ordinaryEntries,isToolingPath} = require('./project-explorer-model');
+const {readProjectModel,ordinaryEntries,inspectTrashTarget,isToolingPath} = require('./project-explorer-model');
 const {resolveAuthoringTarget} = require('./file-targets');
 const {authoringLocation} = require('./explorer-labels');
 const {readStudentFileStatus,assertNoPromisor} = require('./student-file-status');
@@ -31,7 +32,6 @@ function createStudentExplorer(vscode, host) {
     return value;
   };
   const action = (label,command,context) => node({kind:'action',label,command,context});
-  const allFiles = () => action('Show all project files','zero.showAllProjectFiles');
   let discardAvailable;
   function setDiscardAvailable(value) {
     if(discardAvailable===value)return;
@@ -270,7 +270,20 @@ function createStudentExplorer(vscode, host) {
     return pending;
   }
   function folder(snapshot,label,relative,area,library,retained=false) {
-    return node({kind:'folder',root:snapshot.root,label,relative,area,libraryId:library?.id,libraryFolder:library?.folder,libraryTitle:library?.title,retained});
+    return node({kind:'folder',root:snapshot.root,label,relative,area,libraryId:library?.id,libraryFolder:library?.folder,libraryTitle:library?.title,retained,sectionRoot:true});
+  }
+  function canTrash(value, snapshot) {
+    if (!value.relative || !value.area || value.retained || value.placeholder || value.sectionRoot ||
+        !['file','folder'].includes(value.kind)) return false;
+    const {kind,area,libraryId,libraryFolder}=value;
+    if (libraryId && !snapshot.libraries.some(item=>item.id===libraryId && item.folder===libraryFolder && item.mode==='local')) return false;
+    const relative=value.relative.toLowerCase();
+    const includesPath=name=>{
+      name=name.toLowerCase();
+      return name===relative || kind==='folder'&&name.startsWith(relative+'/');
+    };
+    return !isToolingPath(value.relative) && !isToolingPath(relative) && !snapshot.corePaths.some(includesPath) &&
+      (area!=='project' || !snapshot.excludePaths.some(name=>includesPath(name) || relative.startsWith(name.toLowerCase()+'/')));
   }
   async function children(parent) {
     if(disposed)return [];
@@ -282,7 +295,7 @@ function createStudentExplorer(vscode, host) {
         if(snapshot.statusUnavailable)result.push(node({kind:'message',label:'File change status unavailable',detail:'Open Source Control to check the project changes.'}));
         if(snapshot.libraries.length)result.push(node({kind:'libraries',root:snapshot.root,label:'Libraries'}));
         if(hasOtherFiles(snapshot))result.push(node({kind:'other',root:snapshot.root,label:'Other project files'}));
-        result.push(allFiles());return result;
+        return result;
       }
       // VS Code can ask for children of an expanded old node during a full
       // refresh. Reads may reuse its identity; actions still require freshness.
@@ -334,7 +347,7 @@ function createStudentExplorer(vscode, host) {
     } catch(error) {
       if(disposed)return [];
       host.output.appendLine(`Student Explorer: ${error.message}`);
-      return [node({kind:'message',label:'Project view unavailable',detail:error.message}),allFiles()];
+      return [node({kind:'message',label:'Project view unavailable',detail:error.message})];
     }
   }
   async function treeChildren(parent) {
@@ -365,6 +378,11 @@ function createStudentExplorer(vscode, host) {
     result.contextValue=value.kind==='deleted'&&!value.retained&&value.canRestoreDeleted?'zeroDeletedFile':value.kind==='deleted'?'zeroReadonly':value.kind==='library'?'zeroLibrary':value.area&&!value.retained?(value.area==='project'?(value.kind==='file'?'zeroProjectFile':'zeroProject'):value.area.endsWith('code')?(value.kind==='file'?'zeroCodeFile':'zeroCode'):value.kind==='file'?'zeroAssetFile':'zeroAssets'):value.kind==='other'?'zeroProject':'zeroReadonly';
     if(value.kind==='file'&&!value.retained&&result.contextValue!=='zeroReadonly')result.contextValue+=value.canRestoreModified&&value.canRestoreCommitted?'ModifiedAndCommitted':value.canRestoreModified?'Modified':value.canRestoreCommitted?'Committed':'';
     if(value.kind==='file'&&value.canRemoveAdded&&!value.retained&&result.contextValue!=='zeroReadonly')result.contextValue+='Added';
+    if(model?.root===value.root) {
+      if(value.kind==='folder'&&canTrash(value,model))result.contextValue+='Folder';
+      if(value.kind==='file'&&result.contextValue!=='zeroReadonly'&&!canTrash(value,model))result.contextValue='zeroReadonly';
+    }
+    if(value.kind==='file'&&value.status==='modified')result.contextValue+=':compare';
     return result;
   }
   async function fresh(value) {
@@ -427,19 +445,74 @@ function createStudentExplorer(vscode, host) {
     if(!entries.some(entry=>entry.relative===value.relative&&!entry.directory))throw Error('The file changed. Select it again.');
     try {return await host.execute('zero.renameStudentFile',{root:snapshot.root,relative:value.relative,area:value.area||'project',libraryFolder:value.libraryFolder});}finally{invalidate();}
   }
+  let deleting=false;
+  async function deleteEntry(value) {
+    if(disposed||host.isBusy()||deleting)return;
+    deleting=true;
+    try {
+      const inspect = async () => {
+        if(vscode.workspace.isTrusted!==true)throw Error('Trust the project before deleting files.');
+        const snapshot=await fresh(value);
+        if(!canTrash(value,snapshot))throw Error('Select an editable file or folder in Files.');
+        const folder=value.kind==='folder';
+        const version=await inspectTrashTarget(snapshot.root,value.relative,folder);
+        const dirtyPaths=await readDirtyPaths(snapshot.root);
+        if([...dirtyPaths].some(name=>name===value.relative || folder&&name.startsWith(value.relative+'/')))
+          throw Error('Save or close unsaved edits in the selected item before deleting it.');
+        return version;
+      };
+      const version=await inspect();
+      const folder=value.kind==='folder';
+      const destination=process.platform==='win32'?'Recycle Bin':'Trash';
+      const button=`Move to ${destination}`;
+      const detail=`${value.relative}\n\nYou can restore ${folder?'the folder and its contents':'the file'} from the ${destination}.`;
+      if(await vscode.window.showWarningMessage(`Delete “${value.label}”${folder?' and its contents':''}?`,{modal:true,detail},button)!==button)return;
+      if(await inspect()!==version)throw Error('The selected item changed. Select it again.');
+      if(disposed||value.generation!==generation)throw Error('The project view changed. Select the item again.');
+      if(host.isBusy())throw Error('Another project action is running. Try deleting the item again.');
+      host.setFileActionBusy(true);
+      try {
+        await vscode.workspace.fs.delete(vscode.Uri.file(path.join(value.root,value.relative)),{recursive:folder,useTrash:true});
+        host.report?.(`Moved ${value.label} to ${destination}`);
+      } finally {
+        invalidate();
+        host.setFileActionBusy(false);
+      }
+    } finally {deleting=false;}
+  }
+  async function requireOpenSelection(value,expectedRoot) {
+    let root;
+    try {root=await host.project();} catch {}
+    if(disposed||value.generation!==generation||root!==expectedRoot)
+      throw Object.assign(Error('The project view changed. Select the file again.'),{code:'ZERO_STALE_FILES'});
+  }
+  async function fileToOpen(snapshot,value) {
+    if(value.kind!=='file')throw Error('Select a file.');
+    const parent=path.posix.dirname(value.relative);
+    const entries=await ordinaryEntries(snapshot.root,parent==='.'?'':parent);
+    if(!entries.some(entry=>entry.relative===value.relative&&!entry.directory))throw Error('The file changed. Select it again.');
+    return path.join(snapshot.root,value.relative);
+  }
   async function open(value) {
     const snapshot=await fresh(value);
-    const requireCurrent=async()=>{let root;try{root=await host.project();}catch{throw Object.assign(Error('The project view changed. Select the file again.'),{code:'ZERO_STALE_FILES'});}if(disposed||value.generation!==generation||root!==snapshot.root)throw Object.assign(Error('The project view changed. Select the file again.'),{code:'ZERO_STALE_FILES'});};
     if(value.kind==='deleted') {
-      if(vscode.workspace.isTrusted!==true){await requireCurrent();return vscode.commands.executeCommand('workbench.view.scm');}
-      const changes=await (host.readFileStatus||readStudentFileStatus)(snapshot.root);
-      await requireCurrent();if(changes.get(value.relative)!=='deleted')throw Error('The project view changed. Select the deleted file again.');
+      if(vscode.workspace.isTrusted===true) {
+        const changes=await (host.readFileStatus||readStudentFileStatus)(snapshot.root);
+        if(changes.get(value.relative)!=='deleted')throw Error('The project view changed. Select the deleted file again.');
+      }
+      await requireOpenSelection(value,snapshot.root);
       return vscode.commands.executeCommand('workbench.view.scm');
     }
-    const entries=await ordinaryEntries(snapshot.root,path.posix.dirname(value.relative)==='.'?'':path.posix.dirname(value.relative));
-    if(!entries.some(entry=>entry.relative===value.relative&&!entry.directory))throw Error('The file changed. Select it again.');
+    const filename=await fileToOpen(snapshot,value);
+    await requireOpenSelection(value,snapshot.root);
+    return vscode.commands.executeCommand('vscode.open',vscode.Uri.file(filename));
+  }
+  async function compareWithLastCommit(value) {
+    const snapshot=await fresh(value);
+    const filename=await fileToOpen(snapshot,value);
+    const target=vscode.Uri.file(filename);
+    const requireCurrent=()=>requireOpenSelection(value,snapshot.root);
     await requireCurrent();
-    const filename=path.join(snapshot.root,value.relative),target=vscode.Uri.file(filename);
     const sourceControl=async()=>{await requireCurrent();return vscode.commands.executeCommand('workbench.view.scm');};
     const findDirty=async()=>{let found;const docs=(vscode.workspace.textDocuments||[]).filter(doc=>doc.isDirty&&doc.uri?.scheme==='file'&&doc.uri.fsPath);if(docs.length){const selected=await fs.realpath(filename);for(const doc of docs){if(await fs.realpath(doc.uri.fsPath)===selected){if(found)throw Error('Multiple open editors match this file.');found=doc;}}}return found;};
     let dirty;try {dirty=await findDirty();}catch{return sourceControl();}
@@ -454,7 +527,7 @@ function createStudentExplorer(vscode, host) {
       if(!code&&!dirty)return vscode.commands.executeCommand('vscode.open',target);
       const env={...Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key))),GIT_OPTIONAL_LOCKS:'0',GIT_NO_LAZY_FETCH:'1',GIT_ALLOW_PROTOCOL:'',GIT_NO_REPLACE_OBJECTS:'1',GIT_TERMINAL_PROMPT:'0',GIT_LITERAL_PATHSPECS:'1'};
       const parents=[];let parent=snapshot.root;for(const part of value.relative.split('/').slice(0,-1)){parent=path.join(parent,part);const stat=await fs.lstat(parent);if(!stat.isDirectory()||stat.isSymbolicLink()||await fs.realpath(parent)!==parent)return sourceControl();parents.push({parent,stat});}
-      const rawGit=async args=>(await exec('git',['--no-pager','-c','core.fsmonitor=false','-c',`core.hooksPath=${require('node:os').devNull}`,...args],{cwd:snapshot.root,env,encoding:'buffer',timeout:10000,maxBuffer:1024*1024})).stdout;
+      const rawGit=async args=>(await exec(gitExecutable(),['--no-pager','-c','core.fsmonitor=false','-c',`core.hooksPath=${require('node:os').devNull}`,...args],{cwd:snapshot.root,env,encoding:'buffer',timeout:10000,maxBuffer:1024*1024})).stdout;
       // Git before 2.45 lacks --no-lazy-fetch. Refuse promisor repositories
       // before object access and deny every transport in the child environment.
       const git=async args=>{if(['rev-parse','ls-tree','cat-file'].includes(args[0]))await assertNoPromisor(snapshot.root,(_root,configArgs)=>rawGit(configArgs));return rawGit(args);};
@@ -511,7 +584,6 @@ function createStudentExplorer(vscode, host) {
     try{return await host.execute('zero.removeAddedFile',{root:snapshot.root,relative:value.relative});}finally{invalidate();}
   }
   async function invoke(value) {
-    if(value?.command==='zero.showAllProjectFiles'&&known.has(value))return showAll();
     if(host.isBusy())return;
     if(!known.has(value)||value.kind!=='action'||value.generation!==generation||!['zero.libraryReference','zero.copyLibraryImports','zero.switchLibraryMode','zero.checkLibrary','zero.shareLibrary'].includes(value.command))throw Error('The project view changed. Select the action again.');
     const root=await host.project();
@@ -597,7 +669,8 @@ function createStudentExplorer(vscode, host) {
   return {provider,tree,invalidate,refreshCreated,refreshStatus:()=>{if(model)scheduleRefresh();},isPreview:()=>preview,
     commands:{'zero.previewStudentExplorer':()=>setPreview(true),'zero.standardExplorer':()=>setPreview(false),'zero.showAllProjectFiles':showAll,
       'zero.refreshStudentExplorer':invalidate,'zero.collapseStudentExplorer':collapseAll,'zero.explorerOpenFile':open,'zero.explorerAction':invoke,'zero.explorerRenameFile':rename,'zero.explorerRestoreDeletedFile':restoreDeleted,'zero.explorerRestoreModifiedFile':restoreModified,'zero.explorerRestoreCommittedFile':restoreCommitted,'zero.explorerRemoveAddedFile':removeAdded,
-      'zero.explorerCopyAssetPath':copyAsset,
+      'zero.explorerDeleteEntry':deleteEntry,
+      'zero.explorerCopyAssetPath':copyAsset,'zero.explorerCompareWithLastCommit':compareWithLastCommit,
       ...Object.fromEntries(['newClass','newPackage','newFile','newFolder','importAssets'].flatMap(name=>[[`zero.explorer${name[0].toUpperCase()+name.slice(1)}`,value=>create(`zero.${name}`,value)],[`zero.project${name[0].toUpperCase()+name.slice(1)}`,()=>createSelected(`zero.${name}`)]]))},
     dispose(){disposed=true;generation++;setDiscardAvailable(false);clearTimeout(timer);watcher?.dispose();folders.dispose();trust?.dispose();for(const document of documents)document.dispose();selectionEvents?.dispose();diffProvider?.dispose();diffSnapshots.clear();tree.dispose();events.dispose();}
   };

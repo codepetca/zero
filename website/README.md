@@ -20,7 +20,18 @@ Preparation reads release metadata and canonical repository documents, lessons a
 
 ## Learning routes
 
-`/learn` opens Lesson0. Lessons0/3/8 require students to create their own repository from the matching empty tutorial template, then clone their own repository through **Project → Clone from GitHub… → Clone here**. The Clone location chooser defaults to `~/Zero Projects` and accepts another folder; an already-cloned Zero folder opens through **Project → Open local project…**. Newer VS Code opens a new window automatically; the 1.95 fallback may ask for Open in New Window. Only verified publication metadata enables Use template; pending templates show explicit unavailable guidance. The starting pages show a compact template action and Setup link to `/help/setup#start-here`; continuing lessons omit generic setup cards. The full New branch, edit/Run, Commit & push and Merge to main workflow stays in the setup guide. Lesson10 reopens Study and Game; Lesson12 retains its optional media-only ZIP. Tutorial project-ZIP links are not accepted. New source behavior is unreleased; published kits keep their original instructions. `/tutorials/[lesson]` renders the maintained lesson Markdown as visible numbered instructions and copyable code, with related docs and Next lesson navigation. Tutorials omit the short summary, Done checkpoint and Code and explanation disclosure. General documentation sections retain their disclosures and deep-link behavior. `/docs` opens the searchable Zero API, with method names visible while their details scroll. Tutorials are the single learning path; startup, appearance, objects and screen flow are explained in the relevant lessons. `/help/setup` and `/help/course-project` have their own two-entry Help navigation; `/teachers` and `/teachers/pilot` form a separate teacher area. Maintainer records stay in repository documentation. Old `/docs/[slug]` URLs and their chapter bookmarks resolve through the shared document destination map. Desktop readers have a sidebar; mobile readers have a labeled selector. `/examples` and `/examples/[slug]` redirect to Tutorials. Docs and ZeroHub use the shared light/dark themes.
+`/learn` opens **Back to Zero**, the first entry in the maintained lesson order.
+Starting lessons use **Start Page → Project → New**, the lesson’s `zero-` project
+name, and its supplied starting code. Continuing lessons keep the existing
+project; recent projects reopen from the Start Page, and **Project → Open** opens
+an existing local Zero folder. **Project → Clone** is available for an existing
+GitHub repository, rather than a required template-creation step for new lessons.
+New project availability follows the recorded tutorial-template publication
+checks. Local verification does not publish a template. Published kits may retain
+older instructions; current source instructions must match the current editor.
+Tutorial project-ZIP links are not accepted; optional lesson media ZIPs remain.
+
+`/tutorials/[lesson]` renders the maintained lesson Markdown as visible numbered instructions and copyable code, with related docs and Next lesson navigation. Tutorials omit the short summary, Done checkpoint and Code and explanation disclosure. General documentation sections retain their disclosures and deep-link behavior. `/docs` opens the searchable Zero API, with method names visible while their details scroll. Tutorials are the single learning path; startup, appearance, objects and screen flow are explained in the relevant lessons. `/help/setup` and `/help/course-project` have their own two-entry Help navigation; `/teachers` and `/teachers/pilot` form a separate teacher area. Maintainer records stay in repository documentation. Old `/docs/[slug]` URLs and their chapter bookmarks resolve through the shared document destination map. Desktop readers have a sidebar; mobile readers have a labeled selector. `/examples` and `/examples/[slug]` redirect to Tutorials. Docs and ZeroHub use the shared light/dark themes.
 
 Markdown renders on the server. The browser receives the current route's rendered content and small navigation/folding controllers. Relative file links map to tutorials, guides or the read-only `/source?file=<URL-encoded repository-relative key>` viewer. Unknown, traversal and repeated source query values return 404. Allowed absolute content links include the optional game media ZIP and GitHub project repositories; tutorial project ZIP links are rejected. Requests use an exact key lookup in the prepared snapshot and never read a filesystem path. The build-time allowlist contains regular teaching examples, read-only lesson checkpoints, docs, reader documents, project metadata, LICENSE/README and the two canonical framework Java files. Symlinks are skipped.
 
@@ -67,9 +78,10 @@ server environment and activation procedure. Public checks and counts are bounde
 and cached; issue reports open on GitHub for the user to submit.
 The catalog APIs validate the
 canonical snapshot; the legacy endpoint strips optional web receipts, while
-`/api/sharing/catalog/web` exposes checked Play links. Those links open the
-author's mutable hosted app in a new tab. Missing configuration or an outage
-shows an honest shared-catalog error and retry; maintained projects still render.
+`/api/sharing/catalog/web` exposes checked Play links. In Browse Projects and the Jam
+gallery, Play opens the author's mutable hosted app in the current tab. Missing
+configuration or an outage shows a shared-catalog error with a retry. Maintained
+projects still render.
 
 ### ZeroJams discovery
 
@@ -82,7 +94,7 @@ service's Pro policy to show **Create a jam** to eligible signed-in accounts.
 
 ## Download states
 
-A published kit links directly to verified immutable GitHub assets. While the current kit remains local, optional `release/published-kit.json` provides the last verified public kit, starter and VSIX, with their own version labels. Preparation validates published state, exact URLs, sizes and hashes; fallback cannot be newer than the current kit. A missing fallback shows the availability explanation at `/downloads`. Mac setup publication is independent of the ZIP version.
+A published kit links directly to verified immutable GitHub assets. While the current kit remains local, optional `release/published-kit.json` provides the last verified public kit, starter and VSIX, with their own version labels. Preparation validates published state, exact URLs, sizes and hashes; fallback cannot be newer than the current kit. Without a fallback, download links open the homepage download choices. Mac setup publication is independent of the ZIP version.
 
 To preview a new local version, package it from the repository root, then:
 
@@ -98,6 +110,78 @@ The existing Vercel Root Directory is `website/`, with repository sources outsid
 that directory included for build preparation. Install/build commands are `npm ci`
 and `npm run build`, using Node.js 22.x. Keep `ZERO_LOCAL_DOWNLOADS` unset for
 hosted builds. GitHub Releases host existing kit downloads.
+
+### Repeat-preview canary
+
+The optional fallback in `scripts/ignore-preview-build.mjs` preserves the first
+website preview on each branch. It can skip a later preview when the only edits
+since that branch's last successful deployment changed these GitHub check definitions:
+
+- `.github/workflows/library-checker-review.yml`
+- `.github/workflows/release-review.yml`
+- `.github/workflows/windows-native.yml`
+
+Each intervening commit must meet the rule. The script reads local Git history
+and requires the same repository and branch, a matching remote-tracking ref,
+an identifiable successful ancestor, and a nonempty net change. A missing ref
+or more than nine intervening commits requests a build. GitHub checks, including
+release and Windows validation, continue to run under their existing policies.
+Revisit the list if a website build or runtime starts consuming a listed workflow.
+The website consumes files across the repository, including rendered docs,
+design assets, installer manifests, lesson media and the Jam template.
+
+**Local check.** From `website/`, run `node --test tests/ignore-preview-build.test.mjs`.
+The script uses Vercel's Ignored Build Step convention: exit 0 skips, exit 1 builds.
+A skipped push can keep the earlier working branch preview; it produces no new
+website URL for the skipped commit.
+
+**Canary procedure.** Use this command on a project whose approved Ignored
+Build Step baseline is **Automatic**. It requests a build for deployments
+outside the canary branch. A project using PR-only or another filtering rule
+needs a separate canary project or a command that preserves its existing rule.
+After authorization, make the reviewed script available on a fresh
+`codex/vercel-preview-canary` branch, record the existing setting, and select
+Custom with the command below. Vercel runs it from `website/`.
+
+<!-- preview-canary-command -->
+```sh
+if [ "$VERCEL_ENV" = preview ] &&
+  [ "$VERCEL_TARGET_ENV" = preview ] &&
+  [ "$VERCEL_GIT_PROVIDER" = github ] &&
+  [ "$VERCEL_GIT_REPO_OWNER" = codepetca ] &&
+  [ "$VERCEL_GIT_REPO_SLUG" = zero ] &&
+  [ "$VERCEL_GIT_COMMIT_REF" = codex/vercel-preview-canary ]; then
+  node scripts/ignore-preview-build.mjs
+else
+  exit 1
+fi
+```
+
+1. Confirm the branch's first deployment reaches Ready in the ordinary Preview
+   environment at the expected branch URL. Record its SHA and URL. Verify that
+   a fork with the same branch name cannot invoke the helper. Push a harmless
+   edit to a listed workflow. Confirm the deployment log
+   reports `skip (workflow-only)`, the earlier branch preview still serves, and
+   GitHub reports the expected statuses and merge eligibility for the new SHA.
+   If Vercel supplies no verifiable origin or tracking ref, record the build and
+   its reason. Keep that conservative result.
+2. Request a preview with `[zero-preview]` in the HEAD commit message. Verify it
+   reaches Ready. For an existing skipped SHA, use Vercel's **Redeploy** action
+   and clear **Use project's Ignore Build Step**. Confirm the resulting SHA.
+3. On the canary, exercise a normal website change and changes to a tutorial
+   SVG, a rendered document, and a release manifest with valid fixture values.
+   Check the changed page or asset, `/learn`, `/source`, `/downloads`, and the
+   desktop update feed as appropriate. Verify a mixed change and a quick site
+   edit followed by a revert each builds. Observe a normal main production
+   deployment and an unrelated branch preview retaining their usual behavior.
+4. Compare skipped counts and billed build CPU for matched preview activity.
+   Restore the previous setting on a missed requested preview, stale alias or
+   blocked check. Retest the affected SHA using the manual override. Keep the
+   previous setting if the observed savings do not warrant maintaining the rule.
+
+See [Vercel's ignore command](https://vercel.com/kb/guide/how-do-i-use-the-ignored-build-step-field-on-vercel),
+[previous successful SHA](https://vercel.com/docs/environment-variables/system-environment-variables#vercel_git_previous_sha),
+and [redeploy override](https://vercel.com/docs/monorepos#ignoring-the-build-step).
 
 The sharing catalog's current pointer lives in the Git CAS ledger at
 `registry/state.json` on the public `zero-sharing-registry` branch of
@@ -181,9 +265,31 @@ ZeroJams hosting has its own entitlement. If an app slot grant is removed,
 existing cards stay visible while the owner trims the queue to the Free limit. Leave the app listings flag off until
 the database and both browser and desktop acceptance are ready.
 
-To exercise real transactions, apply the SQL to a disposable local database
-and run `node --test website/tests/hub-listings.test.mjs` with
+For automatic Game Jam entries, apply the additive
+`website/sql/zerohub-listings-jam-promotions.sql` migration as the database
+owner and grant the runtime role SELECT, INSERT and UPDATE on the new journal table.
+Enable `ZERO_JAMS_PROJECT_LISTINGS_ENABLED=1` only with the authenticated recheck
+workflow and verified listings and Jam authority. This uses the same listing
+queue and lets later owner actions take precedence over retries.
+
+To exercise real transactions, apply the base and Jam promotion SQL to a
+disposable local database and run `node --test website/tests/hub-listings.test.mjs` with
 `ZERO_HUB_LISTINGS_TEST_DATABASE` set to its connection URL.
+
+#### Browse Projects directory
+
+Apply `website/sql/zerohub-project-directory.sql` to the listings database and
+follow its table and sequence grants. Then set
+`ZERO_HUB_PROJECT_DIRECTORY_ENABLED=1` where app listings are configured.
+Browse Projects reads the directory and the current Jam holds and listing
+membership before rendering. With an empty directory, the first visit shows
+loading while the browser verifies the requested records. Active tabs refresh
+in the background every 40 seconds. Verification becomes due after 30 seconds
+and expires after 90 seconds. Changes made on GitHub can take until the next
+successful check or expiry to disappear from a card. Play, source and reporting
+links check the current repository before opening. Disabling the directory flag
+restores the live discovery path.
+
 
 `/docs` presents the complete reference (`/docs/api` redirects there), generated from maintained
 `student-template/API.md` tables. The adapter verifies all current public/protected
@@ -228,22 +334,50 @@ the exact WorkOS callback origin and configure the existing Hub GitHub App
 client ID, client secret and session key. The dedicated WorkOS integration must
 return an expiring user access token from the pinned Codepet Zero GitHub App.
 The callback checks the App and token owner with GitHub and seals the grant for
-the verified WorkOS user and session. It uses GitHub's numeric account ID and
-keeps the grant for at most eight hours, ending sooner if the provider token
-expires. Each private Hub, Stars and Jams request requires the same active
-WorkOS session. Hub and Zero account sign-out clear both browser sessions and
-send a valid WorkOS session to the hosted sign-out endpoint.
+the verified WorkOS user and session. When WorkOS supplies a GitHub App refresh
+token and the production Vercel Marketplace pair `KV_REST_API_URL` /
+`KV_REST_API_TOKEN` is configured, the browser keeps an opaque reference for up to
+180 days after sign-in. The existing Upstash integration stores the encrypted
+grant with the same expiry. Zero renews expiring GitHub access on demand and
+uses a shared claim to coordinate GitHub's single-use refresh tokens. Private
+Hub, Stars and Jams requests require an active WorkOS session bound to the
+connection. If that session expires, a fresh sign-in on the same browser can
+restore the connection after the callback verifies the same WorkOS user and
+numeric GitHub account ID. Restoration keeps the original expiry and binds
+the connection to the new WorkOS session.
+Grant reads go to Redis’s primary so a replica cannot return a grant that was
+just deleted. Sign-out clears the browser cookies, deletes the stored grant when the
+store is reachable, and sends the user to the WorkOS sign-out endpoint.
 
-A GitHub sign-in through WorkOS can establish a Zero account without Hub access
-when the provider omits an eligible App grant. Managed mode refuses legacy Hub
-cookies, including when its configuration is incomplete. With the flag off,
-Hub continues to use the standalone GitHub App flow. The binding lives in the
-browser session and does not create a durable account mapping or alter editor
-GitHub App authorization. This source is opt-in. Live token delivery from the
-pinned App, permissions, hosted session refresh and sign-out remain to be
-verified during the production cutover.
+When WorkOS supplies a valid access token without a refresh token, or the
+store cannot save the grant during sign-in, Hub uses its encrypted short-lived
+cookie for up to eight hours. WorkOS can establish a Zero account independently
+of Hub when the provider omits an eligible App grant. Existing short-lived Hub
+cookies stay usable until their original expiry. Sign in once after rollout
+to get the renewable grant. A revoked GitHub grant or an expired 180-day grant
+requires fresh GitHub authorization. GitHub revocation is detected
+when GitHub rejects an API request or renewal. Hub actions that only use Zero
+data can continue until Zero detects that revocation or the access token expires. Managed mode refuses standalone
+Hub cookies, including when its configuration is incomplete. With the flag off,
+Hub continues to use the standalone GitHub App flow. The renewable grant is
+scoped to the originating browser and verified account pair.
 
 For rollback, retain the existing Hub GitHub App callback and secrets, disable
 the WorkOS flag, and redeploy. Users with managed sessions must sign in through
 the legacy GitHub flow; an untouched, unexpired legacy cookie can become valid
 again when managed mode is disabled.
+
+Existing ZeroHub listings databases must apply `website/sql/zerohub-listings-display-title.sql` with the database owner before deploying code that uses project display names. New databases receive the column in `zerohub-listings.sql`; do not apply the migration again to those databases.
+
+
+Before releasing Desktop's repository-owned publish details, apply
+`website/sql/zerohub-listings-repository-title.sql` as the database owner to an
+existing display-title database, then deploy the website readers and rename
+fences, and only then release Desktop. The additive migration retains legacy
+web names until explicit title adoption. New databases already receive these
+columns and triggers from `zerohub-listings.sql`; do not reapply either additive
+migration there. Legacy reads and publications work before adoption, but adoption
+requires the migration. Keep both repository-title columns and the trigger during
+website/Desktop binary rollback: they preserve adopted titles against an older
+publisher and reject older browser rename requests. Applying migrations and
+publishing either surface require separate owner authorization.

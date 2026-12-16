@@ -25,7 +25,7 @@ async function fixture(t,{remembered=new Map()}={}){
     workspace:{isTrusted:true,registerTextDocumentContentProvider:(scheme,provider)=>{contentProviders.set(scheme,provider);return disposable();},...Object.fromEntries(['onDidChangeTextDocument','onDidSaveTextDocument','onDidCloseTextDocument'].map(name=>[name,fn=>{documentEvents[name]=fn;return disposable();}])),onDidChangeWorkspaceFolders:fn=>{folderChange=fn;return disposable();},onDidGrantWorkspaceTrust:fn=>{trustChange=fn;return disposable();},createFileSystemWatcher:pattern=>{const callbacks={};const w={pattern,callbacks,dispose(){w.disposed=true;}};for(const method of ['onDidCreate','onDidChange','onDidDelete'])w[method]=fn=>{callbacks[method]=fn;return disposable();};watchers.push(w);return w;}},
     window:{createTreeView:(_,options)=>({options,onDidChangeSelection:fn=>{selectionChange=fn;return disposable();},dispose(){}}),showInputBox:async()=>name,showQuickPick:async items=>items[0]}};
   const workspaceState={get:(key,fallback)=>remembered.has(key)?remembered.get(key):fallback,update:async(key,value)=>{remembered.set(key,value);calls.push(['state',key,value]);}};
-  const host={project:async()=>current,isBusy:()=>busy,output:{appendLine:text=>logs.push(text)},workspaceState};
+  const host={project:async()=>current,isBusy:()=>busy,setFileActionBusy:value=>{busy=value;},output:{appendLine:text=>logs.push(text)},workspaceState};
   const files=createFileCommands(vscode,{...host,setBusy:value=>{busy=value;},setState:()=>{},
     refreshFiles:(root,relative)=>tree.refreshCreated(root,relative)});
   host.execute=async(command,arg)=>{calls.push([command,arg]);return files.commands[command]?.(arg);};
@@ -38,13 +38,13 @@ test('file restore actions reflect workspace trust and Windows support',async t=
  f.vscode.workspace.isTrusted=false;f.tree.invalidate();let roots=await f.children(),files=await f.children(roots[0]);
  assert.equal(f.item(files.find(node=>node.label==='Main.java')).contextValue,'zeroCodeFile');assert.ok(!files.some(node=>node.label==='Gone.java'));
  f.vscode.workspace.isTrusted=true;f.grantTrust();roots=await f.children();files=await f.children(roots[0]);
- assert.equal(f.item(files.find(node=>node.label==='Main.java')).contextValue,'zeroCodeFile');assert.equal(f.item(files.find(node=>node.label==='Gone.java')).contextValue,'zeroReadonly');
+ assert.equal(f.item(files.find(node=>node.label==='Main.java')).contextValue,'zeroCodeFile:compare');assert.equal(f.item(files.find(node=>node.label==='Gone.java')).contextValue,'zeroReadonly');
  f.host.readFileStatus=async()=>parseStudentFileStatus('MD src/main/java/Gone.java\0');f.tree.invalidate();roots=await f.children();files=await f.children(roots[0]);const mixedDeleted=files.find(node=>node.label==='Gone.java');assert.equal(f.item(mixedDeleted).contextValue,'zeroReadonly');await assert.rejects(f.tree.commands['zero.explorerRestoreDeletedFile'](mixedDeleted),/Select a deleted/);
  f.host.readFileStatus=async()=>parseStudentFileStatus('AD src/main/java/Gone.java\0');f.tree.invalidate();roots=await f.children();files=await f.children(roots[0]);const addedDeleted=files.find(node=>node.label==='Gone.java');assert.equal(f.item(addedDeleted).contextValue,'zeroReadonly');await assert.rejects(f.tree.commands['zero.explorerRestoreDeletedFile'](addedDeleted),/Select a deleted/);assert.ok(!f.calls.some(call=>call[0]==='zero.restoreDeletedFile'));
  f.host.readFileStatus=async()=>parseStudentFileStatus('D  src/main/java/Gone.java\0');f.tree.invalidate();roots=await f.children();files=await f.children(roots[0]);assert.equal(f.item(files.find(node=>node.label==='Gone.java')).contextValue,'zeroReadonly');
  f.host.readFileStatus=async()=>parseStudentFileStatus(' M src/main/java/Main.java\0 D src/main/java/Gone.java\0');f.tree.invalidate();roots=await f.children();files=await f.children(roots[0]);
  const platform=Object.getOwnPropertyDescriptor(process,'platform');
- try {Object.defineProperty(process,'platform',{...platform,value:'win32'});f.tree.invalidate();roots=await f.children();files=await f.children(roots[0]);assert.equal(f.item(files.find(node=>node.label==='Main.java')).contextValue,'zeroCodeFile');assert.equal(f.item(files.find(node=>node.label==='Gone.java')).contextValue,'zeroReadonly');}
+ try {Object.defineProperty(process,'platform',{...platform,value:'win32'});f.tree.invalidate();roots=await f.children();files=await f.children(roots[0]);assert.equal(f.item(files.find(node=>node.label==='Main.java')).contextValue,'zeroCodeFile:compare');assert.equal(f.item(files.find(node=>node.label==='Gone.java')).contextValue,'zeroReadonly');}
  finally {Object.defineProperty(process,'platform',platform);}
 });
 test('added-file actions distinguish untracked, staged and mixed states and recheck selection',async t=>{
@@ -53,7 +53,7 @@ test('added-file actions distinguish untracked, staged and mixed states and rech
  let raw='?? src/main/java/New.java\0A  src/main/java/Staged.java\0AM src/main/java/Mixed.java\0D  src/main/java/Recreated.java\0?? src/main/java/Recreated.java\0';
  f.host.readFileStatus=async()=>parseStudentFileStatus(raw);f.tree.invalidate();let roots=await f.children(),files=await f.children(roots[0]);
  const byName=name=>files.find(node=>node.label===name);
- assert.equal(f.item(byName('New.java')).contextValue,'zeroCodeFile');assert.equal(f.item(byName('Staged.java')).contextValue,'zeroCodeFile');assert.equal(f.item(byName('Mixed.java')).contextValue,'zeroCodeFile');assert.equal(f.item(byName('Recreated.java')).contextValue,'zeroCodeFile');
+ assert.equal(f.item(byName('New.java')).contextValue,'zeroCodeFile');assert.equal(f.item(byName('Staged.java')).contextValue,'zeroCodeFile');assert.equal(f.item(byName('Mixed.java')).contextValue,'zeroCodeFile');assert.equal(f.item(byName('Recreated.java')).contextValue,'zeroCodeFile:compare');
  const stale=byName('New.java');raw=' M src/main/java/New.java\0';await assert.rejects(f.tree.commands['zero.explorerRemoveAddedFile'](stale),/Select an added/);
  raw='?? src/main/java/New.java\0';f.tree.invalidate();roots=await f.children();files=await f.children(roots[0]);await assert.rejects(f.tree.commands['zero.explorerRemoveAddedFile'](byName('New.java')),/Select an added/);
  f.vscode.workspace.isTrusted=false;f.tree.invalidate();roots=await f.children();files=await f.children(roots[0]);assert.equal(f.item(byName('New.java')).contextValue,'zeroCodeFile');
@@ -69,11 +69,10 @@ test('unborn and committed projects keep added-file removal hidden',async t=>{
 });
 test('native roots lead with java/resources, conditionally show libraries and preserve other authored files',async t=>{
   const f=await fixture(t);await put(f.root,'notes.txt','notes');await put(f.root,'.zero-build/tool.cjs');await put(f.root,'src/main/java/zero/contrib/r88/helper/Mine.java');
-  const roots=await f.children();assert.deepEqual(roots.map(n=>n.label),['java','resources','Other project files','Show all project files']);
+  const roots=await f.children();assert.deepEqual(roots.map(n=>n.label),['java','resources','Other project files']);
   const code=await f.children(roots[0]);assert.deepEqual(code.map(n=>n.label),['zero','Main.java']);
   assert.equal(f.item(code[1]).command.command,'zero.explorerOpenFile');
   assert.deepEqual((await f.children(roots[2])).map(n=>n.label),['notes.txt']);
-  await f.tree.commands['zero.explorerAction'](roots.at(-1));assert.deepEqual(f.calls.at(-1),['workbench.view.explorer']);
 });
 test('selected packages create matching declarations through the guarded file command',async t=>{
   const f=await fixture(t);let roots=await f.children();await f.tree.commands['zero.explorerNewPackage'](roots[0]);
@@ -302,8 +301,8 @@ test('student explorer defaults on and an explicit Standard Explorer choice pers
   assert.deepEqual(reloaded.calls.slice(-2),[['workbench.view.extension.zero-student-explorer'],['zero.studentProject.focus']], 'Showing the project again focuses the view even when already selected');
 });
 test('bounded view errors retain a full-Explorer escape',async t=>{
-  const f=await fixture(t);await put(f.root,'zero.json','{');const roots=await f.children();assert.deepEqual(roots.map(n=>n.label),['Project view unavailable','Show all project files']);assert.equal(f.logs.length,1);
-  await f.tree.commands['zero.explorerAction'](roots[1]);assert.deepEqual(f.calls.at(-1),['workbench.view.explorer']);
+  const f=await fixture(t);await put(f.root,'zero.json','{');const roots=await f.children();assert.deepEqual(roots.map(n=>n.label),['Project view unavailable']);assert.equal(f.logs.length,1);
+  await f.tree.commands['zero.showAllProjectFiles']();assert.deepEqual(f.calls.at(-1),['workbench.view.explorer']);
 });
 test('initial model errors retain watching and recover after external repair without manual refresh',async t=>{
   const f=await fixture(t);await put(f.root,'pom.xml','broken XML');
@@ -342,6 +341,85 @@ test('file-context creation refuses an already missing file, then targets its pa
  await f.tree.commands['zero.explorerNewFile'](note);assert.equal(await fs.readFile(path.join(f.root,'src/main/java/Sibling.txt'),'utf8'),'');
 });
 
+test('Files can move a file and a nonempty folder to the system trash',async t=>{
+ const f=await fixture(t);
+ const relative='src/main/resources/sounds/original.wav';
+ await put(f.root,relative,'test audio');
+ await put(f.root,'src/main/resources/sounds/copy.wav','test audio');
+ const assets=(await f.children()).find(row=>row.area==='assets');
+ const [sounds]=await f.children(assets);
+ const file=(await f.children(sounds)).find(row=>row.label==='original.wav');
+ assert.equal(f.item(assets).contextValue,'zeroAssets');
+ assert.equal(f.item(sounds).contextValue,'zeroAssetsFolder');
+ const deletes=[], confirmations=[];
+ f.vscode.workspace.fs={delete:async(uri,options)=>{
+   assert.equal(f.host.isBusy(),true);
+   deletes.push([uri.fsPath,options]);
+   await fs.rm(uri.fsPath,{recursive:options.recursive});
+ }};
+ let confirm=false;
+ f.vscode.window.showWarningMessage=async(message,options,button)=>{
+   confirmations.push({message,options,button});
+   return confirm?button:undefined;
+ };
+ const remove=f.tree.commands['zero.explorerDeleteEntry'];
+ await remove(file);
+ assert.deepEqual(deletes,[]);
+ assert.equal(await fs.readFile(path.join(f.root,relative),'utf8'),'test audio');
+ confirm=true;
+ await remove(file);
+ const refreshedAssets=(await f.children()).find(row=>row.area==='assets');
+ const [refreshedSounds]=await f.children(refreshedAssets);
+ assert.deepEqual((await f.children(refreshedSounds)).map(row=>row.label),['copy.wav']);
+ await remove(refreshedSounds);
+ assert.deepEqual(deletes,[
+   [path.join(f.root,relative),{recursive:false,useTrash:true}],
+   [path.join(f.root,sounds.relative),{recursive:true,useTrash:true}]
+ ]);
+ assert.match(confirmations.at(-1).message,/sounds.*and its contents/);
+ assert.equal(confirmations.at(-1).options.modal,true);
+ assert.equal(f.host.isBusy(),false);
+ assert.deepEqual(await f.children((await f.children()).find(row=>row.area==='assets')),[]);
+});
+
+test('Files deletion refuses dirty descendants, protected folders, and a replaced selection',async t=>{
+ const f=await fixture(t);
+ const relative='src/main/java/lesson/Question.java';
+ await put(f.root,relative,'class Question {}');
+ const toolingAlias=path.join(f.root,'POM.XML');
+ await fs.writeFile(toolingAlias,await fs.readFile(path.join(f.root,'pom.xml')),{flag:'wx'}).catch(async error=>{
+   if(error.code!=='EEXIST')throw error;
+   await fs.rename(path.join(f.root,'pom.xml'),toolingAlias);
+ });
+ const [code]=await f.children(),[lesson]=await f.children(code);
+ const [question]=await f.children(lesson);
+ let deletes=0;
+ f.vscode.workspace.fs={delete:async()=>{deletes++;}};
+ const remove=f.tree.commands['zero.explorerDeleteEntry'];
+ await assert.rejects(remove(code),/editable file or folder/);
+ const other=(await f.children()).find(row=>row.kind==='other');
+ const pom=(await f.children(other)).find(row=>row.label==='POM.XML');
+ assert.equal(f.item(pom).contextValue,'zeroReadonly');
+ await assert.rejects(remove(pom),/editable file or folder/);
+ await assert.rejects(remove({...question}),/view changed/);
+ f.vscode.workspace.isTrusted=false;
+ await assert.rejects(remove(question),/Trust the project/);
+ f.vscode.workspace.isTrusted=true;
+ f.vscode.workspace.textDocuments=[{uri:f.vscode.Uri.file(path.join(f.root,relative)),isDirty:true}];
+ await assert.rejects(remove(lesson),/unsaved edits/);
+ f.vscode.workspace.textDocuments=[];
+ await put(f.root,'src/main/java/lesson/.git','gitdir: other');
+ await assert.rejects(remove(lesson),/protected project files/);
+ f.vscode.window.showWarningMessage=async(_message,_options,button)=>{
+   await fs.rename(path.join(f.root,relative),path.join(f.root,relative+'.old'));
+   await put(f.root,relative,'class Question { int changed; }');
+   return button;
+ };
+ await assert.rejects(remove(question),/selected item changed/);
+ assert.equal(deletes,0);
+ assert.equal(f.host.isBusy(),false);
+});
+
 test('Files shows added, modified and deleted paths without opening deleted files',async t=>{
  const f=await fixture(t),{execFileSync}=require('node:child_process');
  const git=(...args)=>execFileSync('git',args,{cwd:f.root,encoding:'utf8',env:{...process.env,GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:os.devNull,GIT_TERMINAL_PROMPT:'0'}});
@@ -366,7 +444,7 @@ test('Files shows added, modified and deleted paths without opening deleted file
    assert.equal(item.resourceUri.fsPath,path.join(f.root,'src/main/java',name));
  }
  if(discardSupported){
-   assert.equal(f.item(byName['Main.java']).contextValue,'zeroCodeFileModified');
+   assert.equal(f.item(byName['Main.java']).contextValue,'zeroCodeFileModified:compare');
    await f.tree.commands['zero.explorerRestoreModifiedFile'](byName['Main.java']);
    assert.ok(f.calls.some(([command,selection])=>command==='zero.restoreModifiedFile'&&selection.root===f.root&&selection.relative==='src/main/java/Main.java'));
    roots=await f.children();entries=await f.children(roots[0]);Object.assign(byName,Object.fromEntries(entries.map(n=>[n.label,n])));
@@ -492,25 +570,29 @@ test('Files removal stays hidden even when helpers report available',async t=>{
  assert.equal(checks,0);assert.ok(!f.calls.some(call=>call[0]==='zero.removeAddedFile'));
 });
 
-test('Files opens untracked text for editing and keeps native diff and Source Control handoffs',{skip:process.env.ZERO_TEST_NETWORK_DENIED!=='1'},async t=>{
+test('Files opens changed files for editing and compares only on request',{skip:process.env.ZERO_TEST_NETWORK_DENIED!=='1'},async t=>{
  const net=require('node:net'),{execFileSync}=require('node:child_process');const denied=await new Promise(resolve=>{const server=net.createServer();server.once('error',resolve);server.listen(0,'127.0.0.1',()=>server.close(()=>resolve(null)));});assert.ok(denied&&['EPERM','EACCES'].includes(denied.code));
  const f=await fixture(t),env={...process.env,HOME:f.root,XDG_CONFIG_HOME:f.root,GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_TERMINAL_PROMPT:'0'};const git=(...args)=>execFileSync('/usr/bin/git',['-c','core.hooksPath=/dev/null','-c','user.name=Zero Test','-c','user.email=zero@example.invalid',...args],{cwd:f.root,env});git('init','-q','--template=');await put(f.root,'.gitattributes','* text=auto\n');git('add','--','.gitattributes','src/main/java/Main.java');git('commit','-qm','initial');await put(f.root,'src/main/java/Main.java','class Changed {}');await put(f.root,'src/main/java/New.txt','new file');
- const {parseStudentFileStatus}=require('../src/student-file-status');let raw=' M src/main/java/Main.java\0?? src/main/java/New.txt\0';f.host.readFileStatus=async()=>parseStudentFileStatus(raw);f.tree.invalidate();const roots=await f.children(),files=await f.children(roots[0]),main=files.find(x=>x.label==='Main.java'),added=files.find(x=>x.label==='New.txt');await f.tree.commands['zero.explorerOpenFile'](main);const diff=f.calls.findLast(c=>c[0]==='vscode.diff');assert.ok(diff,JSON.stringify(f.logs));assert.equal(f.contentProviders.get('zero-files-snapshot').provideTextDocumentContent(diff[1]),'public class Main {}');assert.equal(diff[2].fsPath,path.join(f.root,'src/main/java/Main.java'));let rereads=0;f.host.readFileStatus=async()=>parseStudentFileStatus(++rereads===1?' M src/main/java/Main.java\0':'MM src/main/java/Main.java\0');const initialDiffs=f.calls.filter(c=>c[0]==='vscode.diff').length;await f.tree.commands['zero.explorerOpenFile'](main);assert.equal(rereads,2);assert.equal(f.calls.at(-1)[0],'workbench.view.scm');assert.equal(f.calls.filter(c=>c[0]==='vscode.diff').length,initialDiffs);f.host.readFileStatus=async()=>parseStudentFileStatus(raw);git('add','--','src/main/java/Main.java');await fs.writeFile(path.join(f.root,'src/main/java/Main.java'),'public class Main {}');raw='MM src/main/java/Main.java\0?? src/main/java/New.txt\0';const previousDiffs=f.calls.filter(c=>c[0]==='vscode.diff').length;await f.tree.commands['zero.explorerOpenFile'](main);assert.equal(f.calls.at(-1)[0],'workbench.view.scm');assert.equal(f.calls.filter(c=>c[0]==='vscode.diff').length,previousDiffs);assert.equal(git('show',':src/main/java/Main.java').toString(),'class Changed {}');await f.tree.commands['zero.explorerOpenFile'](added);assert.equal(f.calls.at(-1)[0],'vscode.open');assert.equal(f.calls.at(-1)[1].fsPath,path.join(f.root,'src/main/java/New.txt'));
+ const {parseStudentFileStatus}=require('../src/student-file-status');let raw=' M src/main/java/Main.java\0?? src/main/java/New.txt\0';f.host.readFileStatus=async()=>parseStudentFileStatus(raw);f.tree.invalidate();const roots=await f.children(),files=await f.children(roots[0]),main=files.find(x=>x.label==='Main.java'),added=files.find(x=>x.label==='New.txt');await f.tree.commands[f.item(main).command.command](main);
+ assert.equal(f.calls.at(-1)[0],'vscode.open');
+ assert.equal(f.calls.at(-1)[1].fsPath,path.join(f.root,'src/main/java/Main.java'));
+ assert.ok(!f.calls.some(([command])=>command==='vscode.diff'));
+ await f.tree.commands['zero.explorerCompareWithLastCommit'](main);const diff=f.calls.findLast(c=>c[0]==='vscode.diff');assert.ok(diff,JSON.stringify(f.logs));assert.equal(f.contentProviders.get('zero-files-snapshot').provideTextDocumentContent(diff[1]),'public class Main {}');assert.equal(diff[2].fsPath,path.join(f.root,'src/main/java/Main.java'));let rereads=0;f.host.readFileStatus=async()=>parseStudentFileStatus(++rereads===1?' M src/main/java/Main.java\0':'MM src/main/java/Main.java\0');const initialDiffs=f.calls.filter(c=>c[0]==='vscode.diff').length;await f.tree.commands['zero.explorerCompareWithLastCommit'](main);assert.equal(rereads,2);assert.equal(f.calls.at(-1)[0],'workbench.view.scm');assert.equal(f.calls.filter(c=>c[0]==='vscode.diff').length,initialDiffs);f.host.readFileStatus=async()=>parseStudentFileStatus(raw);git('add','--','src/main/java/Main.java');await fs.writeFile(path.join(f.root,'src/main/java/Main.java'),'public class Main {}');raw='MM src/main/java/Main.java\0?? src/main/java/New.txt\0';const previousDiffs=f.calls.filter(c=>c[0]==='vscode.diff').length;await f.tree.commands['zero.explorerCompareWithLastCommit'](main);assert.equal(f.calls.at(-1)[0],'workbench.view.scm');assert.equal(f.calls.filter(c=>c[0]==='vscode.diff').length,previousDiffs);assert.equal(git('show',':src/main/java/Main.java').toString(),'class Changed {}');await f.tree.commands['zero.explorerOpenFile'](added);assert.equal(f.calls.at(-1)[0],'vscode.open');assert.equal(f.calls.at(-1)[1].fsPath,path.join(f.root,'src/main/java/New.txt'));
  git('add','--','src/main/java/New.txt');raw='A  src/main/java/New.txt\0';
- await f.tree.commands['zero.explorerOpenFile'](added);assert.equal(f.calls.at(-1)[0],'workbench.view.scm');
- raw=' M src/main/java/Main.java\0';const aliasDir=await fs.mkdtemp(path.join(os.tmpdir(),'zero-editor-alias-'));t.after(()=>fs.rm(aliasDir,{recursive:true,force:true}));const alias=path.join(aliasDir,'editor-alias.java');await fs.symlink(path.join(f.root,'src/main/java/Main.java'),alias);const doc={isDirty:true,isClosed:false,version:1,uri:{scheme:'file',fsPath:alias},getText:()=> 'class Unsaved {}'};f.vscode.workspace.textDocuments=[doc];await f.tree.commands['zero.explorerOpenFile'](main);const unsaved=f.calls.findLast(c=>c[0]==='vscode.diff');assert.ok(unsaved);assert.equal(unsaved[2].fsPath,doc.uri.fsPath);assert.equal(f.contentProviders.get('zero-files-snapshot').provideTextDocumentContent(unsaved[1]),'public class Main {}');f.vscode.workspace.textDocuments=[];const originalOpen=fs.open;let sawBoundedRead=false;fs.open=async function(name,...args){const handle=await originalOpen.call(this,name,...args);if(name===path.join(f.root,'src/main/java/Main.java')){const originalRead=handle.read.bind(handle);handle.read=async(buffer,offset,length,position)=>{sawBoundedRead=true;if(position===buffer.length-1){buffer[offset]=65;return {bytesRead:1,buffer};}return originalRead(buffer,offset,length,position);};}return handle;};try{await f.tree.commands['zero.explorerOpenFile'](main);assert.equal(f.calls.at(-1)[0],'workbench.view.scm');assert.equal(sawBoundedRead,true);}finally{fs.open=originalOpen;}raw='M  src/main/java/Main.java\0';await f.tree.commands['zero.explorerOpenFile'](main);assert.equal(f.calls.at(-1)[0],'workbench.view.scm');raw=' M src/main/java/Main.java\0';const execute=f.vscode.commands.executeCommand;let failedUri;f.vscode.commands.executeCommand=async(...args)=>{if(args[0]==='vscode.diff'){failedUri=args[1];throw Error('injected diff failure');}return execute(...args);};try{await f.tree.commands['zero.explorerOpenFile'](main);assert.equal(f.calls.at(-1)[0],'workbench.view.scm');assert.equal(f.contentProviders.get('zero-files-snapshot').provideTextDocumentContent(failedUri),'');}finally{f.vscode.commands.executeCommand=execute;}raw='UU src/main/java/Main.java\0';await f.tree.commands['zero.explorerOpenFile'](main);assert.equal(f.calls.at(-1)[0],'workbench.view.scm');raw=' M src/main/java/Main.java\0';await fs.writeFile(path.join(f.root,'src/main/java/Main.java'),Buffer.from([0,1,2]));await f.tree.commands['zero.explorerOpenFile'](main);assert.equal(f.calls.at(-1)[0],'workbench.view.scm');await fs.writeFile(path.join(f.root,'src/main/java/Main.java'),'class Changed {}');git('config','filter.zero-test.clean','zero-nonexistent-filter');await fs.writeFile(path.join(f.root,'.gitattributes'),'src/main/java/Main.java filter=zero-test\n');await f.tree.commands['zero.explorerOpenFile'](main);assert.equal(f.calls.at(-1)[0],'workbench.view.scm');assert.ok(f.logs.some(line=>/filter/i.test(line)));
+ await f.tree.commands['zero.explorerOpenFile'](added);assert.equal(f.calls.at(-1)[0],'vscode.open');
+ raw=' M src/main/java/Main.java\0';const aliasDir=await fs.mkdtemp(path.join(os.tmpdir(),'zero-editor-alias-'));t.after(()=>fs.rm(aliasDir,{recursive:true,force:true}));const alias=path.join(aliasDir,'editor-alias.java');await fs.symlink(path.join(f.root,'src/main/java/Main.java'),alias);const doc={isDirty:true,isClosed:false,version:1,uri:{scheme:'file',fsPath:alias},getText:()=> 'class Unsaved {}'};f.vscode.workspace.textDocuments=[doc];await f.tree.commands['zero.explorerCompareWithLastCommit'](main);const unsaved=f.calls.findLast(c=>c[0]==='vscode.diff');assert.ok(unsaved);assert.equal(unsaved[2].fsPath,doc.uri.fsPath);assert.equal(f.contentProviders.get('zero-files-snapshot').provideTextDocumentContent(unsaved[1]),'public class Main {}');f.vscode.workspace.textDocuments=[];const originalOpen=fs.open;let sawBoundedRead=false;fs.open=async function(name,...args){const handle=await originalOpen.call(this,name,...args);if(name===path.join(f.root,'src/main/java/Main.java')){const originalRead=handle.read.bind(handle);handle.read=async(buffer,offset,length,position)=>{sawBoundedRead=true;if(position===buffer.length-1){buffer[offset]=65;return {bytesRead:1,buffer};}return originalRead(buffer,offset,length,position);};}return handle;};try{await f.tree.commands['zero.explorerCompareWithLastCommit'](main);assert.equal(f.calls.at(-1)[0],'workbench.view.scm');assert.equal(sawBoundedRead,true);}finally{fs.open=originalOpen;}raw='M  src/main/java/Main.java\0';await f.tree.commands['zero.explorerCompareWithLastCommit'](main);assert.equal(f.calls.at(-1)[0],'workbench.view.scm');raw=' M src/main/java/Main.java\0';const execute=f.vscode.commands.executeCommand;let failedUri;f.vscode.commands.executeCommand=async(...args)=>{if(args[0]==='vscode.diff'){failedUri=args[1];throw Error('injected diff failure');}return execute(...args);};try{await f.tree.commands['zero.explorerCompareWithLastCommit'](main);assert.equal(f.calls.at(-1)[0],'workbench.view.scm');assert.equal(f.contentProviders.get('zero-files-snapshot').provideTextDocumentContent(failedUri),'');}finally{f.vscode.commands.executeCommand=execute;}raw='UU src/main/java/Main.java\0';await f.tree.commands['zero.explorerCompareWithLastCommit'](main);assert.equal(f.calls.at(-1)[0],'workbench.view.scm');raw=' M src/main/java/Main.java\0';await fs.writeFile(path.join(f.root,'src/main/java/Main.java'),Buffer.from([0,1,2]));await f.tree.commands['zero.explorerCompareWithLastCommit'](main);assert.equal(f.calls.at(-1)[0],'workbench.view.scm');await fs.writeFile(path.join(f.root,'src/main/java/Main.java'),'class Changed {}');git('config','filter.zero-test.clean','zero-nonexistent-filter');await fs.writeFile(path.join(f.root,'.gitattributes'),'src/main/java/Main.java filter=zero-test\n');await f.tree.commands['zero.explorerCompareWithLastCommit'](main);assert.equal(f.calls.at(-1)[0],'workbench.view.scm');assert.ok(f.logs.some(line=>/filter/i.test(line)));
 });
 
 test('Files diff supports older Git and refuses partial clones before object reads',{skip:process.platform==='win32'||process.env.ZERO_TEST_NETWORK_DENIED!=='1'},async t=>{
  const net=require('node:net'),{execFileSync}=require('node:child_process');const denied=await new Promise(resolve=>{const server=net.createServer();server.once('error',resolve);server.listen(0,'127.0.0.1',()=>server.close(()=>resolve(null)));});assert.ok(denied&&['EPERM','EACCES'].includes(denied.code));
  const f=await fixture(t),git=(...args)=>execFileSync('/usr/bin/git',['-c','core.hooksPath=/dev/null','-c','user.name=Zero Test','-c','user.email=zero@example.invalid',...args],{cwd:f.root,env:{...process.env,GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:os.devNull,GIT_TERMINAL_PROMPT:'0'}});git('init','-q','--template=');git('add','--','src/main/java/Main.java');git('commit','-qm','initial');await put(f.root,'src/main/java/Main.java','class Changed {}');
  const bin=await fs.mkdtemp(path.join(os.tmpdir(),'zero-older-git-')),log=path.join(bin,'calls');await fs.writeFile(path.join(bin,'git'),'#!/bin/sh\nprintf "%s|%s\\n" "$GIT_ALLOW_PROTOCOL" "$*" >> "$ZERO_FILES_COMPAT_LOG"\ncase " $* " in *" --no-lazy-fetch "*) exit 90;; esac\nexec /usr/bin/git "$@"\n',{mode:0o755});const oldPath=process.env.PATH,oldLog=process.env.ZERO_FILES_COMPAT_LOG;process.env.PATH=bin+path.delimiter+oldPath;process.env.ZERO_FILES_COMPAT_LOG=log;t.after(()=>{process.env.PATH=oldPath;if(oldLog===undefined)delete process.env.ZERO_FILES_COMPAT_LOG;else process.env.ZERO_FILES_COMPAT_LOG=oldLog;});
- const {parseStudentFileStatus}=require('../src/student-file-status');f.host.readFileStatus=async()=>parseStudentFileStatus(' M src/main/java/Main.java\0');f.tree.invalidate();const roots=await f.children(),main=(await f.children(roots[0])).find(n=>n.label==='Main.java');await f.tree.commands['zero.explorerOpenFile'](main);assert.equal(f.calls.at(-1)[0],'vscode.diff');let trace=await fs.readFile(log,'utf8');assert.doesNotMatch(trace,/--no-lazy-fetch/);assert.ok(trace.split('\n').filter(Boolean).every(line=>line.startsWith('|')),'Git child has no allowed transports');
- git('config','remote.origin.promisor','true');await fs.writeFile(log,'');await f.tree.commands['zero.explorerOpenFile'](main);assert.equal(f.calls.at(-1)[0],'workbench.view.scm');trace=await fs.readFile(log,'utf8');assert.doesNotMatch(trace,/\b(?:cat-file|ls-tree)\b/,'Promisor configuration is rejected before object reads');
+ const {parseStudentFileStatus}=require('../src/student-file-status');f.host.readFileStatus=async()=>parseStudentFileStatus(' M src/main/java/Main.java\0');f.tree.invalidate();const roots=await f.children(),main=(await f.children(roots[0])).find(n=>n.label==='Main.java');await f.tree.commands['zero.explorerCompareWithLastCommit'](main);assert.equal(f.calls.at(-1)[0],'vscode.diff');let trace=await fs.readFile(log,'utf8');assert.doesNotMatch(trace,/--no-lazy-fetch/);assert.ok(trace.split('\n').filter(Boolean).every(line=>line.startsWith('|')),'Git child has no allowed transports');
+ git('config','remote.origin.promisor','true');await fs.writeFile(log,'');await f.tree.commands['zero.explorerCompareWithLastCommit'](main);assert.equal(f.calls.at(-1)[0],'workbench.view.scm');trace=await fs.readFile(log,'utf8');assert.doesNotMatch(trace,/\b(?:cat-file|ls-tree)\b/,'Promisor configuration is rejected before object reads');
 });
 
 test('closed comparison snapshots free capacity for later diffs',{skip:process.env.ZERO_TEST_NETWORK_DENIED!=='1'},async t=>{
- const net=require('node:net'),{execFileSync}=require('node:child_process');const denied=await new Promise(resolve=>{const server=net.createServer();server.once('error',resolve);server.listen(0,'127.0.0.1',()=>server.close(()=>resolve(null)));});assert.ok(denied&&['EPERM','EACCES'].includes(denied.code));const f=await fixture(t),env={...process.env,HOME:f.root,XDG_CONFIG_HOME:f.root,GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_TERMINAL_PROMPT:'0'};const git=(...args)=>execFileSync('/usr/bin/git',['-c','core.hooksPath=/dev/null','-c','user.name=Zero Test','-c','user.email=zero@example.invalid',...args],{cwd:f.root,env});git('init','-q','--template=');git('add','--','src/main/java/Main.java');git('commit','-qm','initial');await put(f.root,'src/main/java/Main.java','class Changed {}');const {parseStudentFileStatus}=require('../src/student-file-status');f.host.readFileStatus=async()=>parseStudentFileStatus(' M src/main/java/Main.java\0');f.tree.invalidate();let roots=await f.children(),main=(await f.children(roots[0])).find(x=>x.label==='Main.java');for(let i=0;i<40;i++){await f.tree.commands['zero.explorerOpenFile'](main);assert.equal(f.calls.at(-1)[0],'vscode.diff');}await f.tree.commands['zero.explorerOpenFile'](main);assert.equal(f.calls.at(-1)[0],'workbench.view.scm');const first=f.calls.find(c=>c[0]==='vscode.diff')[1];f.documentEvents.onDidCloseTextDocument({uri:first});roots=await f.children();main=(await f.children(roots[0])).find(x=>x.label==='Main.java');await f.tree.commands['zero.explorerOpenFile'](main);assert.equal(f.calls.at(-1)[0],'vscode.diff');
+ const net=require('node:net'),{execFileSync}=require('node:child_process');const denied=await new Promise(resolve=>{const server=net.createServer();server.once('error',resolve);server.listen(0,'127.0.0.1',()=>server.close(()=>resolve(null)));});assert.ok(denied&&['EPERM','EACCES'].includes(denied.code));const f=await fixture(t),env={...process.env,HOME:f.root,XDG_CONFIG_HOME:f.root,GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_TERMINAL_PROMPT:'0'};const git=(...args)=>execFileSync('/usr/bin/git',['-c','core.hooksPath=/dev/null','-c','user.name=Zero Test','-c','user.email=zero@example.invalid',...args],{cwd:f.root,env});git('init','-q','--template=');git('add','--','src/main/java/Main.java');git('commit','-qm','initial');await put(f.root,'src/main/java/Main.java','class Changed {}');const {parseStudentFileStatus}=require('../src/student-file-status');f.host.readFileStatus=async()=>parseStudentFileStatus(' M src/main/java/Main.java\0');f.tree.invalidate();let roots=await f.children(),main=(await f.children(roots[0])).find(x=>x.label==='Main.java');for(let i=0;i<40;i++){await f.tree.commands['zero.explorerCompareWithLastCommit'](main);assert.equal(f.calls.at(-1)[0],'vscode.diff');}await f.tree.commands['zero.explorerCompareWithLastCommit'](main);assert.equal(f.calls.at(-1)[0],'workbench.view.scm');const first=f.calls.find(c=>c[0]==='vscode.diff')[1];f.documentEvents.onDidCloseTextDocument({uri:first});roots=await f.children();main=(await f.children(roots[0])).find(x=>x.label==='Main.java');await f.tree.commands['zero.explorerCompareWithLastCommit'](main);assert.equal(f.calls.at(-1)[0],'vscode.diff');
 });
 
 test('deleted file click opens Source Control and rejects stale status',async t=>{
@@ -519,6 +601,6 @@ test('deleted file click opens Source Control and rejects stale status',async t=
 test('delayed staged and deleted status cannot open Source Control for a stale tree',async t=>{
  for(const [code,name] of [['M ','Main.java'],[' D','Gone.java']])await t.test(code,async t=>{
   const f=await fixture(t),{parseStudentFileStatus}=require('../src/student-file-status');let pause=false,entered,release;const started=new Promise(resolve=>{entered=resolve;}),waiting=new Promise(resolve=>{release=resolve;});
-  f.host.readFileStatus=async()=>{if(pause){entered();await waiting;}return parseStudentFileStatus(`${code} src/main/java/${name}\0`);};f.tree.invalidate();const roots=await f.children(),file=(await f.children(roots[0])).find(node=>node.label===name);pause=true;const opening=f.tree.commands['zero.explorerOpenFile'](file);await started;f.tree.invalidate();release();await assert.rejects(opening,/view changed/i);assert.ok(!f.calls.some(call=>call[0]==='workbench.view.scm'));
+  f.host.readFileStatus=async()=>{if(pause){entered();await waiting;}return parseStudentFileStatus(`${code} src/main/java/${name}\0`);};f.tree.invalidate();const roots=await f.children(),file=(await f.children(roots[0])).find(node=>node.label===name);pause=true;const command=code==='M '?'zero.explorerCompareWithLastCommit':'zero.explorerOpenFile';const opening=f.tree.commands[command](file);await started;f.tree.invalidate();release();await assert.rejects(opening,/view changed/i);assert.ok(!f.calls.some(call=>call[0]==='workbench.view.scm'));
  });
 });

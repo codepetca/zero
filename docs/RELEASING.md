@@ -2,6 +2,9 @@
 
 Check and update the dated [release ledger](RELEASE-LEDGER.md) when reconciling or preparing releases. Verify live publication status independently.
 
+For Zero Studio releases through the Microsoft Store, follow the
+[publishing settings for Store submissions](WINDOWS-MSIX.md#publishing-after-certification).
+
 `release/kit.json` is the release source of truth. Published versions and their
 asset bytes are immutable. A kit release has exactly three public assets: the complete
 kit, standalone starter and versioned VSIX. Optional component archives stay local.
@@ -19,7 +22,8 @@ existing CLI account; CI preparation retains read-only GitHub permissions.
 1. Create a feature branch from current `main`. Choose an unused numeric version,
    for example `0.5.2`. Set the kit/extension versions, tag and filename together:
    `release/kit.json` → `kitVersion`, `publication.tag` and extension filename;
-   `extension/package.json` → `version`. Set publication status to `local` and
+   `extension/package.json` → `version` and the `zero-student-explorer` title
+   (`Zero <version>`). Set publication status to `local` and
    clear the main assets' old `url`, `size` and `sha256` values. Keep optional
    components local. Update the VSIX filename in `release/START-HERE.md`,
    `docs/GETTING-STARTED.md` and `student-template/README.md`. Change core versions
@@ -43,8 +47,8 @@ its source/run receipt, exact filenames, licenses, sizes and SHA256 values.
 
 It creates and verifies a draft targeting that source commit, publishes precisely
 the three main files, and retrieves each public download without authentication
-to check its bytes. It generates only `release/kit.json` and README's download
-label/link and opens the metadata PR. Pending checks can be polled, but required
+to check its bytes. It updates `release/kit.json` and README's download label/link, plus the verified
+Portable manifest when explicitly supplied for a full release, and opens the metadata PR. Pending checks can be polled, but required
 review, outstanding review requests or a blocked merge stop the run and
 leave the exact published release and PR intact. Satisfy the actual GitHub review
 or branch requirement, then resume with the same version and successful preparation
@@ -55,7 +59,7 @@ The resumed run merges the exact checked head
 through the normal PR path and confirms the merged manual-kit metadata and
 README link. The website intentionally offers Mac and Microsoft Store buttons;
 it does not expose a general manual-kit button. Public platform verification
-checks the visible download choices on both `/` and `/downloads`, matches the Mac
+checks the visible download choices on the homepage (`/`), matches the Mac
 link to the current published installer (or its public fallback), measures that
 DMG's size/SHA256, and requires the exact Microsoft Store listing link. Hidden or
 script-only links, unexpected choices and redirected pages cannot satisfy it.
@@ -64,6 +68,16 @@ manual-kit assets; it does not claim the website exposes the manual kit, that a
 new kit version is observable on the website, or that Store installation passed.
 It reports release/PR URLs and a completion message; it never edits credentials,
 account settings, branch rules or community artifacts.
+
+## Desktop update reminders
+
+The website publishes version numbers at `/updates/desktop.json`. Mac and
+standalone Windows versions come from verified public updater metadata. The
+school Portable version comes from the verified public Complete ZIP record.
+Update `release/windows-store.json` after verifying that the matching Zero
+Studio package is available to users in the Microsoft Store catalog. Keep the
+previous version during submission and certification. Record the catalog
+verification in the [release ledger](RELEASE-LEDGER.md).
 
 ## Retry and verify
 
@@ -118,7 +132,7 @@ failure tests, extension/starter tests, finite JavaFX examples under Xvfb, websi
 checks and, for a new local version, packaging/archive integrity verification.
 Published manifests skip rebuilding immutable downloads. Only an explicit publish
 command carries out publication; a push, tag or ordinary PR never publishes.
-Manual workflow dispatch and deliberate CLI publication remain a fallback below.
+Manual workflow dispatch and resuming its successful run through the publisher remain a fallback below.
 
 Use the selected ref deliberately: `gh workflow run release-review.yml --ref
 <reviewed-ref> -f version=0.5.2`. The workflow file must exist on the default
@@ -126,6 +140,50 @@ branch before GitHub can dispatch it. PR artifacts are useful previews; use the
 final manually prepared run as the release candidate. Download that run's review
 artifact through GitHub Actions or `gh run download <run-id> --name
 zero-0.5.2-review-<run-id> --dir <review-directory>`.
+
+### Verify the public Project → New starter
+
+Before preparing a release, compare its generated `zero-starter` with the
+public template at [codepetca/zero-starter](https://github.com/codepetca/zero-starter).
+If they differ, prepare the template from the reviewed candidate source with
+`node scripts/prepare-project-templates.mjs` and update it through a reviewed
+template PR. When the builder profile changes, review the template PR in
+advance and merge it immediately before manual release preparation. GitHub
+generates projects from the template's default branch. Older editors reject
+the new browser builder, so tell students which editor update they need.
+Editors with the Project → New preflight compare the public starter's builder
+and framework with their own package before creating a repository. They direct
+students to check for a Zero update if the files differ.
+
+Manual kit preparation compares the public tree and executable bits with the
+generated starter. It checks the builder against the packaged VSIX, opens the unedited starter
+in JavaFX, and replays the Greeting lessons from their Markdown. It runs the
+tutorial result using the native Run Maven command and tests the exported
+WebFX app in Chrome.
+The publisher checks the receipt against the release's VSIX and rechecks the
+template tree immediately before making the draft public. A commit with the
+same tested tree can resume. If the tree differs, restore the reviewed tree
+before resuming with the same run ID, or review a new candidate and version. Ordinary source PRs can still package
+review artifacts while the public starter is being prepared.
+
+Manual preparation starts each starter API read anonymously. On HTTP403/429,
+it can retry once with that job's existing read-only `GITHUB_TOKEN`, only for
+the fixed public starter metadata, `main` branch and SHA-addressed recursive
+tree endpoints. Repository identity, public/template status, default branch,
+response bounds, exact tree and repeated branch checks remain required.
+Browser/JDK provisioning runs in a separate step. The verifier removes the
+token from its environment before running project code, Maven, Java or Chrome.
+The publisher's final starter check and ordinary local checks remain anonymous.
+This fallback neither adds repository permissions nor proves anonymous API
+availability from the preparation runner; the publisher still requires its own
+anonymous verification before publication.
+
+To run the same check locally with Node 22.23.4 or later in the Node 22 line,
+JDK 21, Chrome and a display (Xvfb on headless Linux):
+
+```sh
+node scripts/verify-project-new.mjs dist/zero-X.Y.Z.vsix dist/PROJECT-NEW.json
+```
 
 ## Review and publish exact bytes
 
@@ -138,23 +196,16 @@ a real GitHub student upload. Artifacts expire after 14 days; if expired, prepar
 and review a new candidate, retaining that run's exact bytes and receipts.
 
 Publication requires intentional owner authorization, separate from preparation.
-Confirm the version's tag/release remains absent immediately before creating it.
-An owner can create a draft with the existing GitHub CLI, targeting the exact
-reviewed source commit from `SOURCE.txt`:
+Resume a successful manual run through the kit publisher so the exact artifact
+bytes and Project → New receipt are checked before the draft becomes public:
 
 ```sh
-gh release create v0.5.2 --repo codepetca/zero --target <reviewed-commit> \
-  --draft --title 'Zero 0.5.2' --notes-file <reviewed-release-notes> \
-  zero-bootstrap.zip zero-starter.zip zero-0.5.2.vsix
+npm run release:publish -- --version X.Y.Z --run-id RUN_ID
 ```
 
-Run this in the extracted review directory. Upload exactly those three files;
-do not use a wildcard, `dist/`, a component archive or `--clobber`. Check the draft
-target and three asset names/sizes/hashes. Publish deliberately through GitHub's
-release UI or `gh release edit v0.5.2 --repo codepetca/zero --draft=false` after
-owner approval. Do not rebuild between review and publication. An existing tag or
-release is a stop condition: investigate it and choose a new version as needed,
-never delete or overwrite an immutable release to make preparation succeed.
+The publisher uploads the three reviewed assets and verifies their hashes and
+the exact commit. Use the same run to resume an interrupted draft. Published
+versions are immutable.
 
 ## Verify public downloads and update the website
 
@@ -277,6 +328,11 @@ condition, including an empty directory. Use `-- --output <new-directory>` only
 for a separate immutable candidate; retain the old one. Linux CI cannot recreate
 Apple-notarized Mac bytes. This local preparation grants no publication authority.
 
+Candidates with bundled Git also seal `git-2.56.1-source.tar.gz` and
+`dugite-native-2.56.1-build-source.tar.gz`. The native release carries both
+source archives beside the DMG so students can download the corresponding
+source and build scripts independently of the app update.
+
 ## Later authorized native publication
 
 Publication remains a separate owner decision after source review and candidate
@@ -294,22 +350,87 @@ gh release create setup-v0.5.9 --repo codepetca/zero --target <preparation-commi
   Zero-Setup-0.5.9-macos.dmg
 ```
 
-Check the draft target and its single asset, download its bytes separately and
-compare the exact size/SHA256 with `installer.json`. Do not rebuild, use wildcards,
+For a candidate with bundled Git, include both source archives by their exact
+filenames in that same native draft command along with the DMG. Check the draft
+target and its expected native asset list. Download each draft asset separately and
+compare its exact size and SHA-256 with `candidate.json` and `SHA256SUMS`.
+Do not rebuild, use wildcards,
 replace assets, pass `--clobber`, or delete an existing release/tag. After explicit
 owner authorization, publish that verified draft through GitHub's release UI or
 `gh release edit setup-v0.5.9 --repo codepetca/zero --draft=false`.
 
-Read back the real public asset URL and download it without authentication; verify
-its exact size/hash against the sealed candidate. In a separately reviewed metadata
+Read back each public native asset URL, download it without authentication and
+verify its exact size and SHA-256 against the sealed candidate. In a separately reviewed metadata
 change, set native `publication.status` to `published` and add that verified exact
 GitHub asset URL to `asset.url`. Keep the version, tag, digest, size, original source
 and signer unchanged. Local metadata has no public URL; never promote a guessed
 or inaccessible URL. Run website typecheck/tests/build and check the deployed
-Mac link/bytes after separately authorized metadata integration/deployment. The
-landing action then opens `/downloads`, where students choose Mac setup or
-the ZIP for Windows/Linux/manual setup. Preserve the last independently verified
+Mac link/bytes after separately authorized metadata integration/deployment. Students
+then choose Mac setup or Microsoft Store from the homepage download buttons. Preserve the last independently verified
 published kit manifest in `release/published-kit.json` while the current kit is
 local; its three links retain their own version labels. Publishing Mac setup
 does not publish its bundled kit separately. Keep README's verified previous kit link
 until that kit's independent publication is complete.
+
+
+## Windows portable school pilot
+
+A full website release includes the published kit, Mac setup and a matching
+Windows Portable staging ZIP and complete VSCodium ZIP. The Microsoft Store and the standalone Windows
+installer follow their own publication schedules. Manual **Release checks and preparation**
+builds `zero-<version>-portable-<run-id>` from the same sealed kit bytes as the
+manual kit release. Keep the successful run and its matching kit and Portable
+artifacts together. Manual preparation also retains
+`zero-<version>-portable-bundled-<run-id>` with the complete ZIP and its measured
+`portable-bundle-candidate.json`. Publish its third-party notices and source
+companion archives alongside it. A separate local Mac or Windows build can have different kit
+archive bytes even at the same version.
+
+1. Download the Portable artifact from the same successful preparation run.
+   Run `shasum -a 256 -c SHA256SUMS.txt` from that directory and compare
+   `portable-candidate.json` with the preparation source and kit SHA-256.
+2. With release authorization, create an unsigned school pilot draft prerelease
+   named `windows-portable-pilot-v<version>`, targeting that exact source commit.
+   Attach only `Zero-<version>-windows-portable-pilot-staging-x64.zip` and
+   `SHA256SUMS.txt`. Download the draft assets and verify their exact bytes
+   before publishing. Keep an existing verified release and its files intact
+   when retrying. If a preparation run failed after uploading an artifact,
+   start a fresh manual dispatch to get a new run ID.
+3. Download the public ZIP and checksum anonymously and verify them against the
+   candidate. Copy the verified `portable-candidate.json` into
+   `release/windows-portable-pilot.json` as part of the final release promotion
+   PR. When the published kit and Mac setup reach the same version, CI requires
+   the matching Portable metadata and verifies both public tags and the launcher
+   against the exact published kit. Kit-only releases can keep the prior download
+   while Mac setup is still at an earlier version. Before merging a release
+   promotion, recheck it against current main if another promotion merged since
+   its checks ran.
+   If the matching Mac setup is already public, pass
+   `--portable-manifest /absolute/path/to/portable-candidate.json` with the
+   original `--run-id` to `release:publish`. It verifies the Portable release
+   before publishing the kit and includes both manifests in the kit metadata PR.
+   Keep the same options when resuming. If Mac setup was promoted while a
+   kit-only metadata PR was open, bring that PR up to date with main and add the
+   verified Portable manifest. Review and check the updated PR head, then resume
+   the original run with `--portable-manifest`. When both assets are public
+   through separate flows, use a reviewed promotion PR with all matching metadata.
+4. After deployment, check the versioned link at
+   [Downloads → Windows portable pilot](https://zero.codepet.ca/downloads#windows-portable)
+   and check that both Portable links have the intended versions and sizes.
+   Verify the school's [student login and run steps](WINDOWS-PORTABLE.md).
+   Existing school installs update when IT replaces the staged folder.
+
+For local preparation from a clean source checkout with an already verified
+`dist/` kit, run `node scripts/build-windows-portable.mjs --public NEW_OUTPUT_DIRECTORY`.
+An earlier release needs its original sealed kit receipt and exact published
+kit ZIP, verified against the original source checkout.
+
+The complete ZIP is a separate immutable prerelease,
+`windows-portable-bundled-v<version>`. The build records the launcher source
+and the public kit's source separately so an added distribution can reuse exact
+published kit bytes. Publish the complete ZIP, checksum, `SOURCE-INDEX.json`
+and measured source archives after review and the hosted Windows cold/warm trial.
+Download and verify each draft asset before publication and each public asset
+without authentication afterward. Promote its measured manifest to
+`release/windows-portable-bundle.json` in the reviewed metadata PR. The website
+keeps the two independent download links. Never replace an already public asset.

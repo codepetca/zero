@@ -8,6 +8,11 @@ work. Keep one writer per component and inspect changes before integration.
 Follow [AI workflow](AI-WORKFLOW.md) for delegation/review and recovery.
 Record compact durable delivery evidence in [EVIDENCE.md](EVIDENCE.md).
 
+[Problem reporting](PROBLEM-REPORTING.md) describes the opt-in editor collector,
+public structured-only GitHub inbox, service configuration and failure-injection acceptance.
+Local development needs no reporting credentials. Keep test submissions on local
+fake providers and isolated databases until live activation is authorized.
+
 ## Default iteration loop
 
 Owner preference,2026-10-22: use Zero Dev for routine UI/framework/game changes.
@@ -66,7 +71,11 @@ Java build and finite GUI checks are documented in
 project wrapper; do not require students to install Maven or Gradle globally.
 Packaging creates local artifacts in `dist/` and does not publish them.
 Guided setup is documented in [SETUP.md](SETUP.md). `npm test` includes launcher
-fake-tool tests; focused checks use `node --test setup/tests/setup.test.mjs` and
+fake-tool tests and the bounded API-evidence and saved-builder contract suites.
+Run those contracts directly with
+`node --test scripts/api-evidence.test.mjs scripts/prepare-project-builder.test.mjs`;
+collector unit tests do not establish native/browser framework execution.
+Focused setup checks use `node --test setup/tests/setup.test.mjs` and
 `node --test extension/test/setup.test.js extension/test/setup-ui.test.js`.
 Windows native setup contracts use `node --test setup/tests/windows-native.test.mjs`.
 Set `ZERO_TEST_PWSH` to an existing test PowerShell executable to run its parser and
@@ -156,9 +165,9 @@ ZERO_LOCAL_DOWNLOADS=1 npm run dev --prefix website
 Without the local preview flag, an unpublished kit uses the verified fallback
 when present. Published assets keep their verified public links
 even with the flag enabled. No guessed public release URL is shown.
-The homepage and Downloads page offer **Get Zero for Mac Silicon** when a
-verified Mac installer is available, and **Get Zero for Windows** links to the
-Microsoft Store listing. Local Mac preview downloads are labeled as such. The
+The homepage links to Downloads. The Downloads page offers a verified Mac
+installer when available, the Microsoft Store listing, and Windows Portable.
+Local Mac preview downloads are labeled as such. The
 complete ZIP, starter and VSIX remain available on GitHub releases. Older Windows
 preview and manual-kit artifacts remain separate from the Store distribution.
 The current MVP supports Apple Silicon Macs and Windows.
@@ -196,8 +205,10 @@ Test project resolution, Git URL parsing/root guards, simulation side effects,
 Zero GitHub App authentication states, review cancellation, account/session drift and
 credential isolation. Git/authentication tests use mocks and intercept transport;
 no real sign-in, upload or account/configuration changes are authorized by a
-local development check. Live is the student default; simulation tests must explicitly select it. Signing in is separate
-from manually configuring per-repository Git commit identity.
+local development check. Live is the student default; simulation tests must explicitly select it.
+Test commit identity with mock GitHub sessions and disposable repositories.
+Cover sign-in and project opening, existing Git values, trust, and the first
+local commit using the repository's saved identity.
 
 The individual workflow uses reviewed local start/finish and explicit update plans.
 Test actual local Git with injected disposable bare remotes: local/main/feature
@@ -210,13 +221,57 @@ SHA-pinned-fetch commands with session/root/rewrite guards. UI checks cover stal
 choice tokens, unsaved editor buffers, serialization, signed-out local work,
 checkpoint cancellation and Source Control return. An explicit owner-authorized
 live pilot is separate from the injected fixture service; report both accurately.
-Managed recovery metadata is local to .git and stale operation locks require
-native review rather than automatic deletion. PR integration remains deferred.
+Managed recovery metadata is local to .git. On Windows, Zero offers **Recover
+project lock** for an empty Zero operation marker created before a Windows
+restart in an ordinary local project. Recovery preserves a copy and checks for
+a live file handle and interrupted Git work. Use the original action again after
+recovery. Other Git locks and recovery records keep their existing review paths.
+PR integration remains deferred.
 
 Run `git diff --check` before handoff. Record checks actually performed in
 [VERIFICATION.md](VERIFICATION.md); configuration/ZIP checks alone do not prove
 editor behavior or a real upload. Physical Windows and novice pilots remain
 pending. Use [CLASSROOM-PILOT.md](CLASSROOM-PILOT.md) for a teacher-authorized trial.
+
+## Keeping project browser tools compatible
+
+For changes to browser builds, publishing or the editor code that calls the
+builder, run `npm run check:browser-tools`. It compares every path and file's
+contents in the candidate bundle with the reviewed baseline, including the
+generated `builder.json`, runtime pins and exporter. An editor version bump
+alone needs no baseline change. Keep editor-only fixes in the editor when the
+existing builder can already do the job.
+
+- Run `npm run check:browser-tools -- --base origin/main` to see the change
+  introduced by your branch. PR CI performs this comparison even when the
+  developer has updated the baseline.
+- To compare directly with a shipped extension, run
+  `npm run check:browser-tools -- --vsix /path/to/older-zero.vsix`.
+  This reads the packaged files offline and exits nonzero if they differ.
+- If a tool change is necessary, review the listed files, then run
+  `npm run check:browser-tools -- --record "reason the existing tools cannot meet this need"`.
+  Include the updated baseline, the reason and the effect on existing projects
+  in the PR. A file difference alone does not establish that an upgrade is required.
+
+Browser CI runs `npm run verify:older-coin-game` for browser-impacting PRs and manual
+browser checks. It extracts the checksum-pinned Zero 0.5.91 starter, uses its
+Coin Game example and builds through the candidate editor's saved-project builder.
+Chrome collects a coin using the Right arrow and restarts the game. The Actions
+summary shows build and play separately for the original tools. Only an explicit
+update requirement triggers the same check on a second copy using the real tool
+updater. A compiler or gameplay failure fails CI. A successful second copy is
+reported as requiring an update. For local use, supply standalone Node 22, JDK
+21 and Chrome. An existing official ZIP can be selected with `ZERO_OLDER_STARTER_ZIP`;
+the same checksum applies. Retain this fixture across editor releases.
+
+For changes beyond this Coin Game scenario, exercise a copy of
+a representative project created with the previous shipped kit. Keep its saved
+tools intact for the first export and open the result in a browser. If the
+change needs updated tools, also exercise the update on a copy and repeat the
+export and browser check. For publishing changes, include the affected Publish
+or Publish to Jam path under the usual publication permissions. Report which
+paths worked with the original tools and which needed the update. Use this
+targeted check when behavior changes, including when the bundle is identical.
 
 ## Dependencies and contributions
 
@@ -279,9 +334,10 @@ outputs or rebuild the frozen 0.5.8 artifacts to test styling.
 The shared header profile dropdown contains GitHub sign-in/account actions and
 the light/dark toggle. The OS
 preference is the default until a mode is chosen; the choice persists. ZeroHub and Docs use the same themes.
-Downloads live at `/downloads` and on Home, reached through the Zero logo. The
-shared menu contains Tutorials, Docs and ZeroHub. Old
-`/learn#downloads` links redirect there for compatibility.
+Home opens ZeroHub Projects. The shared menu contains Tutorials, Docs and
+Downloads. The purple **zero** link in the Hub headline opens `/downloads`.
+Old `/get-started`, `/#downloads` and `/learn#downloads` bookmarks still
+open the platform choices.
 The sidebar uses native host colors/fonts/focus and high-contrast classes.
 
 Tutorials now opens lesson 0 directly at `/learn`, with all thirteen lessons in
@@ -322,7 +378,7 @@ Run `npm run check:tutorial-templates` to check recorded publication source
 evidence, or `node scripts/check-tutorial-templates.mjs game /pristine/template`
 to check a local draft's exact files/bytes/modes. All four templates were updated
 through reviewed PRs and their anonymous public archives passed exact-source
-verification on2026-11-03; publication records include the verified commit/tree
+verification most recently on2026-11-18; publication records include the verified commit/tree
 and scaffold digest. Future updates require the same separate authorization and
 verification before stamping evidence. This does not
 generate public website downloads or publish
@@ -362,6 +418,12 @@ the full browser production build and validation. Mac 0.5.43 ships native Run;
 earlier downloads retain their bundled behavior. Run
 `npm run test:web` and `npm run verify:web` when changing these boundaries.
 `npm run check` rejects unreviewed helper inventory/fingerprint drift.
+
+The Java Debugger's standard **Run Java** launch also uses Zero's native run
+when it targets the Maven JavaFX entry point in the active Zero project.
+The supported VS Code debug configuration hook passes the project root to
+`zero.runApp`. Java debugging, custom launch configurations and other main
+classes follow the Java Debugger's usual flow.
 
 The Mac 0.5.43 Run split button keeps native Run/Stop as its primary action.
 Its arrow opens Publish app for a ready, connected project and is disabled during
@@ -650,7 +712,7 @@ without replacing its open editors. The supported `zero-student-explorer` view c
 Both control views share the renderer but keep independent document lifecycles.
 The student controls omit the ZeroHub and New dropdowns. The native Project
 header keeps only the anchored **New (+)** dropdown for the selected folder.
-Refresh, Show All Project Files and Collapse All live in Project’s three-dot menu. A
+Refresh, Show All Project Files and Collapse All live in Files’ three-dot menu. A
 selected file targets its containing folder; without a selection, creation starts
 in java. Its description and name prompts use the visible hierarchy, such as
 **java › game › characters** or **Libraries › Health bar › resources**, while the
@@ -663,11 +725,16 @@ the prompt explains that limitation. A local library with a basename/declaration
 mismatch stays navigable and shows a repair hint; imports are withheld until
 repaired. Namespace/path containment checks remain strict. Published retained
 source remains read-only.
+Use **Delete…** from an editable file or folder’s context menu in Files. The
+confirmation names the target and moves it to Trash or the Recycle Bin. Deleting
+a folder moves its contents with it. Save open edits in the selected item
+before deleting it. The Files view keeps its source and resource roots and
+folders containing protected project files in place.
 Project overflow retains ZeroHub's guarded browser. Actions revalidate current
 project/tree targets before opening the name prompt. File creation then targets
 the containing folder, revalidated before mutation; subsequent removal of the
 original sibling file does not change that destination.
-**Show all project files** opens the full Explorer without changing the selected mode;
+**Show All Project Files** in the Files menu opens the full Explorer without changing the selected mode;
 the Zero status-bar action returns to the active controls. **Zero: Show Standard
 Explorer** selects the standard layout. No host layout storage or private APIs are used.
 

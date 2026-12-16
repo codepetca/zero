@@ -1,5 +1,6 @@
 'use strict';
 const core = require('../core');
+const {ORIGINAL_TEMPLATE,installedStarterInventories,assertStarterIdentity,starterTreeId,assertCompatibleStarter,starterUnavailable,starterInstallInvalid}=require('./starter-template');
 
 const API = 'https://api.github.com';
 const API_VERSION = '2026-03-10';
@@ -27,7 +28,7 @@ function assertRepositoryIdentity(expected,access) {
   const current=repositoryIdentity(access);
   if(current.repositoryId!==expected.repositoryId||current.installationId!==expected.installationId)throw failure('The GitHub repository or Zero installation changed. Review the operation again.', 'repository-access-changed');
 }
-function createGitHubAppRepositories({authentication,configuration,fetchImpl=globalThis.fetch,now=Date.now}={}) {
+function createGitHubAppRepositories({authentication,configuration,fetchImpl=globalThis.fetch,now=Date.now,loadStarterInventory=installedStarterInventories}={}) {
   // An uncertain POST is never repeated by this instance. Recovery is read-only
   // access(repositoryUrl); the caller must retain/display that URL across restarts.
   const uncertain = new Set(), creating = new Set();
@@ -45,9 +46,11 @@ function createGitHubAppRepositories({authentication,configuration,fetchImpl=glo
     if (!session || !/^[1-9]\d*$/.test(session.accountId || '') || !session.accessToken || /[\r\n\0]/.test(session.accessToken)) throw failure('Reconnect GitHub using your personal account.', 'authentication-required');
     return session;
   }
-  async function api(ticket, method, suffix, {body,allow404=false,signal,onSend,maxBytes}={}) {
+  async function api(ticket, method, suffix, {body,allow404=false,signal,beforeSend,onSend,maxBytes}={}) {
     cancelled(signal);
     await current(ticket);
+    cancelled(signal);
+    if (beforeSend) await beforeSend();
     cancelled(signal);
     const token = authentication.assertCurrentNow(ticket).accessToken;
     let response;
@@ -134,20 +137,38 @@ function createGitHubAppRepositories({authentication,configuration,fetchImpl=glo
     }
     throw setupFailure('This repository is not available to Zero. Add it to Zero’s selected repositories on GitHub, then try again.', 'repository-not-selected',repo.html_url);
   }
+  async function readOwnedRepository(repositoryUrl,{ticket,signal}) {
+    configured();
+    const parsed=core.parseRepositoryUrl(repositoryUrl);
+    let value;
+    try {value=await api(ticket,'GET','/repos/'+parsed.page.slice('https://github.com/'.length),{signal});}
+    catch(error) {
+      if(error.status===404)throw setupFailure('GitHub could not find this repository through Zero. Check the URL and Zero’s selected repositories.', 'repository-not-selected',parsed.page);
+      throw error;
+    }
+    return repository(value,parsed,ticket.session.accountId);
+  }
   async function access(repositoryUrl,{ticket,permissions={contents:'write'},signal}={}) {
     configured(); cancelled(signal);
-    const parsed=core.parseRepositoryUrl(repositoryUrl);
+    const {page}=core.parseRepositoryUrl(repositoryUrl);
     ticket ||= await authentication.capture();
     await current(ticket);
     const installed=await installation(ticket,permissions,signal);
-    let data;
-    try {data=await api(ticket,'GET','/repos/'+parsed.page.slice('https://github.com/'.length),{signal});}
-    catch(error){if(error.status===404)throw setupFailure('GitHub could not find this repository through Zero. Check the URL and Zero’s selected repositories.', 'repository-not-selected',parsed.page);throw error;}
-    const repo=repository(data,parsed,ticket.session.accountId);
+    const repo=await readOwnedRepository(page,{ticket,signal});
     if (permissions.contents==='write' && repo.permissions?.push!==true) throw failure('Your GitHub account needs permission to push to this repository.', 'permission-required');
     await member(ticket,installed,repo,signal);
     await current(ticket);
     return Object.freeze({ticket,repository:Object.freeze(repo),installation:Object.freeze(installed),checkedAt:now()});
+  }
+  async function readRepositoryBranchHead(repositoryUrl,{ticket,branch,signal}) {
+    configured();
+    if(!core.validBranchName(branch))throw failure('GitHub did not identify the repository’s default branch.', 'invalid-response');
+    const {page}=core.parseRepositoryUrl(repositoryUrl);
+    const ref=await api(ticket,'GET',`/repos/${page.slice('https://github.com/'.length)}/git/ref/heads/${branch.split('/').map(encodeURIComponent).join('/')}`,{signal,allow404:true,maxBytes:64*1024});
+    if(ref===null)return null;
+    if(ref?.ref!==`refs/heads/${branch}`||ref.object?.type!=='commit'||!commitId(ref.object.sha))
+      throw failure('GitHub did not confirm the default branch commit.', 'invalid-response');
+    return ref.object.sha;
   }
   async function compareCommits(repositoryUrl,{ticket,base,head,includeCommits=false,signal}) {
     configured();
@@ -165,7 +186,7 @@ function createGitHubAppRepositories({authentication,configuration,fetchImpl=glo
     if(new Set(incomingCommits).size!==incoming||!incomingCommits.every(id=>commitId(id)&&id.length===head.length))return;
     return {outgoing,incoming,incomingCommits};
   }
-  async function listZero({ticket,signal,onRepository=()=>{}}={}) {
+  async function listZero({ticket,signal,onRepository=()=>{},standaloneOnly=false}={}) {
     configured();cancelled(signal);
     ticket ||= await authentication.capture();
     await current(ticket);
@@ -201,7 +222,7 @@ function createGitHubAppRepositories({authentication,configuration,fetchImpl=glo
           while (index<candidates.length) {
             cancelled(discoverySignal);
             const repo=candidates[index++];
-            if (!await zeroMarker(repo,ticket,discoverySignal)) continue;
+            if (!await zeroMarker(repo,ticket,discoverySignal,standaloneOnly)) continue;
             await current(ticket);cancelled(discoverySignal);
             repositories.push(repo);
             onRepository(repo);
@@ -218,11 +239,20 @@ function createGitHubAppRepositories({authentication,configuration,fetchImpl=glo
       return Object.freeze({repositories:Object.freeze(repositories),truncated});
     } finally {controller.abort();}
   }
+  async function readPublicStandaloneZero(repositoryUrl,{ticket,signal}={}) {
+    const accessResult=await access(repositoryUrl,{ticket,signal,permissions:{contents:'read'}});
+    const repo=accessResult.repository;
+    if(repo.private!==false)throw failure('Make this repository public on GitHub before choosing it for a Game Jam.', 'repository-private');
+    if(!await zeroMarker(repo,accessResult.ticket,signal,true))throw failure('Choose a standalone Zero project with a valid zero.json at the repository root.', 'not-standalone-zero');
+    await current(accessResult.ticket);cancelled(signal);
+    return repo;
+  }
   function newestFirst(a,b) {
     return (Date.parse(b.pushed_at)||0)-(Date.parse(a.pushed_at)||0) || a.full_name.localeCompare(b.full_name);
   }
-  async function zeroMarker(repo,ticket,signal) {
-    for (const markerPath of ['zero.json','student-template/zero.json']) {
+  async function zeroMarker(repo,ticket,signal,standaloneOnly) {
+    const markerPaths=standaloneOnly ? ['zero.json'] : ['zero.json','student-template/zero.json'];
+    for (const markerPath of markerPaths) {
       let result;
       try {result=await api(ticket,'GET',`/repos/${repo.full_name}/contents/${markerPath}`,{signal,allow404:true,maxBytes:128*1024});}
       catch (error) {if(error.code==='invalid-response')continue;throw error;}
@@ -241,7 +271,26 @@ function createGitHubAppRepositories({authentication,configuration,fetchImpl=glo
   function uncertainCreation(url) {
     return failure(`GitHub may have created this repository: ${url}. Check it and use Clone from GitHub to recover before creating another project.`, 'creation-uncertain',url);
   }
-  async function create({name,private:privacy,template}={}, {ticket:reviewedTicket,onProgress=()=>{},signal}={}) {
+  async function checkOriginalStarter(ticket,signal) {
+    let inventory;
+    try {inventory=await loadStarterInventory();}catch {throw starterInstallInvalid();}
+    const prefix=`/repos/${ORIGINAL_TEMPLATE.owner}/${ORIGINAL_TEMPLATE.repo}`;
+    async function get(suffix,maxBytes) {
+      try {return await api(ticket,'GET',prefix+suffix,{signal,maxBytes});}
+      catch(error) {
+        if(['network-error','invalid-response'].includes(error.code)||error.status===404)throw starterUnavailable();
+        throw error;
+      }
+    }
+    const branch='/branches/main';
+    assertStarterIdentity(await get('',64*1024));
+    const sha=starterTreeId(await get(branch,64*1024));
+    assertCompatibleStarter(await get(`/git/trees/${sha}?recursive=1`,512*1024),sha,inventory);
+    // Generate always uses the template's default branch, so confirm it still uses main.
+    assertStarterIdentity(await get('',64*1024));
+    if(starterTreeId(await get(branch,64*1024))!==sha)throw starterUnavailable();
+  }
+  async function create({name,private:privacy,template}={}, {ticket:reviewedTicket,onProgress=()=>{},signal,beforeCreate}={}) {
     configured();cancelled(signal);
     if (!safeName(name) || privacy!==false) throw failure('Choose a repository name. Zero creates public repositories.', 'invalid-project');
     if (template && (Object.keys(template).some(key=>!['owner','repo'].includes(key)) || template.owner!==configuration.owner || !safeName(template.repo))) throw failure('Choose a verified Zero project template.', 'invalid-template');
@@ -256,12 +305,23 @@ function createGitHubAppRepositories({authentication,configuration,fetchImpl=glo
     try {
       await installation(ticket,{repository_creation:'write',contents:template?'read':'write'},signal);
       if (await api(ticket,'GET',`/repos/${user.login}/${name}`,{allow404:true,signal})) throw failure(`This repository already exists: ${url}. Use Clone from GitHub to open it.`, 'repository-exists',url);
-      if (template) {
-        const source=await api(ticket,'GET',`/repos/${template.owner}/${template.repo}`,{signal});
-        if (source?.is_template!==true || source.private!==false || source.full_name?.toLowerCase()!==`${template.owner}/${template.repo}`.toLowerCase()) throw failure('The verified Zero template is not publicly available. No repository was created.', 'invalid-template');
+      const original=template?.owner===ORIGINAL_TEMPLATE.owner && template.repo.toLowerCase()===ORIGINAL_TEMPLATE.repo;
+      if (template&&!original) {
+        const source=await api(ticket,'GET',`/repos/${template.owner}/${template.repo}`,{signal,maxBytes:64*1024});
+        if (source?.is_template!==true || source.private!==false || typeof source.full_name!=='string'||source.full_name.toLowerCase()!==`${template.owner}/${template.repo}`.toLowerCase()) throw failure('The verified Zero template is not publicly available. No repository was created.', 'invalid-template');
       }
-      onProgress('Creating your GitHub repository…');
-      const result=await api(ticket,'POST',template?`/repos/${template.owner}/${template.repo}/generate`:'/user/repos',{body:{name,private:privacy,...(template?{owner:user.login,include_all_branches:false}:{auto_init:false})},signal,onSend:()=>{sent=true;}});
+      const selectedTemplate=original?ORIGINAL_TEMPLATE:template;
+      const result=await api(ticket,'POST',selectedTemplate?`/repos/${selectedTemplate.owner}/${selectedTemplate.repo}/generate`:'/user/repos',{
+        body:{name,private:privacy,...(template?{owner:user.login,include_all_branches:false}:{auto_init:false})},signal,
+        beforeSend:async()=>{
+          if(original) {
+            onProgress('Checking the GitHub starter…');
+            await checkOriginalStarter(ticket,signal);
+          }
+          await beforeCreate?.();
+          onProgress('Creating your GitHub repository…');
+        },onSend:()=>{sent=true;}
+      });
       accepted=true;
       const created=repository(result,core.parseRepositoryUrl(url),user.id);
       if (created.private!==privacy) throw failure('GitHub returned a different repository visibility.', 'repository-mismatch');
@@ -276,6 +336,6 @@ function createGitHubAppRepositories({authentication,configuration,fetchImpl=glo
       throw error;
     } finally {creating.delete(key);}
   }
-  return {checkSetup,access,compareCommits,create,listZero};
+  return {checkSetup,access,readOwnedRepository,readPublicStandaloneZero,readRepositoryBranchHead,compareCommits,create,listZero};
 }
 module.exports={createGitHubAppRepositories,repositoryIdentity,assertRepositoryIdentity};

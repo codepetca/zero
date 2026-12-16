@@ -13,7 +13,7 @@ future gallery reveal strictly after its submission deadline. Proposal state has
 the separate deterministic `jam-zero-<32 hex>` namespace. Same actor/operation
 and normalized manifest recover the stored result; changed information conflicts.
 A new operation creates a separate event, not an edit to an existing proposal.
-A Pro creator can have one active jam at a time; new hosted events are
+A Pro creator can have up to five active jams at a time. New hosted events are
 automatically approved. The slot remains occupied through gallery reveal (or
 legacy submission close), including while suspended; cancellation releases it.
 Historical pending events also occupy it until their applicable end, unless
@@ -84,6 +84,10 @@ restoring anything. A participant may submit a corrected new entry revision whil
 the event is active and its ordinary submission window remains open.
 `list(actor?)` includes an inbox of submitted/changes-requested proposal summaries
 only for configured maintainer IDs; public and other-account lists omit it.
+A signed-in directory (`listSummaries`) also returns `hosted`: the caller's own
+jams, including pending, suspended and cancelled ones, with display fields,
+moderation, schedule, participant count and a `listed` flag, but no entries or
+participant identities.
 Public `event.approvalHistory` contains at most 50 approved-only revision, manifest
 and approval-date snapshots. Pending proposals stay private. Approving new rules
 does not overwrite a participant's previous `registration.revision`; the next

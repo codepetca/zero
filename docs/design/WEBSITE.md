@@ -4,19 +4,20 @@ Start with [shared design](../../design.md) and the canonical
 [UI and UX guidelines](../UI-UX-GUIDELINES.md). Current owner instructions
 supersede the original landing mockup.
 
-## Current page contract — copy updated 2026-11-10
+## Current page contract — updated 2026-12-03
 
-Home (`/`) has the shared app header and a centered stack with **Learn to Build**,
-**Starting from zero**, the short [product description](../PRODUCT.md#positioning)
-and direct **Get Zero for Mac Silicon** and **Get Zero for Windows** actions. GitHub
-connection happens in downloaded Zero's native welcome. The website needs no
-sign-in; old `/get-started` links redirect to Downloads. Preserve keyboard focus.
+Home (`/`) opens the existing ZeroHub Projects gallery. The shared header uses
+the Zero icon, **zerohub**, Beta and Account. Projects, Libraries and Jams use
+one heading, **Learn to build from zero**, with **zero** linking to Downloads.
+The first homepage visit briefly reveals the heading and respects reduced
+motion. Mobile Hub navigation puts the section icons and labels in one row
+with the selected section's options underneath.
 Tutorials opens lesson 0 directly, with all thirteen lessons in a desktop sidebar
 and a native lesson selector on narrow screens. Selecting updates the reading
-pane and bookmarkable lesson URL. Downloads is a separate page with a centered
-heading, stacked Mac/Windows platform actions and a setup-help link; platform
-versions and requirements belong inside the linked setup guide. Download is a
-regular menu item.
+pane and bookmarkable lesson URL. Downloads has the short product description
+and three rows for Mac, Windows and Windows Portable. The portable row expands
+to show setup help and the small school IT ZIP. Downloading and browsing remain
+public. Old setup and download bookmarks open Downloads.
 
 The shared website header uses a profile icon with an account dropdown for
 GitHub sign-in or the connected username/Sign out, plus the light/dark toggle.

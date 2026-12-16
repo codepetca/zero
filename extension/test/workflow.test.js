@@ -6,6 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const core = require('../src/core');
 const workflow = require('../src/workflow');
+const {gitError} = require('../src/github');
+const {sanitizedGitProblemCode} = require('../src/problem-report-contract');
 const remote = 'https://github.com/student/workflow.git';
 async function write(root, filename, content) { await fs.writeFile(path.join(root, filename), content); }
 async function commit(root, filename, content) {
@@ -224,7 +226,11 @@ for (const mode of ['finish','pending recovery','archived recovery']) test(`work
   if(mode==='finish')await workflow.finishPrepared(await workflow.prepareFinish(f.root,options),options);
   else await workflow.syncPrepared(await workflow.prepareSync(f.root,options),options);
   assert.equal(await core.git(f.root,['branch','--show-current']),'main');assert.equal(calls.length,1);
-  assert.deepEqual(calls[0].slice(0,5),['-c','core.fsmonitor=false','-c',`core.hooksPath=${os.devNull}`,'checkout']);await assert.rejects(fs.stat(marker),{code:'ENOENT'});
+  const flags = calls[0].slice(0, calls[0].indexOf('checkout'));
+  for (const setting of ['core.fsmonitor=false', `core.hooksPath=${os.devNull}`]) {
+    assert.ok(flags.some((value, index) => value === '-c' && flags[index + 1] === setting));
+  }
+  await assert.rejects(fs.stat(marker),{code:'ENOENT'});
 });
 async function remoteChange(f, filename, content) {
   const other = path.join(f.parent, 'other');
@@ -275,6 +281,112 @@ test('finish records a named merge on main and safely deletes only the feature',
   await assert.rejects(core.git(f.root, ['show-ref', '--verify', 'refs/heads/add-score']));
   assert.equal(await core.git(f.bare, ['for-each-ref', '--format=%(refname)']), 'refs/heads/main');
 });
+
+test('Merge uses a Git-compatible null config through review and checkout', async t => {
+  const f = await fixture(t);
+  const base = await core.git(f.root, ['rev-parse', 'HEAD']);
+  await start(f);
+  const feature = await commit(f.root, 'Score.java', 'class Score {}\n');
+  const windowsDevice = String.raw`\\.\nul`;
+  if (process.platform !== 'win32') {
+    const original = Object.getOwnPropertyDescriptor(os, 'devNull');
+    Object.defineProperty(os, 'devNull', {...original, value:windowsDevice});
+    t.after(() => Object.defineProperty(os, 'devNull', original));
+  }
+  const isolatedCommands = [];
+  const run = async (root, args, options) => {
+    if (options?.env?.GIT_CONFIG_GLOBAL) {
+      // Exercise Git for Windows' rejection on other platforms too. All Git
+      // commands on Windows, and the successful path elsewhere, use real Git.
+      if (process.platform !== 'win32' && options.env.GIT_CONFIG_GLOBAL === windowsDevice) {
+        throw Object.assign(new Error('Invalid Git config path'), {
+          code:128, stderr:`fatal: unable to access '${windowsDevice}': Invalid argument`
+        });
+      }
+      const output = await f.run(root, args, options);
+      assert.equal(options.env.GIT_CONFIG_GLOBAL, '/dev/null');
+      assert.equal(options.env.GIT_CONFIG_NOSYSTEM, '1');
+      isolatedCommands.push(args);
+      return output;
+    }
+    return f.run(root, args, options);
+  };
+  const options = {...f.options, run};
+  let result;
+  try {
+    result = await workflow.finishPrepared(await workflow.prepareFinish(f.root, options), options);
+  } catch (error) {
+    assert.fail([error.mergeGitDetail, error.message].filter(Boolean).join(' '));
+  }
+  assert.ok(isolatedCommands.some(args => args.includes('--show-ref-format')));
+  assert.ok(isolatedCommands.some(args => args.includes('checkout')));
+  assert.equal(await core.git(f.root, ['branch', '--show-current']), 'main');
+  assert.equal(await core.git(f.root, ['rev-parse', 'refs/heads/add-score']), feature);
+  assert.equal(await core.git(f.bare, ['rev-parse', 'refs/heads/main']), result.head);
+  assert.equal(await core.git(f.root, ['rev-list', '--parents', '-n', '1', result.head]), `${result.head} ${base} ${feature}`);
+});
+
+test('merge review reports an unreadable main tree without pushing or displaying object IDs', async t => {
+  const f = await fixture(t);
+  const main = await core.git(f.root, ['rev-parse', 'refs/heads/main']);
+  const tree = await core.git(f.root, ['rev-parse', 'refs/heads/main^{tree}']);
+  await start(f, 'coin-score');
+  const feature = await commit(f.root, 'Main.java', 'class Main { int score; }\n');
+  const object = path.join(f.root, '.git', 'objects', tree.slice(0, 2), tree.slice(2));
+  await fs.rename(object, path.join(f.parent, 'main-tree'));
+  assert.equal(await core.git(f.root, ['status', '--porcelain']), '');
+
+  await assert.rejects(workflow.prepareFinish(f.root, f.options), error => {
+    assert.match(error.mergeGitDetail, /^Git diff failed \(exit 128\)\. fatal: (unable to read tree|bad tree)/);
+    assert.ok(!error.mergeGitDetail.includes(tree));
+    return true;
+  });
+  assert.deepEqual(f.calls.map(args => args[0]), ['ls-remote']);
+  assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), feature);
+  assert.equal(await core.git(f.bare, ['rev-parse', 'refs/heads/main']), main);
+});
+test('merge commit creation preserves a safe Git diagnostic through the workflow error', async t => {
+  const f = await fixture(t);
+  await start(f);
+  await commit(f.root, 'Score.java', 'class Score {}\n');
+  const plan = await workflow.prepareFinish(f.root, f.options);
+  const run = (root, args, options) => {
+    if (args.includes('commit-tree')) throw Object.assign(new Error('PRIVATE_VALUE'), {
+      code: 128,
+      stderr: 'error: signing helper printed PRIVATE_VALUE\nfatal: failed to write commit object\n'
+    });
+    return f.run(root, args, options);
+  };
+  await assert.rejects(workflow.finishPrepared(plan, {...f.options, run}), error => {
+    assert.match(error.message, /could not record the finished change/);
+    assert.equal(error.mergeGitDetail, 'Git commit-tree failed (exit 128). fatal: failed to write commit object.');
+    assert.doesNotMatch(JSON.stringify(error), /PRIVATE_VALUE/);
+    return true;
+  });
+  assert.ok(!f.calls.some(args => args[0] === 'push'));
+});
+test('a checkout failure after GitHub confirms the merge keeps the Git diagnostic and recovery message', async t => {
+  const f = await fixture(t);
+  await start(f, 'coin-score');
+  const feature = await commit(f.root, 'Main.java', 'class Main { int score; }\n');
+  const plan = await workflow.prepareFinish(f.root, f.options);
+  const run = (root, args, options) => {
+    if (args.includes('checkout')) throw Object.assign(new Error('private path'), {
+      code: 128,
+      stderr: "fatal: unable to create '/private-path/.git/index.lock': Permission denied"
+    });
+    return f.run(root, args, options);
+  };
+  await assert.rejects(workflow.finishPrepared(plan, {...f.options, run}), error => {
+    assert.match(error.message, /This merge was confirmed on GitHub/);
+    assert.equal(error.mergeGitDetail, 'Git checkout failed (exit 128). fatal: Git could not lock a ref or index.');
+    assert.doesNotMatch(JSON.stringify(error), /private.path/);
+    return true;
+  });
+  assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), feature);
+  const remoteMain = await core.git(f.bare, ['rev-parse', 'refs/heads/main']);
+  assert.equal(await core.git(f.root, ['rev-parse', 'refs/zero/pending-finish']), remoteMain);
+});
 test('explicit Sync fast-forwards a clean main to pinned newer remote main', async t => {
   const f = await fixture(t); const updated = await remoteChange(f, 'Remote.java', 'class Remote {}');
   const result = await sync(f); assert.equal(result.head, updated);
@@ -284,17 +396,141 @@ test('explicit Sync fast-forwards a clean main to pinned newer remote main', asy
   assert.deepEqual(f.calls.find(args => args[0] === 'fetch'), ['fetch', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', remote, updated]);
   await assert.rejects(fs.access(path.join(f.root, '.git', 'FETCH_HEAD')));
 });
-test('diverged main hands off without changing the feature or local main', async t => {
-  const f = await fixture(t); await start(f);
+test('Update from main merges clean divergence on the feature, then Finish pushes the reviewed main', async t => {
+  const f = await fixture(t);
+  const {head: base} = await start(f);
   const feature = await commit(f.root, 'Score.java', 'class Score {}');
   const remoteHead = await remoteChange(f, 'Remote.java', 'class Remote {}');
-  const localMain = await core.git(f.root, ['rev-parse', 'refs/heads/main']);
-  await assert.rejects(sync(f), /different commits.*cannot update/);
+  await core.git(f.root, ['config', 'branch.add-score.mergeOptions', '--squash']);
+  let refLocksChecked = false;
+  const run = async (cwd, args, options) => {
+    if (cwd === f.root && args.includes('read-tree') && args.includes('-u')) {
+      await assert.rejects(core.git(cwd, ['symbolic-ref', 'HEAD', 'refs/heads/main']), /lock/i);
+      await assert.rejects(core.git(cwd, ['update-ref', 'refs/heads/add-score', base, feature]), /lock/i);
+      refLocksChecked = true;
+    }
+    return f.run(cwd, args, options);
+  };
+  const options = {...f.options, target:'main', run};
+  const refs = await core.git(f.root, ['show-ref']);
+  const plan = await workflow.prepareSync(f.root, options);
+  assert.equal(plan.remoteMainHead, remoteHead);
+  assert.ok(Object.isFrozen(plan.cleanMerge));
+  assert.equal(plan.cleanMerge.changedPaths, 1);
+  assert.equal(await core.git(f.root, ['show-ref']), refs);
+  assert.equal(await core.git(f.root, ['status', '--porcelain']), '');
+  const updated = await workflow.syncPrepared(plan, options);
+  assert.equal(refLocksChecked, true);
+  assert.equal(updated.branch, 'add-score');
+  assert.equal(await core.git(f.root, ['status', '--porcelain']), '');
+  assert.equal(await core.git(f.root, ['rev-parse', 'HEAD^{tree}']), plan.cleanMerge.tree);
   assert.equal(await core.git(f.root, ['branch', '--show-current']), 'add-score');
-  assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), feature);
-  assert.equal(await core.git(f.root, ['rev-parse', 'refs/heads/main']), localMain);
+  assert.deepEqual((await core.git(f.root, ['rev-list', '--parents', '-1', 'HEAD'])).split(' '), [updated.head, feature, remoteHead]);
+  assert.equal(await core.git(f.root, ['rev-parse', 'refs/heads/main']), base);
   assert.equal(await core.git(f.bare, ['rev-parse', 'refs/heads/main']), remoteHead);
   assert.equal(await fs.readFile(path.join(f.root, 'Score.java'), 'utf8'), 'class Score {}');
+  assert.equal(await fs.readFile(path.join(f.root, 'Remote.java'), 'utf8'), 'class Remote {}');
+  assert.ok(!f.calls.some(args => args[0] === 'push'));
+
+  const review = await workflow.prepareFinish(f.root, f.options);
+  assert.equal(review.remoteMainHead, remoteHead);
+  assert.deepEqual(review.changedPaths, ['Score.java']);
+  const finished = await workflow.finishPrepared(review, f.options);
+  assert.equal(await core.git(f.root, ['branch', '--show-current']), 'main');
+  assert.deepEqual((await core.git(f.root, ['rev-list', '--parents', '-1', 'HEAD'])).split(' '), [finished.head, remoteHead, updated.head]);
+  assert.equal(await core.git(f.bare, ['rev-parse', 'refs/heads/main']), finished.head);
+  assert.equal(await core.git(f.root, ['rev-parse', 'refs/heads/add-score']), updated.head);
+  assert.deepEqual(f.calls.filter(args => args[0] === 'push'), [['push', remote, `${finished.head}:refs/heads/main`]]);
+});
+test('Update from main accepts MinGit system diff attributes and hands off custom merge attributes', async t => {
+  const f = await fixture(t);
+  await start(f);
+  const feature = await commit(f.root, 'Score.java', 'score');
+  const remoteHead = await remoteChange(f, 'Remote.java', 'remote');
+  const systemAttributes = path.join(f.parent, 'system-attributes');
+  const stockRules = ['doc', 'DOC', 'pdf', 'PDF'].map(ext => `*.${ext}\tdiff=astextplain\n`).join('');
+  const run = (cwd, args, options) => {
+    if (cwd === f.root && args.at(-2) === 'var' && args.at(-1) === 'GIT_ATTR_SYSTEM') return systemAttributes;
+    return f.run(cwd, args, options);
+  };
+  const options = {...f.options, run, target:'main'};
+  await fs.writeFile(systemAttributes, stockRules + '*.java merge=union\n');
+  await assert.rejects(workflow.prepareSync(f.root, options), {nativeUpdateHandoff:true});
+  assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), feature);
+  assert.equal(await core.git(f.root, ['status', '--porcelain']), '');
+
+  await fs.writeFile(systemAttributes, stockRules);
+  const plan = await workflow.prepareSync(f.root, options);
+  assert.equal(plan.cleanMerge.changedPaths, 1);
+  const result = await workflow.syncPrepared(plan, options);
+  assert.deepEqual((await core.git(f.root, ['rev-list', '--parents', '-1', 'HEAD'])).split(' '), [result.head, feature, remoteHead]);
+  assert.equal(await fs.readFile(path.join(f.root, 'Remote.java'), 'utf8'), 'remote');
+  assert.ok(!f.calls.some(args => args[0] === 'push'));
+});
+test('A reviewed clean merge preserves a feature edit made before applying it', async t => {
+  const f = await fixture(t);
+  await start(f);
+  const feature = await commit(f.root, 'Score.java', 'score');
+  const remoteHead = await remoteChange(f, 'Remote.java', 'remote');
+  const options = {...f.options, target:'main'};
+  const plan = await workflow.prepareSync(f.root, options);
+  assert.ok(plan.cleanMerge);
+  await write(f.root, 'Score.java', 'student edit');
+  const refs = await core.git(f.root, ['show-ref']);
+  await assert.rejects(workflow.syncPrepared(plan, options), /changed after review/);
+  assert.equal(await core.git(f.root, ['show-ref']), refs);
+  assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), feature);
+  assert.equal(await core.git(f.bare, ['rev-parse', 'refs/heads/main']), remoteHead);
+  assert.equal(await fs.readFile(path.join(f.root, 'Score.java'), 'utf8'), 'student edit');
+  assert.ok(!f.calls.some(args => args[0] === 'push'));
+});
+test('A reviewed clean merge preserves a local edit hidden by a Git index flag', async t => {
+  const f = await fixture(t);
+  await start(f);
+  const feature = await commit(f.root, 'Score.java', 'score');
+  const remoteHead = await remoteChange(f, 'Main.java', 'incoming main');
+  const options = {...f.options, target:'main'};
+  const plan = await workflow.prepareSync(f.root, options);
+  assert.ok(plan.cleanMerge);
+  await core.git(f.root, ['update-index', '--assume-unchanged', 'Main.java']);
+  await write(f.root, 'Main.java', 'hidden student edit');
+  assert.equal(await core.git(f.root, ['status', '--porcelain']), '');
+  const refs = await core.git(f.root, ['show-ref']);
+  await assert.rejects(workflow.syncPrepared(plan, options), /index flags|changed after review/);
+  assert.equal(await core.git(f.root, ['show-ref']), refs);
+  assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), feature);
+  assert.equal(await core.git(f.bare, ['rev-parse', 'refs/heads/main']), remoteHead);
+  assert.equal(await fs.readFile(path.join(f.root, 'Main.java'), 'utf8'), 'hidden student edit');
+  assert.ok(!f.calls.some(args => args[0] === 'push'));
+});
+test('Current-branch and fast-forward-only updates still hand off clean divergence', async t => {
+  const f = await fixture(t);
+  await start(f);
+  const feature = await commit(f.root, 'Score.java', 'score');
+  const remoteFeature = await remoteChange(f, 'Remote.java', 'remote');
+  await core.git(f.bare, ['branch', 'add-score', remoteFeature]);
+  const refs = await core.git(f.root, ['show-ref']);
+  for (const options of [{target:'branch'}, {target:'main', fastForwardOnly:true}]) {
+    await assert.rejects(workflow.prepareSync(f.root, {...f.options, ...options}), {nativeUpdateHandoff:true});
+  }
+  assert.equal(await core.git(f.root, ['show-ref']), refs);
+  assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), feature);
+  assert.equal(await core.git(f.root, ['status', '--porcelain']), '');
+  assert.ok(!f.calls.some(args => args[0] === 'push'));
+});
+test('Update from main preserves unpublished local main commits while a feature is selected', async t => {
+  const f = await fixture(t);
+  const localMain = await commit(f.root, 'Local.java', 'unpublished main');
+  await start(f);
+  const feature = await commit(f.root, 'Score.java', 'score');
+  const remoteHead = await remoteChange(f, 'Remote.java', 'remote');
+  const refs = await core.git(f.root, ['show-ref']);
+  await assert.rejects(workflow.prepareSync(f.root, {...f.options, target:'main'}), {nativeUpdateHandoff:true});
+  assert.equal(await core.git(f.root, ['show-ref']), refs);
+  assert.equal(await core.git(f.root, ['rev-parse', 'refs/heads/main']), localMain);
+  assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), feature);
+  assert.equal(await core.git(f.bare, ['rev-parse', 'refs/heads/main']), remoteHead);
+  assert.equal(await fs.readFile(path.join(f.root, 'Local.java'), 'utf8'), 'unpublished main');
   assert.ok(!f.calls.some(args => args[0] === 'push'));
 });
 test('conflicting main changes hand off before starting a merge', async t => {
@@ -302,13 +538,307 @@ test('conflicting main changes hand off before starting a merge', async t => {
   const feature = await commit(f.root, 'Main.java', 'class Main { int score; }\n');
   const initialMain = await core.git(f.root, ['rev-parse', 'refs/heads/main']);
   const remoteHead = await remoteChange(f, 'Main.java', 'class Main { int lives; }\n');
-  await assert.rejects(sync(f), /different commits.*cannot update/);
+  const refs = await core.git(f.root, ['show-ref']);
+  await assert.rejects(workflow.prepareSync(f.root, {...f.options, target:'main'}), {nativeUpdateHandoff:true});
+  assert.equal(await core.git(f.root, ['show-ref']), refs);
+  assert.equal(await core.git(f.root, ['status', '--porcelain']), '');
   assert.equal(await core.git(f.root, ['branch', '--show-current']), 'add-score');
   assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), feature);
   assert.equal(await core.git(f.root, ['rev-parse', 'refs/heads/main']), initialMain);
   assert.equal(await core.git(f.bare, ['rev-parse', 'refs/heads/main']), remoteHead);
   assert.equal(await fs.readFile(path.join(f.root, 'Main.java'), 'utf8'), 'class Main { int score; }\n');
   await assert.rejects(core.git(f.root, ['rev-parse', '--verify', 'MERGE_HEAD']));
+  assert.ok(!f.calls.some(args => args[0] === 'push'));
+});
+test('Finish recognizes the exact feature tip on external main without a push or merge marker', async t => {
+  const f = await fixture(t);
+  await start(f);
+  const feature = await commit(f.root, 'Score.java', 'score');
+  await core.git(f.root, ['push', f.bare, `${feature}:refs/heads/main`]);
+  const objects = ['cat-file', '--batch-all-objects', '--batch-check=%(objecttype) %(objectname)'];
+  const before = await core.git(f.root, objects);
+  const plan = await workflow.prepareFinish(f.root, f.options);
+  assert.equal(plan.alreadyMerged, true);
+  assert.equal(plan.remoteMainHead, feature);
+  const result = await workflow.finishPrepared(plan, f.options);
+  assert.equal(result.finished, true);
+  assert.equal(result.alreadyMerged, true);
+  assert.equal(result.head, feature);
+  assert.throws(() => workflow.consumeFinishedBranchCleanup(f.root, result), /exact confirmed merge/);
+  assert.equal(await core.git(f.root, ['branch', '--show-current']), 'main');
+  assert.equal(await core.git(f.root, ['rev-parse', 'refs/heads/add-score']), feature);
+  assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), feature);
+  assert.equal(await core.git(f.root, ['for-each-ref', '--format=%(refname)', 'refs/zero/']), '');
+  assert.equal(await core.git(f.root, objects), before, 'Adopting the exact tip creates no new objects, including dangling commits');
+  assert.ok(!f.calls.some(args => args[0] === 'push'));
+});
+async function interruptExternalSwitch(f, plan) {
+  const refs = await core.git(f.root, ['show-ref']);
+  const active = await core.git(f.root, ['symbolic-ref', 'HEAD']);
+  let interrupted = false;
+  const run = (cwd, args, options) => {
+    if (cwd === f.root && args.includes('read-tree') && args.includes('-u')) {
+      interrupted = true;
+      throw new Error('Interrupted before updating the worktree');
+    }
+    return f.run(cwd, args, options);
+  };
+  await assert.rejects(workflow.finishPrepared(plan, {...f.options, run}), /could not confirm the switch to main/i);
+  assert.equal(interrupted, true);
+  assert.equal(await core.git(f.root, ['show-ref']), refs);
+  assert.equal(await core.git(f.root, ['symbolic-ref', 'HEAD']), active);
+  assert.equal(await core.git(f.root, ['status', '--porcelain']), '');
+}
+test('An interrupted switch retries an already-integrated exact feature tip without a second merge', async t => {
+  const f = await fixture(t);
+  const {head:base} = await start(f);
+  const feature = await commit(f.root, 'Score.java', 'score');
+  await core.git(f.root, ['push', f.bare, `${feature}:refs/heads/main`]);
+  const plan = await workflow.prepareFinish(f.root, f.options);
+  await interruptExternalSwitch(f, plan);
+  await core.git(f.root, ['update-ref', 'refs/heads/main', feature, base]);
+  const retry = await workflow.prepareFinish(f.root, f.options);
+  assert.equal(retry.alreadyMerged, true);
+  const result = await workflow.finishPrepared(retry, f.options);
+  assert.equal(result.head, feature);
+  assert.equal(await core.git(f.root, ['branch', '--show-current']), 'main');
+  assert.equal(await core.git(f.root, ['rev-parse', 'refs/heads/add-score']), feature);
+  assert.equal(await core.git(f.root, ['for-each-ref', '--format=%(refname)', 'refs/zero/']), '');
+  assert.ok(!f.calls.some(args => args[0] === 'push'));
+});
+test('Finish keeps the project when a later external main commit removes zero.json', async t => {
+  const f = await fixture(t);
+  await start(f);
+  const feature = await commit(f.root, 'Score.java', 'score');
+  await core.git(f.root, ['push', f.bare, `${feature}:refs/heads/main`]);
+  await remoteChange(f, 'Later.java', 'added after the merge');
+  const other = path.join(f.parent, 'other');
+  await core.git(other, ['rm', 'zero.json']);
+  await core.git(other, ['commit', '-m', 'Remove project marker']);
+  await core.git(other, ['push', f.bare, 'HEAD:refs/heads/main']);
+  const refs = await core.git(f.root, ['show-ref']);
+  await assert.rejects(workflow.prepareFinish(f.root, f.options), {nativeUpdateHandoff:true, message:/missing a regular zero\.json/});
+  assert.equal(await core.git(f.root, ['symbolic-ref', 'HEAD']), 'refs/heads/add-score');
+  assert.equal(await core.git(f.root, ['show-ref']), refs);
+  assert.equal(await fs.readFile(path.join(f.root, 'zero.json'), 'utf8'), '{}\n');
+  assert.equal(await core.git(f.root, ['status', '--porcelain']), '');
+  assert.ok(!f.calls.some(args => args[0] === 'push'));
+});
+test('An external merge refuses incoming paths that collide by case', async t => {
+  const f = await fixture(t);
+  const {head:base} = await start(f);
+  const feature = await commit(f.root, 'Score.java', 'score');
+  await core.git(f.root, ['push', f.bare, `${feature}:refs/heads/main`]);
+  await remoteChange(f, 'Remote.java', 'remote');
+  const other = path.join(f.parent, 'other');
+  // Create both names in Git's index even on a case-insensitive filesystem.
+  const blob = await core.git(other, ['rev-parse', 'HEAD:Score.java']);
+  await core.git(other, ['-c', 'core.ignoreCase=false', 'update-index', '--add', '--cacheinfo', `100644,${blob},score.java`]);
+  await core.git(other, ['commit', '-m', 'Add lowercase name']);
+  await core.git(other, ['push', f.bare, 'HEAD:refs/heads/main']);
+  const refs = await core.git(f.root, ['show-ref']);
+  await assert.rejects(workflow.prepareFinish(f.root, f.options), /differ only by letter case or Unicode spelling/);
+  assert.equal(await core.git(f.root, ['show-ref']), refs);
+  assert.equal(await core.git(f.root, ['rev-parse', 'refs/heads/main']), base);
+  assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), feature);
+  assert.equal(await fs.readFile(path.join(f.root, 'Score.java'), 'utf8'), 'score');
+  assert.ok(!f.calls.some(args => args[0] === 'push'));
+});
+test('An interrupted external adoption confirms the same archived merge after local main advances', async t => {
+  const f = await fixture(t);
+  const {head:base} = await start(f);
+  const finishedFeature = await commit(f.root, 'Score.java', 'score');
+  const tree = await core.git(f.root, ['rev-parse', 'HEAD^{tree}']);
+  const archived = await core.git(f.root, ['commit-tree', tree, '-p', base, '-p', finishedFeature, '-m',
+    'Zero: finish add-score\n\nZero-Finished-Change: 1\nZero-Change-Branch: add-score']);
+  await core.git(f.root, ['update-ref', `refs/zero/retired-finish/${archived}`, archived]);
+  await core.git(f.root, ['push', f.bare, `${archived}:refs/heads/main`]);
+  const feature = await commit(f.root, 'More.java', 'more on feature');
+  await remoteChange(f, 'Other.java', 'independent main');
+  const other = path.join(f.parent, 'other');
+  await core.git(other, ['fetch', f.root, 'refs/heads/add-score']);
+  await core.git(other, ['merge', '--no-ff', '-m', 'Merge additional feature work', 'FETCH_HEAD']);
+  const remoteMain = await remoteChange(f, 'Later.java', 'after both merges');
+  const plan = await workflow.prepareFinish(f.root, f.options);
+  assert.equal(plan.alreadyMerged, true);
+  assert.equal(plan.confirmedArchive, archived);
+  await interruptExternalSwitch(f, plan);
+  await core.git(f.root, ['update-ref', 'refs/heads/main', remoteMain, base]);
+  const retry = await workflow.prepareFinish(f.root, f.options);
+  assert.equal(retry.confirmedArchive, archived);
+  const result = await workflow.finishPrepared(retry, f.options);
+  assert.equal(result.head, remoteMain);
+  assert.equal(result.confirmedMerge.head, archived);
+  assert.equal(await core.git(f.root, ['branch', '--show-current']), 'main');
+  assert.equal(await core.git(f.root, ['rev-parse', 'refs/heads/add-score']), feature);
+  assert.equal(await core.git(f.root, ['rev-parse', `refs/zero/retired-finish/${archived}`]), archived);
+  assert.ok(!f.calls.some(args => args[0] === 'push'));
+});
+test('Finish adopts an external merge plus later work while retaining the exact feature tip', async t => {
+  const f = await fixture(t);
+  const {head:base} = await start(f);
+  const feature = await commit(f.root, 'Score.java', 'score');
+  const independentMain = await remoteChange(f, 'Remote.java', 'remote');
+  const other = path.join(f.parent, 'other');
+  await core.git(other, ['fetch', f.root, 'refs/heads/add-score']);
+  await core.git(other, ['merge', '--no-ff', '-m', 'Merge feature externally', 'FETCH_HEAD']);
+  const external = await remoteChange(f, 'Later.java', 'after external merge');
+  // Local main has previously received a commit that is absent from the feature.
+  await core.git(f.root, ['fetch', '--no-write-fetch-head', f.bare, independentMain]);
+  await core.git(f.root, ['update-ref', 'refs/heads/main', independentMain, base]);
+  await core.git(f.root, ['switch', '-c', 'editor-branch']);
+  const sibling = await commit(f.root, 'Other.java', 'only on the editor branch');
+  await core.git(f.root, ['switch', 'add-score']);
+  const plan = await workflow.prepareFinish(f.root, f.options);
+  assert.equal(plan.alreadyMerged, true);
+  assert.equal(plan.remoteMainHead, external);
+  let checkedLocks = false;
+  const run = async (cwd, args, options) => {
+    if (cwd === f.root && args.includes('read-tree') && args.includes('-u')) {
+      const index = path.join(cwd, '.git', 'index');
+      const before = await fs.readFile(index);
+      await assert.rejects(core.git(cwd, ['switch', 'editor-branch']), /index\.lock/i);
+      assert.deepEqual(await fs.readFile(index), before);
+      await assert.rejects(fs.access(path.join(cwd, 'Other.java')), {code:'ENOENT'});
+      await assert.rejects(core.git(cwd, ['update-ref', 'refs/heads/add-score', external, feature]), /cannot lock ref '(HEAD|refs\/heads\/add-score)'|HEAD\.lock/i);
+      await assert.rejects(core.git(cwd, ['update-ref', 'refs/heads/main', external, independentMain]), /cannot lock ref 'refs\/heads\/main'/i);
+      checkedLocks = true;
+    }
+    return f.run(cwd, args, options);
+  };
+  const result = await workflow.finishPrepared(plan, {...f.options, run});
+  assert.equal(checkedLocks, true);
+  assert.equal(result.finished, true);
+  assert.equal(result.alreadyMerged, true);
+  assert.equal(result.head, external);
+  assert.equal(await core.git(f.root, ['branch', '--show-current']), 'main');
+  assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), external);
+  assert.equal(await core.git(f.root, ['rev-parse', 'refs/heads/add-score']), feature);
+  assert.equal(await core.git(f.root, ['rev-parse', 'refs/heads/editor-branch']), sibling);
+  assert.equal(await core.git(f.bare, ['rev-parse', 'refs/heads/main']), external);
+  assert.equal(await fs.readFile(path.join(f.root, 'Score.java'), 'utf8'), 'score');
+  assert.equal(await fs.readFile(path.join(f.root, 'Later.java'), 'utf8'), 'after external merge');
+  await assert.rejects(fs.access(path.join(f.root, 'Other.java')), {code:'ENOENT'});
+  assert.equal(await core.git(f.root, ['write-tree']), await core.git(f.root, ['rev-parse', `${external}^{tree}`]));
+  assert.equal(await core.git(f.root, ['status', '--porcelain']), '');
+  assert.equal(await core.git(f.root, ['for-each-ref', '--format=%(refname)', 'refs/zero/']), '');
+  assert.equal(await core.git(f.root, ['rev-list', '--count', '--grep=Zero-Finished-Change: 1', '--all']), '0');
+  assert.ok(!f.calls.some(args => args[0] === 'push'));
+});
+test('Finish applies the effective core.autocrlf setting to files received from external main', async t => {
+  const f = await fixture(t);
+  await start(f);
+  const feature = await commit(f.root, 'Score.java', 'score\n');
+  await core.git(f.root, ['push', f.bare, `${feature}:refs/heads/main`]);
+  const remoteHead = await remoteChange(f, 'Remote.java', 'class Remote {\n}\n');
+  const globalConfig = path.join(f.parent, 'gitconfig');
+  await fs.writeFile(globalConfig, '[core]\n\tautocrlf = true\n');
+  const run = (cwd, args, options) => {
+    // Model a user's global config. Transaction commands explicitly isolate theirs.
+    const env = {...(options?.env || process.env)};
+    if (env.GIT_ATTR_NOSYSTEM !== '1') env.GIT_CONFIG_GLOBAL = globalConfig;
+    return f.run(cwd, args, {...options, env});
+  };
+  const options = {...f.options, run};
+  const plan = await workflow.prepareFinish(f.root, options);
+  const expected = await core.git(f.root, ['-c', 'core.autocrlf=true', 'cat-file', '--filters', `${remoteHead}:Remote.java`], {encoding:'buffer'});
+  assert.deepEqual(expected, Buffer.from('class Remote {\r\n}\r\n'));
+  const finished = await workflow.finishPrepared(plan, options);
+  assert.equal(finished.head, remoteHead);
+  assert.deepEqual(await fs.readFile(path.join(f.root, 'Remote.java')), expected);
+  assert.ok(!f.calls.some(args => args[0] === 'push'));
+});
+test('Finish hands off external main when a global attributes file controls Java line endings', async t => {
+  const f = await fixture(t);
+  await start(f);
+  const feature = await commit(f.root, 'Score.java', 'score\n');
+  await core.git(f.root, ['push', f.bare, `${feature}:refs/heads/main`]);
+  await remoteChange(f, 'Remote.java', 'class Remote {}\n');
+  const home = path.join(f.parent, 'git-home');
+  await fs.mkdir(home);
+  const attributes = path.join(home, 'attributes');
+  await fs.writeFile(attributes, '*.java text eol=crlf\n');
+  await core.git(f.root, ['config', '--file', path.join(home, '.gitconfig'), 'core.attributesFile', attributes]);
+  const run = (cwd, args, options) => {
+    const env = {...(options?.env || process.env), HOME:home, XDG_CONFIG_HOME:path.join(home, '.config')};
+    if (env.GIT_ATTR_NOSYSTEM !== '1') delete env.GIT_CONFIG_GLOBAL;
+    return f.run(cwd, args, {...options, env});
+  };
+  assert.equal(await run(f.root, ['check-attr', 'eol', '--', 'Remote.java']), 'Remote.java: eol: crlf');
+  assert.equal(await run(f.root, ['status', '--porcelain']), '');
+  const refs = await core.git(f.root, ['show-ref']);
+  const index = path.join(f.root, '.git', 'index');
+  const originalIndex = await fs.readFile(index);
+  const score = path.join(f.root, 'Score.java');
+  const originalScore = await fs.readFile(score);
+  await assert.rejects(workflow.prepareFinish(f.root, {...f.options, run}), {nativeUpdateHandoff:true});
+  assert.equal(await core.git(f.root, ['show-ref']), refs);
+  assert.equal(await core.git(f.root, ['symbolic-ref', 'HEAD']), 'refs/heads/add-score');
+  assert.deepEqual(await fs.readFile(index), originalIndex);
+  assert.deepEqual(await fs.readFile(score), originalScore);
+  await assert.rejects(fs.access(path.join(f.root, 'Remote.java')), {code:'ENOENT'});
+  assert.equal(await run(f.root, ['status', '--porcelain']), '');
+  assert.ok(!f.calls.some(args => args[0] === 'push'));
+});
+for (const drift of ['remote main', 'feature tip', 'worktree']) test(`Finish refuses an external merge review after ${drift} changes`, async t => {
+  const f = await fixture(t);
+  const {head:base} = await start(f);
+  const feature = await commit(f.root, 'Score.java', 'score');
+  await core.git(f.root, ['push', f.bare, `${feature}:refs/heads/main`]);
+  const plan = await workflow.prepareFinish(f.root, f.options);
+  assert.equal(plan.alreadyMerged, true);
+  let expectedFeature = feature, expectedRemote = feature;
+  if (drift === 'remote main') expectedRemote = await remoteChange(f, 'Later.java', 'new main');
+  if (drift === 'feature tip') expectedFeature = await commit(f.root, 'More.java', 'new feature');
+  if (drift === 'worktree') await write(f.root, 'Score.java', 'student edit');
+  await assert.rejects(workflow.finishPrepared(plan, f.options), /changed after review/);
+  assert.equal(await core.git(f.root, ['branch', '--show-current']), 'add-score');
+  assert.equal(await core.git(f.root, ['rev-parse', 'refs/heads/add-score']), expectedFeature);
+  assert.equal(await core.git(f.root, ['rev-parse', 'refs/heads/main']), base);
+  assert.equal(await core.git(f.bare, ['rev-parse', 'refs/heads/main']), expectedRemote);
+  assert.equal(await fs.readFile(path.join(f.root, 'Score.java'), 'utf8'), drift === 'worktree' ? 'student edit' : 'score');
+  assert.ok(!f.calls.some(args => args[0] === 'push'));
+});
+test('Finish does not claim an externally merged feature from equal tree contents alone', async t => {
+  const f = await fixture(t);
+  const {head:base} = await start(f);
+  const feature = await commit(f.root, 'Score.java', 'score');
+  const external = await remoteChange(f, 'Score.java', 'score');
+  assert.notEqual(feature, external);
+  await assert.rejects(workflow.prepareFinish(f.root, f.options), {nativeUpdateHandoff:true});
+  assert.equal(await core.git(f.root, ['rev-parse', 'HEAD^{tree}']), await core.git(f.root, ['rev-parse', `${external}^{tree}`]));
+  assert.equal(await core.git(f.root, ['rev-parse', 'refs/heads/main']), base);
+  assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), feature);
+  assert.ok(!f.calls.some(args => args[0] === 'push'));
+});
+test('External integration leaves a pending Zero finish available for recovery', async t => {
+  const f = await fixture(t);
+  const {head:base} = await start(f);
+  const feature = await commit(f.root, 'Score.java', 'score');
+  f.setFailure(true);
+  await assert.rejects(finish(f), error => error.workflowRecovery?.operation === 'merge');
+  const pending = await core.git(f.root, ['rev-parse', 'refs/zero/pending-finish']);
+  f.setFailure(false);
+  await core.git(f.root, ['push', f.bare, `${feature}:refs/heads/main`]);
+  const pushCount = f.calls.filter(args => args[0] === 'push').length;
+  await assert.rejects(workflow.prepareFinish(f.root, f.options), /pending merge is kept/);
+  assert.equal(await core.git(f.root, ['rev-parse', 'refs/zero/pending-finish']), pending);
+  assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), feature);
+  assert.equal(await core.git(f.root, ['rev-parse', 'refs/heads/main']), base);
+  assert.equal(f.calls.filter(args => args[0] === 'push').length, pushCount);
+});
+test('External integration preserves ignored student files that an incoming checkout would overwrite', async t => {
+  const f = await fixture(t);
+  const {head:base} = await start(f);
+  const feature = await commit(f.root, 'Score.java', 'score');
+  await core.git(f.root, ['push', f.bare, `${feature}:refs/heads/main`]);
+  await remoteChange(f, '.gitignore', '');
+  await remoteChange(f, 'secret.txt', 'tracked on main');
+  await assert.rejects(finish(f), /ignored file/);
+  assert.equal(await core.git(f.root, ['branch', '--show-current']), 'add-score');
+  assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), feature);
+  assert.equal(await core.git(f.root, ['rev-parse', 'refs/heads/main']), base);
+  assert.equal(await fs.readFile(path.join(f.root, 'secret.txt'), 'utf8'), 'kept locally');
   assert.ok(!f.calls.some(args => args[0] === 'push'));
 });
 test('failed push keeps local main and retries the same pending SHA', async t => {
@@ -331,7 +861,7 @@ test('remote racing the final push preserves the feature and hands off divergenc
   assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), feature);
   assert.equal(await core.git(f.bare, ['rev-parse', 'refs/heads/main']), remoteHead);
   const callsBefore=f.calls.filter(args=>args[0]==='push').length;
-  await assert.rejects(sync(f), /different commits.*cannot update/);
+  await assert.rejects(sync(f), /pending merge/);
   assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), feature);
   assert.equal(f.calls.filter(args=>args[0]==='push').length,callsBefore);
 });
@@ -362,6 +892,34 @@ test('drift introduced during pinned fetch stops before main/feature mutation', 
   await assert.rejects(workflow.prepareSync(f.root, f.options), /changed after review/);
   assert.equal(await core.git(f.root, ['branch', '--show-current']), 'main');
   await assert.rejects(core.git(f.root, ['show-ref', '--verify', 'refs/heads/feature']));
+});
+test('sidebar-style update retains internal diagnostics during download and application', async t => {
+  for (const stage of ['download', 'application']) {
+    await t.test(stage, async t => {
+      const f = await fixture(t);
+      const head = await core.git(f.root, ['rev-parse', 'HEAD']);
+      await remoteChange(f, 'Remote.java', 'class Remote {}');
+      f.setHook(async (_, args) => {
+        if (stage === 'download' && args[0] === 'fetch') {
+          throw gitError(new TypeError('private diagnostic'), 'download the GitHub branch');
+        }
+      });
+      const options = {...f.options, fastForwardOnly:true, run:async (cwd, args, options) => {
+        if (stage === 'application' && args.includes('merge') && args.includes('--ff-only')) {
+          throw new TypeError('private diagnostic');
+        }
+        return f.run(cwd, args, options);
+      }};
+      const attempt = async () => workflow.syncPrepared(await workflow.prepareSync(f.root, options), options);
+      await assert.rejects(attempt(), error => {
+        assert.equal(sanitizedGitProblemCode(error), 'ZERO_INTERNAL_TYPE_ERROR');
+        assert.match(error.message, stage === 'download' ? /GitHub could not complete/ : /Git could not update this branch/);
+        assert.doesNotMatch(error.message, /private diagnostic/);
+        return true;
+      });
+      assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), head);
+    });
+  }
 });
 test('unsafe/duplicate names, unborn/main/detached and pending-operation guards are actionable', async t => {
   const f = await fixture(t);
@@ -463,7 +1021,7 @@ test('Sync keeps locally ahead main and Merge refuses missing local or remote ma
   assert.equal((await sync(f)).updated, false);
   await start(f); await core.git(f.root, ['checkout', 'main']);
   await core.git(f.root, ['checkout', '-b', 'feature', 'HEAD~1']);
-  await assert.rejects(workflow.prepareFinish(f.root, f.options), /Local main contains changes/);
+  await assert.rejects(workflow.prepareFinish(f.root, f.options), /Local main contains/);
   const e = await fixture(t, {empty: true}); await start(e); await commit(e.root, 'Score.java', 'score');
   const feature = await core.git(e.root, ['rev-parse', 'HEAD']);
   await assert.rejects(finish(e), /GitHub main is missing/);
@@ -663,7 +1221,7 @@ test('Sync from main retires a validated pending finish included in newer remote
   await assert.rejects(core.git(f.root, ['rev-parse', '--verify', 'refs/zero/pending-finish']));
   assert.equal((await start(f, 'next-change')).branch, 'next-change');
 });
-test('Sync archives a rejected candidate and hands off divergent feature safely', async t => {
+test('Sync archives a rejected candidate before a clean feature update', async t => {
   const f = await fixture(t); await start(f); const feature = await commit(f.root, 'Score.java', 'score');
   f.setFailure(true); await assert.rejects(finish(f)); f.setFailure(false);
   const candidate = await core.git(f.root, ['rev-parse', 'refs/zero/pending-finish']);
@@ -676,8 +1234,10 @@ test('Sync archives a rejected candidate and hands off divergent feature safely'
   await assert.rejects(core.git(f.root, ['rev-parse', '--verify', 'refs/zero/pending-finish']));
   await start(f, 'another-change');
   await core.git(f.root, ['checkout', 'add-score']);
-  await assert.rejects(sync(f), /different commits.*cannot update/);
-  assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), feature);
+  const update = await sync(f);
+  assert.equal(update.branch, 'add-score');
+  assert.deepEqual((await core.git(f.root, ['rev-list', '--parents', '-1', 'HEAD'])).split(' '), [update.head, feature, remoteHead]);
+  assert.equal(f.calls.filter(args => args[0] === 'push').length, pushes);
   assert.equal(await core.git(f.root, ['rev-parse', 'refs/heads/main']), remoteHead);
   assert.equal(await core.git(f.root, ['rev-parse', `refs/zero/retired-finish/${candidate}`]), candidate);
 });
@@ -875,10 +1435,18 @@ for (const afterCheckout of [false, true]) test(`Sync resumes after ${afterCheck
   assert.equal(await core.git(f.root, ['rev-list', '--count', '--grep=Zero-Finished-Change: 1', result.head]), '1');
   await assert.rejects(core.git(f.root, ['rev-parse', '--verify', 'refs/zero/pending-finish']));
 });
-test('empty change is rejected before push or pending ref creation', async t => {
-  const f = await fixture(t); await start(f);
-  await assert.rejects(workflow.prepareFinish(f.root, f.options), /no commits to finish/);
-  assert.equal(f.calls.length, 0);
+test('An empty feature already on GitHub main switches without a push or new commit', async t => {
+  const f = await fixture(t);
+  const {head:base} = await start(f);
+  const plan = await workflow.prepareFinish(f.root, f.options);
+  assert.equal(plan.alreadyMerged, true);
+  const result = await workflow.finishPrepared(plan, f.options);
+  assert.equal(result.head, base);
+  assert.equal(await core.git(f.root, ['branch', '--show-current']), 'main');
+  assert.equal(await core.git(f.root, ['rev-parse', 'refs/heads/add-score']), base);
+  assert.equal(await core.git(f.bare, ['rev-parse', 'refs/heads/main']), base);
+  assert.equal(await core.git(f.root, ['rev-list', '--count', '--all']), '1');
+  assert.ok(!f.calls.some(args => args[0] === 'push'));
   await assert.rejects(core.git(f.root, ['rev-parse', '--verify', 'refs/zero/pending-finish']));
 });
 test('interruption after confirmed push and local main update retries without a second boundary', async t => {
@@ -895,7 +1463,7 @@ test('interruption after confirmed push and local main update retries without a 
   assert.equal(result.head, candidate); assert.equal(result.featureHead, feature);
   assert.equal(await core.git(f.bare, ['rev-parse', 'refs/heads/main']), candidate);
 });
-test('newer feature commits survive guided recovery and divergent-update handoff', async t => {
+test('newer feature commits survive guided recovery and a subsequent clean feature update', async t => {
   const f = await fixture(t); await start(f); await commit(f.root, 'Score.java', 'score'); f.setFailure(true);
   await assert.rejects(finish(f));
   const candidate = await core.git(f.root, ['rev-parse', 'refs/zero/pending-finish']);
@@ -910,8 +1478,12 @@ test('newer feature commits survive guided recovery and divergent-update handoff
   assert.equal(result.recovered, true); assert.equal(result.head, changed); assert.equal(result.finishedHead, candidate);
   assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), changed);
   assert.equal(await core.git(f.root, ['rev-parse', 'refs/heads/main']), candidate);
-  await assert.rejects(sync(f), /different commits.*cannot update/);
-  assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), changed);
+  const pushes = f.calls.filter(args => args[0] === 'push').length;
+  const update = await sync(f);
+  assert.equal(update.branch, 'add-score');
+  assert.deepEqual((await core.git(f.root, ['rev-list', '--parents', '-1', 'HEAD'])).split(' '), [update.head, changed, candidate]);
+  assert.equal(await fs.readFile(path.join(f.root, 'More.java'), 'utf8'), 'more');
+  assert.equal(f.calls.filter(args => args[0] === 'push').length, pushes);
   assert.equal(await core.git(f.root, ['rev-parse', 'refs/heads/main']), candidate);
 });
 test('guided recovery recognizes a successful unconfirmed push and keeps newer work', async t => {
@@ -931,7 +1503,7 @@ test('guided recovery leaves divergent remote for sync, preserving newer work', 
   const result = await workflow.recoverPendingFinish(await workflow.preparePendingFinishRecovery(f.root, f.options), f.options);
   assert.equal(result.needsSync, true); assert.equal(result.recovered, false);
   const refs = await core.git(f.root, ['show-ref']);
-  await assert.rejects(sync(f), /different commits.*cannot update/);
+  await assert.rejects(sync(f), /pending merge/);
   assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), changed);
   assert.equal(await core.git(f.root, ['show-ref']), refs);
 });
@@ -1050,7 +1622,202 @@ for(const archived of [false,true])test(`Sync preserves confirmed merge evidence
  if(archived){await core.git(f.root,['update-ref',`refs/zero/retired-finish/${candidate}`,candidate,'0'.repeat(candidate.length)]);await core.git(f.root,['update-ref','-d','refs/zero/pending-finish',candidate]);}
  const newer=await commit(f.root,'More.java','newer work'),pushes=f.calls.filter(args=>args[0]==='push').length;
  const before=await core.git(f.root,['show-ref']);
- await assert.rejects(sync(f),/different commits.*cannot update/);
+ await assert.rejects(sync(f),archived ? /earlier merge/ : /pending merge/);
  assert.equal(await core.git(f.root,['rev-parse','HEAD']),newer);assert.equal(await core.git(f.root,['show-ref']),before);
  assert.equal(f.calls.filter(args=>args[0]==='push').length,pushes);
+});
+
+test('retired finish validates trees only for graph-eligible history', async t => {
+  for (const scenario of ['unrelated history', 'required history', 'already on local main']) await t.test(scenario, async t => {
+    const f = await fixture(t);
+    const {head:base} = await start(f);
+    const feature = await commit(f.root, 'Score.java', 'score');
+    const tree = await core.git(f.root, ['rev-parse', 'HEAD^{tree}']);
+    // The archive and its original feature share the removed tree. Current tips stay readable.
+    const blob = await core.git(f.root, ['rev-parse', 'HEAD:Score.java']);
+    const rawTree = path.join(f.parent, 'archive-tree');
+    await fs.writeFile(rawTree, Buffer.concat([Buffer.from('100644 archived-score\0'), Buffer.from(blob, 'hex')]));
+    const oldTree = await core.git(f.root, ['hash-object', '-w', '-t', 'tree', rawTree]);
+    const oldFeature = await core.git(f.root, ['commit-tree', oldTree, '-p', feature, '-m', 'Earlier feature work']);
+    const archive = await core.git(f.root, ['commit-tree', oldTree, '-p', base, '-p', oldFeature, '-m',
+      'Zero: finish add-score\n\nZero-Finished-Change: 1\nZero-Change-Branch: add-score']);
+    await core.git(f.root, ['update-ref', 'refs/zero/retired-finish/' + archive, archive]);
+    let parent = archive;
+    if (scenario === 'already on local main') {
+      parent = await core.git(f.root, ['commit-tree', tree, '-p', archive, '-m', 'Later main']);
+      await core.git(f.root, ['update-ref', 'refs/heads/main', parent, base]);
+      await core.git(f.root, ['push', f.bare, parent + ':refs/heads/main']);
+    }
+    let tip = feature;
+    if (scenario !== 'unrelated history') {
+      tip = await core.git(f.root, ['commit-tree', tree, '-p', parent, '-m', 'Later feature work']);
+      await core.git(f.root, ['update-ref', 'refs/heads/add-score', tip, feature]);
+    }
+    await fs.unlink(path.join(f.root, '.git', 'objects', oldTree.slice(0,2), oldTree.slice(2)));
+    const before = await core.git(f.root, ['show-ref']);
+    if (scenario === 'required history') {
+      await assert.rejects(workflow.prepareFinish(f.root, f.options), error =>
+        error.code === 'ZERO_MERGE_HISTORY_UNREADABLE' && /Source Control/.test(error.message));
+      assert.equal(f.calls.length, 0);
+    } else {
+      assert.equal((await workflow.prepareFinish(f.root, f.options)).head, tip);
+      assert.ok(f.calls.every(args => args[0] === 'ls-remote'));
+    }
+    assert.equal(await core.git(f.root, ['show-ref']), before);
+  });
+});
+
+test('New branch and Commit carry a tracked file replaced by ordinary project files', async t => {
+  for (const stage of [false, true]) await t.test(stage ? 'staged' : 'unstaged', async t => {
+    const f = await fixture(t);
+    const old = path.join(f.root, 'Main.java');
+    await fs.unlink(old);
+    await fs.mkdir(old);
+    await fs.writeFile(path.join(old, 'Asset.txt'), 'reviewed');
+    if (stage) await core.git(f.root, ['add', '-A']);
+    const start = await workflow.prepareStart(f.root, 'assets', f.options);
+    const initial = await core.git(f.root, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
+    await fs.writeFile(path.join(old, 'Asset.txt'), 'modified');
+    await assert.rejects(workflow.startPrepared(start, f.options), /changed after review/);
+    await fs.writeFile(path.join(old, 'Asset.txt'), 'reviewed');
+    await workflow.startPrepared(await workflow.prepareStart(f.root, 'assets', f.options), f.options);
+    assert.equal(await core.git(f.root, ['status', '--porcelain=v1', '-z', '--untracked-files=all']), initial);
+    await workflow.switchPrepared(await workflow.prepareSwitch(f.root, 'main', f.options), f.options);
+    assert.equal(await core.git(f.root, ['status', '--porcelain=v1', '-z', '--untracked-files=all']), initial);
+    const github = require('../src/github');
+    const saved = await github.uploadPrepared(await github.prepareLocalCommit(f.root), 'Save assets', {localOnly:true});
+    assert.equal(saved.committed, true);
+    assert.equal(await core.git(f.root, ['show', 'HEAD:Main.java/Asset.txt']), 'reviewed');
+    assert.equal(await core.git(f.root, ['status', '--porcelain']), '');
+    assert.deepEqual(f.calls, []);
+  });
+});
+
+test('New branch and Commit identify a nested repository before and after staging', async t => {
+  const f = await fixture(t);
+  const inner = path.join(f.root, 'lesson');
+  await fs.mkdir(inner);
+  await core.git(inner, ['init', '-b', 'main']);
+  await core.git(inner, ['-c','user.name=Test','-c','user.email=test@example.invalid','commit','--allow-empty','-m','Nested history']);
+  const head = await core.git(inner, ['rev-parse', 'HEAD']);
+  for (const staged of [false, true]) {
+    if (staged) await core.git(f.root, ['add', '--', 'lesson']);
+    for (const prepare of [() => workflow.prepareStart(f.root,'new',f.options), () => require('../src/github').prepareLocalCommit(f.root)]) {
+      await assert.rejects(prepare(), error => /Nested repositories/.test(error.message) && error.message.includes('“lesson”') && !error.message.includes(f.root));
+    }
+  }
+  const {refuseGitlinks} = require('../src/git-path-review');
+  assert.throws(() => refuseGitlinks(['160000 ' + head + ' 0\tlesson\nprivate-text']),
+    error => /Nested repositories/.test(error.message) && !error.message.includes('private-text'));
+  assert.equal(await core.git(inner, ['rev-parse', 'HEAD']), head);
+  assert.equal(await core.git(f.root, ['branch', '--show-current']), 'main');
+});
+
+test('isolated merge ownership refusal hands off without trusting the folder or contacting GitHub', async t => {
+  const f = await fixture(t);
+  await start(f);
+  await commit(f.root, 'Game.java', 'game');
+  const refs = await core.git(f.root, ['show-ref']);
+  const run = async (root, args, options) => {
+    if (args.includes('--show-ref-format')) {
+      assert.equal(options.env.GIT_CONFIG_GLOBAL, '/dev/null');
+      assert.equal(options.env.GIT_CONFIG_NOSYSTEM, '1');
+      assert.ok(!args.some(arg => arg.includes('safe.directory')));
+      // Exercise Git's ownership check without changing actual file ownership.
+      return core.git(root, args, {...options, env:{...options.env,LC_ALL:'C',GIT_TEST_ASSUME_DIFFERENT_OWNER:'1'}});
+    }
+    return f.run(root, args, options);
+  };
+  await assert.rejects(workflow.prepareFinish(f.root,{...f.options,run}), error =>
+    error.nativeUpdateHandoff === true && /ownership.*Source Control/.test(error.message) && !error.message.includes(f.root));
+  assert.deepEqual(f.calls, []);
+  assert.equal(await core.git(f.root, ['show-ref']), refs);
+});
+
+test('Commit preserves later unreviewed files when saving a file-to-directory replacement', async t => {
+  const f = await fixture(t);
+  const dir = path.join(f.root, 'Main.java');
+  const github = require('../src/github');
+  await fs.unlink(dir);
+  await fs.mkdir(dir);
+  await fs.writeFile(path.join(dir, 'asset.txt'), 'reviewed');
+  const plan = await github.prepareLocalCommit(f.root);
+  let injected = false;
+  const run = async (root, args, options) => {
+    if (!injected && args.includes('add')) {
+      injected = true;
+      await fs.writeFile(path.join(dir, 'late.txt'), 'later edit');
+    }
+    return core.git(root, args, options);
+  };
+  await assert.rejects(github.uploadPrepared(plan, 'Save', {localOnly:true,run}), /No commit was made/);
+  assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), plan.head);
+  assert.equal(await core.git(f.root, ['ls-files', '--', 'Main.java/late.txt']), '');
+  assert.equal(await fs.readFile(path.join(dir, 'late.txt'), 'utf8'), 'later edit');
+});
+
+test('ordinary replacements can be empty or contain the renamed original file', async t => {
+  for (const rename of [false, true]) await t.test(rename ? 'staged rename source' : 'empty replacement', async t => {
+    const f = await fixture(t);
+    const dir = path.join(f.root,'Main.java');
+    const original = await fs.readFile(dir);
+    await fs.unlink(dir);
+    await fs.mkdir(dir);
+    if (rename) {
+      await fs.writeFile(path.join(dir,'Moved.java'),original);
+      await core.git(f.root,['add','-A']);
+      assert.match(await core.git(f.root,['status','--porcelain']), /^R /);
+    }
+    await workflow.startPrepared(await workflow.prepareStart(f.root,'assets',f.options),f.options);
+    const github = require('../src/github');
+    await github.uploadPrepared(await github.prepareLocalCommit(f.root),'Save replacement',{localOnly:true});
+    assert.equal(await core.git(f.root,['status','--porcelain']), '');
+    assert.equal((await fs.lstat(dir)).isDirectory(),true);
+  });
+});
+
+test('replacement directories do not allow a tracked symlink deletion to be carried', {skip:process.platform === 'win32'}, async t => {
+  const f = await fixture(t);
+  const link = path.join(f.root,'alias');
+  await fs.symlink('Main.java',link);
+  await core.git(f.root,['add','alias']);
+  await core.git(f.root,['commit','-m','Track link']);
+  await fs.unlink(link);
+  await fs.mkdir(link);
+  await fs.writeFile(path.join(link,'child'),'content');
+  await assert.rejects(require('../src/github').prepareLocalCommit(f.root),/special files/);
+  await assert.rejects(workflow.prepareStart(f.root,'feature',f.options),/not a regular file/);
+  await core.git(f.root,['add','-A']);
+  await assert.rejects(require('../src/github').prepareLocalCommit(f.root),/special files/);
+  await assert.rejects(workflow.prepareStart(f.root,'feature',f.options),/not a regular file/);
+});
+
+test('Commit requests a new review if a changed file becomes a directory before staging', async t => {
+  const f = await fixture(t);
+  const file = path.join(f.root, 'new-file');
+  await fs.writeFile(file, 'reviewed');
+  const github = require('../src/github');
+  const plan = await github.prepareLocalCommit(f.root);
+  let guards = 0;
+  const beforeUpload = async () => {
+    if (++guards === 2) {
+      await fs.unlink(file);
+      await fs.mkdir(file);
+      await fs.writeFile(path.join(file, 'later'), 'new work');
+    }
+  };
+  await assert.rejects(github.uploadPrepared(plan, 'Save', {localOnly:true,beforeUpload}), /directory after review/);
+  assert.equal(await core.git(f.root, ['ls-files', '--', 'new-file']), '');
+  assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), plan.head);
+});
+
+test('Commit rechecks a newly created empty directory at a reviewed deletion', async t => {
+  const f = await fixture(t);
+  const file = path.join(f.root, 'Main.java');
+  await fs.unlink(file);
+  const github = require('../src/github');
+  const plan = await github.prepareLocalCommit(f.root);
+  await fs.mkdir(file);
+  await assert.rejects(github.uploadPrepared(plan, 'Save', {localOnly:true}), /changed after review/);
+  assert.equal(await core.git(f.root, ['rev-parse', 'HEAD']), plan.head);
 });

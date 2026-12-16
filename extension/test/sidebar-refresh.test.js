@@ -55,3 +55,41 @@ test('keyboard conflict choice retains focus across busy and announces the next 
  h.emit({type:'sidebar.update',controls:'complete',status:'Main updated',failed:false});
  assert.equal(h.document.activeElement,h.nodes['run-status']);
 });
+
+test('the repair button sends its displayed request and clears after the operation starts',()=>{
+ const h=sidebarDOM();
+ h.emit({type:'sidebar.update',status:'Some browser tools are missing.',recoveryAction:{command:'zero.repairBrowserTools',label:'Repair and continue',repairToken:'first-request'}});
+ const recovery=h.nodes.recovery,button=recovery.firstElementChild;
+ assert.equal(button.textContent,'Repair and continue');assert.equal(recovery.childElementCount,1);
+ button.focus();h.clickCommand(button);
+ assert.equal(h.sent.at(-1).command,'zero.repairBrowserTools');assert.equal(h.sent.at(-1).repairToken,'first-request');
+ h.emit({type:'sidebar.update',status:'Repairing browser tools…'});
+ assert.equal(recovery.childElementCount,0);assert.equal(recovery.hidden,true);assert.equal(h.document.activeElement,h.nodes['run-status']);
+});
+
+test('the sidebar keeps one relevant action and moves focus to the status when the action disappears',()=>{
+ const h=sidebarDOM(), recovery=h.nodes.recovery;
+ h.emit({type:'sidebar.update',status:'Java could not compile.',recoveryAction:{command:'zero.showProblems',label:'Show Problems'}});
+ assert.equal(recovery.childElementCount,1);
+ assert.equal(recovery.firstElementChild.textContent,'Show Problems');
+ recovery.firstElementChild.focus();
+ h.emit({type:'sidebar.update',status:'Zero could not merge the branch.'});
+ assert.equal(recovery.hidden,true);
+ assert.equal(recovery.childElementCount,0);
+ assert.equal(h.document.activeElement,h.nodes['run-status']);
+});
+
+test('a Jam receipt and its game are independently accessible from the sidebar',()=>{
+  const h=sidebarDOM(),recovery=h.nodes.recovery;
+  h.emit({type:'sidebar.update',status:'Game is live · Submitted to Toast to the Moon',recoveryAction:{
+    command:'zero.viewJamSubmission',label:'View submission',publishToken:'receipt-token',
+    secondary:{command:'zero.viewPublishedWeb',label:'Open game',publishToken:'receipt-token'}
+  }});
+  assert.equal(recovery.childElementCount,2);
+  const receipt=recovery.firstElementChild,game=recovery.querySelector('[data-command="zero.viewPublishedWeb"]');
+  assert.equal(receipt.textContent,'View submission');assert.equal(game.textContent,'Open game');
+  receipt.focus();h.clickCommand(receipt);
+  assert.equal(h.sent.at(-1).command,'zero.viewJamSubmission');assert.equal(h.sent.at(-1).publishToken,'receipt-token');
+  h.clickCommand(game);assert.equal(h.sent.at(-1).command,'zero.viewPublishedWeb');
+  assert.equal(h.sent.at(-1).publishToken,'receipt-token');
+});

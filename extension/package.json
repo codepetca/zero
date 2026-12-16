@@ -2,7 +2,7 @@
   "name": "zero",
   "displayName": "Zero",
   "description": "Build Java apps and games, practice GitHub workflows, learn to read documentation, and publish your work to the web.",
-  "version": "0.5.69",
+  "version": "0.5.104",
   "publisher": "zero",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
@@ -13,7 +13,9 @@
   ],
   "main": "./src/extension.js",
   "activationEvents": [
+    "onUri",
     "onStartupFinished",
+    "onDebugResolve:java",
     "workspaceContains:zero.json",
     "workspaceContains:student-template/zero.json",
     "onTaskType:zero",
@@ -22,7 +24,9 @@
     "onCommand:zero.cloneRepository",
     "onCommand:zero.openLocalProject",
     "onWebviewPanel:zero.tutorials",
-    "onWebviewPanel:zero.startPage"
+    "onWebviewPanel:zero.startPage",
+    "onCommand:zero.reportProblem",
+    "onCommand:zero.configureProblemReports"
   ],
   "scripts": {
     "test": "node --test",
@@ -64,7 +68,7 @@
       },
       {
         "command": "zero.githubAccount",
-        "title": "Zero: GitHub Account"
+        "title": "Zero: Account"
       },
       {
         "command": "zero.chooseRepository",
@@ -81,6 +85,10 @@
       {
         "command": "zero.runApp",
         "title": "Zero: Run App"
+      },
+      {
+        "command": "zero.runInBrowser",
+        "title": "Zero: Run in Browser"
       },
       {
         "command": "zero.openRunningAppInBrowser",
@@ -132,7 +140,7 @@
       },
       {
         "command": "zero.signInToGitHub",
-        "title": "Zero: Sign in to GitHub"
+        "title": "Zero: Sign in"
       },
       {
         "command": "zero.createRepository",
@@ -267,19 +275,19 @@
       },
       {
         "command": "zero.newClass",
-        "title": "Zero: New class\u2026"
+        "title": "Zero: New class…"
       },
       {
         "command": "zero.newFile",
-        "title": "Zero: New file\u2026"
+        "title": "Zero: New file…"
       },
       {
         "command": "zero.newFolder",
-        "title": "Zero: New folder\u2026"
+        "title": "Zero: New folder…"
       },
       {
         "command": "zero.importAssets",
-        "title": "Zero: New asset\u2026"
+        "title": "Zero: New asset…"
       },
       {
         "command": "zero.copyImportedAssetPaths",
@@ -287,7 +295,7 @@
       },
       {
         "command": "zero.recovery",
-        "title": "Zero: Review or restore changes\u2026"
+        "title": "Zero: Review or restore changes…"
       },
       {
         "command": "zero.newProject",
@@ -296,6 +304,14 @@
       {
         "command": "zero.setupGitHub",
         "title": "Zero: Set Up GitHub"
+      },
+      {
+        "command": "zero.joinGameJam",
+        "title": "Zero: Join a Game Jam"
+      },
+      {
+        "command": "zero.continueGameJamJoin",
+        "title": "Zero: Continue Game Jam Registration"
       },
       {
         "command": "zero.startPage",
@@ -344,7 +360,7 @@
       },
       {
         "command": "zero.newPackage",
-        "title": "Zero: New package\u2026"
+        "title": "Zero: New package…"
       },
       {
         "command": "zero.previewStudentExplorer",
@@ -356,7 +372,7 @@
       },
       {
         "command": "zero.showAllProjectFiles",
-        "title": "Zero: Show All Project Files",
+        "title": "Show All Project Files",
         "icon": "$(files)"
       },
       {
@@ -371,6 +387,11 @@
         "enablement": "zero.projectHasDiscardableChanges"
       },
       {
+        "command": "zero.recoverProjectLock",
+        "title": "Zero: Recover project lock",
+        "enablement": "isWindows"
+      },
+      {
         "command": "zero.inspectRecoveryCopies",
         "title": "Zero: Inspect recovery copies"
       },
@@ -381,6 +402,10 @@
       {
         "command": "zero.explorerOpenFile",
         "title": "Zero: Open File"
+      },
+      {
+        "command": "zero.explorerCompareWithLastCommit",
+        "title": "Compare with Last Commit"
       },
       {
         "command": "zero.explorerRestoreDeletedFile",
@@ -404,27 +429,27 @@
       },
       {
         "command": "zero.explorerNewClass",
-        "title": "New class\u2026",
+        "title": "New class…",
         "category": "Zero"
       },
       {
         "command": "zero.explorerNewPackage",
-        "title": "New package\u2026",
+        "title": "New package…",
         "category": "Zero"
       },
       {
         "command": "zero.explorerNewFile",
-        "title": "New file\u2026",
+        "title": "New file…",
         "category": "Zero"
       },
       {
         "command": "zero.explorerNewFolder",
-        "title": "New folder\u2026",
+        "title": "New folder…",
         "category": "Zero"
       },
       {
         "command": "zero.explorerImportAssets",
-        "title": "Import assets\u2026",
+        "title": "Import assets…",
         "category": "Zero"
       },
       {
@@ -437,32 +462,37 @@
       },
       {
         "command": "zero.projectNewClass",
-        "title": "New class\u2026",
+        "title": "New class…",
         "category": "Zero"
       },
       {
         "command": "zero.projectNewPackage",
-        "title": "New package\u2026",
+        "title": "New package…",
         "category": "Zero"
       },
       {
         "command": "zero.projectNewFile",
-        "title": "New file\u2026",
+        "title": "New file…",
         "category": "Zero"
       },
       {
         "command": "zero.projectNewFolder",
-        "title": "New folder\u2026",
+        "title": "New folder…",
         "category": "Zero"
       },
       {
         "command": "zero.projectImportAssets",
-        "title": "Import assets\u2026",
+        "title": "Import assets…",
         "category": "Zero"
       },
       {
         "command": "zero.explorerRenameFile",
-        "title": "Rename file\u2026",
+        "title": "Rename file…",
+        "category": "Zero"
+      },
+      {
+        "command": "zero.explorerDeleteEntry",
+        "title": "Delete…",
         "category": "Zero"
       },
       {
@@ -474,6 +504,14 @@
         "command": "zero.collapseStudentExplorer",
         "title": "Collapse All",
         "category": "Zero"
+      },
+      {
+        "command": "zero.reportProblem",
+        "title": "Zero: Report a Problem"
+      },
+      {
+        "command": "zero.configureProblemReports",
+        "title": "Zero: Configure Automatic Problem Reports"
       }
     ],
     "views": {
@@ -551,6 +589,12 @@
     "configuration": {
       "title": "Zero",
       "properties": {
+        "zero.showUpdateReminders": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "Show a reminder when a newer version of this Zero desktop distribution is available."
+        },
         "zero.nativeGitAuthentication": {
           "type": "boolean",
           "default": false,
@@ -569,7 +613,7 @@
         },
         "zero.sharingCatalogUrl": {
           "type": "string",
-          "default": "https://zero.codepet.ca/api/sharing/catalog/web",
+          "default": "https://zero.codepet.ca/api/sharing/catalog/v3",
           "scope": "machine",
           "markdownDescription": "Exact generated games/library catalog URL. Public activation is pending; explicit loopback URLs support local verification."
         },
@@ -584,11 +628,29 @@
           "default": "",
           "scope": "machine",
           "markdownDescription": "Operator-configured reviewed policy revision, stamped by an accepted kit release. Blank keeps publication forms disabled."
+        },
+        "zero.automaticPublicProblemReports": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "markdownDescription": "Choose during first-time setup or here. Send structured unexpected Zero operation failures to a public GitHub issue to help fix problems. Requires VS Code telemetry to be enabled. Reports include version information and operation steps, but no logs, paths, project URLs, credentials or free text. When enabled, Report a problem in the Zero sidebar menu sends directly. When disabled, a manual report asks before sending."
         }
       }
     },
     "menus": {
       "commandPalette": [
+        {
+          "command": "zero.recoverProjectLock",
+          "when": "isWindows"
+        },
+        {
+          "command": "zero.continueGameJamJoin",
+          "when": "false"
+        },
+        {
+          "command": "zero.shareGame",
+          "when": "false"
+        },
         {
           "command": "zero.startProject",
           "when": "false"
@@ -607,6 +669,14 @@
         },
         {
           "command": "zero.explorerOpenFile",
+          "when": "false"
+        },
+        {
+          "command": "zero.showAllProjectFiles",
+          "when": "false"
+        },
+        {
+          "command": "zero.explorerCompareWithLastCommit",
           "when": "false"
         },
         {
@@ -659,6 +729,10 @@
         },
         {
           "command": "zero.explorerRenameFile",
+          "when": "false"
+        },
+        {
+          "command": "zero.explorerDeleteEntry",
           "when": "false"
         },
         {
@@ -790,22 +864,37 @@
           "command": "zero.collapseStudentExplorer",
           "when": "view == zero.studentProject",
           "group": "1_project@3"
+        },
+        {
+          "command": "zero.reportProblem",
+          "when": "view == zero.controls",
+          "group": "zero-help@4"
+        },
+        {
+          "command": "zero.reportProblem",
+          "when": "view == zero.studentControls",
+          "group": "zero-help@4"
         }
       ],
       "view/item/context": [
         {
+          "command": "zero.explorerCompareWithLastCommit",
+          "when": "view == zero.studentProject && isWorkspaceTrusted && viewItem =~ /:compare$/",
+          "group": "zero-file@0"
+        },
+        {
           "command": "zero.explorerRemoveAddedFile",
-          "when": "view == zero.studentProject && (viewItem == zeroCodeFileAdded || viewItem == zeroCodeFileModifiedAdded || viewItem == zeroAssetFileAdded || viewItem == zeroAssetFileModifiedAdded || viewItem == zeroProjectFileAdded || viewItem == zeroProjectFileModifiedAdded)",
+          "when": "view == zero.studentProject && viewItem =~ /^(?:zeroCodeFileAdded|zeroCodeFileModifiedAdded|zeroAssetFileAdded|zeroAssetFileModifiedAdded|zeroProjectFileAdded|zeroProjectFileModifiedAdded)(?::compare)?$/",
           "group": "zero-file@3"
         },
         {
           "command": "zero.explorerRestoreModifiedFile",
-          "when": "view == zero.studentProject && (viewItem == zeroCodeFileModified || viewItem == zeroAssetFileModified || viewItem == zeroProjectFileModified)",
+          "when": "view == zero.studentProject && viewItem =~ /^(?:zeroCodeFileModified|zeroAssetFileModified|zeroProjectFileModified)(?::compare)?$/",
           "group": "zero-file@1"
         },
         {
           "command": "zero.explorerRestoreCommittedFile",
-          "when": "view == zero.studentProject && (viewItem == zeroCodeFileCommitted || viewItem == zeroCodeFileModifiedAndCommitted || viewItem == zeroAssetFileCommitted || viewItem == zeroAssetFileModifiedAndCommitted || viewItem == zeroProjectFileCommitted || viewItem == zeroProjectFileModifiedAndCommitted)",
+          "when": "view == zero.studentProject && viewItem =~ /^(?:zeroCodeFileCommitted|zeroCodeFileModifiedAndCommitted|zeroAssetFileCommitted|zeroAssetFileModifiedAndCommitted|zeroProjectFileCommitted|zeroProjectFileModifiedAndCommitted)(?::compare)?$/",
           "group": "zero-file@2"
         },
         {
@@ -815,38 +904,43 @@
         },
         {
           "command": "zero.explorerNewClass",
-          "when": "view == zero.studentProject && (viewItem == zeroCode || viewItem == zeroCodeFile || viewItem == zeroCodeFileAdded || viewItem == zeroCodeFileModifiedAdded || viewItem == zeroCodeFileModified || viewItem == zeroCodeFileCommitted || viewItem == zeroCodeFileModifiedAndCommitted)",
+          "when": "view == zero.studentProject && viewItem =~ /^(?:zeroCode|zeroCodeFolder|zeroCodeFile|zeroCodeFileAdded|zeroCodeFileModifiedAdded|zeroCodeFileModified|zeroCodeFileCommitted|zeroCodeFileModifiedAndCommitted)(?::compare)?$/",
           "group": "zero-create@1"
         },
         {
           "command": "zero.explorerNewPackage",
-          "when": "view == zero.studentProject && (viewItem == zeroCode || viewItem == zeroCodeFile || viewItem == zeroCodeFileAdded || viewItem == zeroCodeFileModifiedAdded || viewItem == zeroCodeFileModified || viewItem == zeroCodeFileCommitted || viewItem == zeroCodeFileModifiedAndCommitted)",
+          "when": "view == zero.studentProject && viewItem =~ /^(?:zeroCode|zeroCodeFolder|zeroCodeFile|zeroCodeFileAdded|zeroCodeFileModifiedAdded|zeroCodeFileModified|zeroCodeFileCommitted|zeroCodeFileModifiedAndCommitted)(?::compare)?$/",
           "group": "zero-create@2"
         },
         {
           "command": "zero.explorerNewFile",
-          "when": "view == zero.studentProject && (viewItem == zeroCode || viewItem == zeroCodeFile || viewItem == zeroCodeFileAdded || viewItem == zeroCodeFileModifiedAdded || viewItem == zeroCodeFileModified || viewItem == zeroCodeFileCommitted || viewItem == zeroCodeFileModifiedAndCommitted || viewItem == zeroAssets || viewItem == zeroAssetFile || viewItem == zeroAssetFileAdded || viewItem == zeroAssetFileModifiedAdded || viewItem == zeroAssetFileModified || viewItem == zeroAssetFileCommitted || viewItem == zeroAssetFileModifiedAndCommitted || viewItem == zeroProject || viewItem == zeroProjectFile || viewItem == zeroProjectFileAdded || viewItem == zeroProjectFileModifiedAdded || viewItem == zeroProjectFileModified || viewItem == zeroProjectFileCommitted || viewItem == zeroProjectFileModifiedAndCommitted)",
+          "when": "view == zero.studentProject && viewItem =~ /^(?:zeroCode|zeroCodeFolder|zeroCodeFile|zeroCodeFileAdded|zeroCodeFileModifiedAdded|zeroCodeFileModified|zeroCodeFileCommitted|zeroCodeFileModifiedAndCommitted|zeroAssets|zeroAssetsFolder|zeroAssetFile|zeroAssetFileAdded|zeroAssetFileModifiedAdded|zeroAssetFileModified|zeroAssetFileCommitted|zeroAssetFileModifiedAndCommitted|zeroProject|zeroProjectFolder|zeroProjectFile|zeroProjectFileAdded|zeroProjectFileModifiedAdded|zeroProjectFileModified|zeroProjectFileCommitted|zeroProjectFileModifiedAndCommitted)(?::compare)?$/",
           "group": "zero-create@3"
         },
         {
           "command": "zero.explorerNewFolder",
-          "when": "view == zero.studentProject && (viewItem == zeroCode || viewItem == zeroCodeFile || viewItem == zeroCodeFileAdded || viewItem == zeroCodeFileModifiedAdded || viewItem == zeroCodeFileModified || viewItem == zeroCodeFileCommitted || viewItem == zeroCodeFileModifiedAndCommitted || viewItem == zeroAssets || viewItem == zeroAssetFile || viewItem == zeroAssetFileAdded || viewItem == zeroAssetFileModifiedAdded || viewItem == zeroAssetFileModified || viewItem == zeroAssetFileCommitted || viewItem == zeroAssetFileModifiedAndCommitted || viewItem == zeroProject || viewItem == zeroProjectFile || viewItem == zeroProjectFileAdded || viewItem == zeroProjectFileModifiedAdded || viewItem == zeroProjectFileModified || viewItem == zeroProjectFileCommitted || viewItem == zeroProjectFileModifiedAndCommitted)",
+          "when": "view == zero.studentProject && viewItem =~ /^(?:zeroCode|zeroCodeFolder|zeroCodeFile|zeroCodeFileAdded|zeroCodeFileModifiedAdded|zeroCodeFileModified|zeroCodeFileCommitted|zeroCodeFileModifiedAndCommitted|zeroAssets|zeroAssetsFolder|zeroAssetFile|zeroAssetFileAdded|zeroAssetFileModifiedAdded|zeroAssetFileModified|zeroAssetFileCommitted|zeroAssetFileModifiedAndCommitted|zeroProject|zeroProjectFolder|zeroProjectFile|zeroProjectFileAdded|zeroProjectFileModifiedAdded|zeroProjectFileModified|zeroProjectFileCommitted|zeroProjectFileModifiedAndCommitted)(?::compare)?$/",
           "group": "zero-create@4"
         },
         {
           "command": "zero.explorerImportAssets",
-          "when": "view == zero.studentProject && (viewItem == zeroCode || viewItem == zeroCodeFile || viewItem == zeroCodeFileAdded || viewItem == zeroCodeFileModifiedAdded || viewItem == zeroCodeFileModified || viewItem == zeroCodeFileCommitted || viewItem == zeroCodeFileModifiedAndCommitted || viewItem == zeroAssets || viewItem == zeroAssetFile || viewItem == zeroAssetFileAdded || viewItem == zeroAssetFileModifiedAdded || viewItem == zeroAssetFileModified || viewItem == zeroAssetFileCommitted || viewItem == zeroAssetFileModifiedAndCommitted)",
+          "when": "view == zero.studentProject && viewItem =~ /^(?:zeroCode|zeroCodeFolder|zeroCodeFile|zeroCodeFileAdded|zeroCodeFileModifiedAdded|zeroCodeFileModified|zeroCodeFileCommitted|zeroCodeFileModifiedAndCommitted|zeroAssets|zeroAssetsFolder|zeroAssetFile|zeroAssetFileAdded|zeroAssetFileModifiedAdded|zeroAssetFileModified|zeroAssetFileCommitted|zeroAssetFileModifiedAndCommitted)(?::compare)?$/",
           "group": "zero-create@5"
         },
         {
           "command": "zero.explorerCopyAssetPath",
-          "when": "view == zero.studentProject && (viewItem == zeroAssetFile || viewItem == zeroAssetFileAdded || viewItem == zeroAssetFileModifiedAdded || viewItem == zeroAssetFileModified || viewItem == zeroAssetFileCommitted || viewItem == zeroAssetFileModifiedAndCommitted)",
+          "when": "view == zero.studentProject && viewItem =~ /^(?:zeroAssetFile|zeroAssetFileAdded|zeroAssetFileModifiedAdded|zeroAssetFileModified|zeroAssetFileCommitted|zeroAssetFileModifiedAndCommitted)(?::compare)?$/",
           "group": "zero-assets@1"
         },
         {
           "command": "zero.explorerRenameFile",
-          "when": "view == zero.studentProject && (viewItem == zeroCodeFile || viewItem == zeroCodeFileAdded || viewItem == zeroCodeFileModifiedAdded || viewItem == zeroCodeFileModified || viewItem == zeroCodeFileCommitted || viewItem == zeroCodeFileModifiedAndCommitted || viewItem == zeroAssetFile || viewItem == zeroAssetFileAdded || viewItem == zeroAssetFileModifiedAdded || viewItem == zeroAssetFileModified || viewItem == zeroAssetFileCommitted || viewItem == zeroAssetFileModifiedAndCommitted || viewItem == zeroProjectFile || viewItem == zeroProjectFileAdded || viewItem == zeroProjectFileModifiedAdded || viewItem == zeroProjectFileModified || viewItem == zeroProjectFileCommitted || viewItem == zeroProjectFileModifiedAndCommitted)",
+          "when": "view == zero.studentProject && viewItem =~ /^(?:zeroCodeFile|zeroCodeFileAdded|zeroCodeFileModifiedAdded|zeroCodeFileModified|zeroCodeFileCommitted|zeroCodeFileModifiedAndCommitted|zeroAssetFile|zeroAssetFileAdded|zeroAssetFileModifiedAdded|zeroAssetFileModified|zeroAssetFileCommitted|zeroAssetFileModifiedAndCommitted|zeroProjectFile|zeroProjectFileAdded|zeroProjectFileModifiedAdded|zeroProjectFileModified|zeroProjectFileCommitted|zeroProjectFileModifiedAndCommitted)(?::compare)?$/",
           "group": "zero-file@1"
+        },
+        {
+          "command": "zero.explorerDeleteEntry",
+          "when": "view == zero.studentProject && isWorkspaceTrusted && viewItem =~ /^zero((Code|Assets|Project)Folder|(Code|Asset|Project)File(Modified|Added|ModifiedAdded|Committed|ModifiedAndCommitted)?(?::compare)?)$/",
+          "group": "zero-file@4"
         }
       ],
       "zero.projectActionsMenu": [
@@ -901,7 +995,7 @@
       "activitybar": [
         {
           "id": "zero-student-explorer",
-          "title": "Zero",
+          "title": "Zero 0.5.104",
           "icon": "media/zero.svg"
         }
       ]

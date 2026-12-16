@@ -88,6 +88,19 @@ test('ordinary and legacy Zero markers are identified without reading arbitrary 
   const markers=new Map([[markerPath(roots[0]),contents({...ordinaryMarker,tutorialProjectId:'greeting',repositoryRequired:true})],[markerPath(roots[1],'student-template/zero.json'),contents({...ordinaryMarker,mainClass:'school.Main'},'student-template/zero.json')],[markerPath(roots[2]),contents({description:'Not Zero'})]]);
   const f=fixture({pages:[roots],markers});const result=await f.api.listZero();assert.deepEqual(result.repositories.map(item=>item.id),[1,2]);
   assert.ok(f.calls.filter(call=>call.url.includes('/contents/')).every(call=>/\/contents\/(?:student-template\/)?zero\.json$/.test(call.url)));
+  const standalone=fixture({pages:[roots],markers});
+  assert.deepEqual((await standalone.api.listZero({standaloneOnly:true})).repositories.map(item=>item.id),[1]);
+});
+
+test('direct Game Jam lookup verifies ownership, installation membership, public visibility and a root marker',async()=>{
+  const project=repo(55,'game',{private:false});
+  const make=(selected=project,marker=contents())=>fixture({pages:[[selected]],markers:new Map([[markerPath(project),marker]]),handler:async url=>url.pathname==='/repos/student/game'?response(project):undefined});
+  const f=make();assert.equal((await f.api.readPublicStandaloneZero(project.html_url,{ticket:f.ticket})).id,55);
+  const absent=make(repo(56));await assert.rejects(absent.api.readPublicStandaloneZero(project.html_url,{ticket:absent.ticket}),error=>error.code==='repository-not-selected');
+  const invalid=make(project,contents({name:'not a project'}));await assert.rejects(invalid.api.readPublicStandaloneZero(project.html_url,{ticket:invalid.ticket}),error=>error.code==='not-standalone-zero');
+  const privateProject=repo(55,'game',{private:true});
+  const privateRepo=fixture({pages:[[privateProject]],handler:async url=>url.pathname==='/repos/student/game'?response(privateProject):undefined});
+  await assert.rejects(privateRepo.api.readPublicStandaloneZero(project.html_url,{ticket:privateRepo.ticket}),error=>error.code==='repository-private');
 });
 
 test('missing, malformed, non-file, foreign-path and oversized markers are skipped safely',async()=>{

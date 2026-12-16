@@ -10,7 +10,7 @@ const {ordinary,readTree,inventoryMatches,relative,validateRetainedExport}=requi
 const {managedJavaHome}=require('./managed-java');
 const execFile=promisify(execFileCallback);
 const newProjectGuidance='Back up this project, then go to Start Page → Project → New and copy your Java files and assets into the new project.';
-const browserToolingUpdateRequired=()=>Object.assign(Error('This project needs current Zero files for browser builds and publishing. '+newProjectGuidance),{code:'ZERO_BUILDER_UPDATE_REQUIRED'});
+const browserToolingUpdateRequired=()=>Object.assign(Error('This project and your installed Zero use different browser tools. Check for a Zero update and try again. If the tools still differ, back up this project, then go to Start Page → Project → New and copy your Java files and assets into the new project.'),{code:'ZERO_BUILDER_UPDATE_REQUIRED'});
 const unavailable=message=>Object.assign(Error('Project browser tooling unavailable: '+message+' See .zero-build/README.md, or restore the complete saved tooling from your project’s Git history. '+newProjectGuidance),{code:'ZERO_BUILDER_UNAVAILABLE'});
 const aborted=()=>Object.assign(Error('Browser build cancelled.'),{name:'AbortError'});
 function digest(files){const hash=require('node:crypto').createHash('sha256');for(const file of [...files].sort((a,b)=>a.path.localeCompare(b.path)))hash.update(file.path).update('\0').update(file.bytes).update('\0');return hash.digest('hex');}
@@ -84,6 +84,26 @@ async function locateRuntimes({runtime,projectRoot,environment=process.env,platf
  const pins=runtime.pins.filter(pin=>pin.platform===platform+'-'+arch);
  return {node,javaHome,env,evidence:{nodeVersion,javaVersion,platform:platform+'-'+arch,testedPins:pins.map(({tool,version})=>({tool,version})),matchesTestedVersions:pins.length>0&&pins.every(pin=>pin.version.replace(/^v/,'').split('+')[0]===(pin.tool==='node'?nodeVersion:javaVersion||'unavailable'))}};
 }
+async function canonicalCacheBase(filename) {
+ const parent = path.dirname(filename);
+ try {return await fs.realpath(filename);}
+ catch (error) {
+  if (error.code !== 'ENOENT' || parent === filename) throw error;
+  return path.join(await canonicalCacheBase(parent), path.basename(filename));
+ }
+}
+function browserCacheRoot(editorStorage, platform=process.platform) {
+ // The MSIX editor profile already uses most of the Win32 path budget.
+ if(platform==='win32')return path.join(os.tmpdir(),'zero-web');
+ return editorStorage ? path.join(editorStorage,'web-compiler') : undefined;
+}
+function builderCacheRoot(base, saved, platform) {
+ // The saved builder adds its full closure digest, which includes runtime-lock.json.
+ // Avoid adding a second copy of that identity before Maven creates its own paths.
+ if(platform==='win32')return base;
+ const runtimeHash=format.sha256(saved.files.find(file=>file.path==='runtime-lock.json').bytes);
+ return path.join(base,saved.manifest.closureSha256+'-'+runtimeHash);
+}
 async function readOperationLog(filename,expectedLogPath){
  if(typeof filename!=='string'||filename.length>4096||!expectedLogPath||filename!==expectedLogPath)throw unavailable('builder returned an invalid diagnostic log path.');
  const before=await ordinary(filename,{maxBytes:16*1024*1024});let handle;
@@ -131,9 +151,15 @@ async function currentInputs(projectRoot,manifest){
  for(const item of owned){const captured=files.find(file=>file.path===item.path);if(!captured||!captured.bytes.equals(item.bytes))throw unavailable('the saved builder does not capture this project-owned library. Create a new Zero project and carefully copy your source files and assets after making a backup.');}
 
  for(const name of expected){const match=/^(libraries\/[^/]+)\/(src\/main\/(?:java|resources))\//.exec(name);if(match)roots.add(match[1]+'/'+match[2]);const owned=/^(zero-dependencies\/[^/]+\/[^/]+)\//.exec(name);if(owned)roots.add(owned[1]);}
- for(const folder of roots){let actual;try{actual=await readTree(path.join(projectRoot,folder));}catch(error){if(error.code==='ENOENT')continue;throw error;}for(const file of actual){const name=folder+'/'+file.path;if(name==='src/main/resources/.gitkeep')continue;if(!expected.has(name))throw unavailable('new build input is absent from the browser receipt: '+name);}}
+ for(const folder of roots){let actual;try{actual=await readSourceTree(projectRoot,folder);}catch(error){if(error.code==='ENOENT')continue;throw error;}for(const file of actual){const name=folder+'/'+file.path;if(name==='src/main/resources/.gitkeep')continue;if(!expected.has(name))throw unavailable('new build input is absent from the browser receipt: '+name);}}
  for(const name of ['pom.xml','mvnw','mvnw.cmd','zero-core.json','zero-libraries.json']){const stat=await fs.lstat(path.join(projectRoot,name)).catch(error=>{if(error.code==='ENOENT')return null;throw error;});if(stat&&!expected.has(name))throw unavailable('new build input is absent from the browser receipt: '+name);}
  if(digest(files)!==(manifest.localSourceHash||manifest.sourceHash))throw unavailable('the source digest differs from its exact input receipt.');return files;
+}
+function readSourceTree(projectRoot,folder){
+ const {isFinderMetadataResource}=require('./web-export/snapshot');
+ return readTree(path.join(projectRoot,...folder.split('/')),{
+  ignoreFile:name=>isFinderMetadataResource(folder+'/'+name)
+ });
 }
 // Discover current build inputs with the host's ordinary-file and byte limits.
 // This never executes saved tooling or depends on a generated export manifest.
@@ -147,7 +173,7 @@ async function currentInputManifest(projectRoot,saved){
   catch(error){if(!optional||error.code!=='ENOENT')throw error;}
  }
  async function tree(name,optional=false){
-  let entries;try{entries=await readTree(path.join(projectRoot,...name.split('/')));}
+  let entries;try{entries=await readSourceTree(projectRoot,name);}
   catch(error){if(optional&&error.code==='ENOENT')return;throw error;}
   for(const entry of entries){if(name==='src/main/resources'&&entry.path==='.gitkeep')continue;add({path:name+'/'+entry.path,bytes:entry.bytes});}
  }
@@ -182,9 +208,14 @@ function createProjectBuilder({isTrusted=()=>false,environment=process.env,platf
   try {
    for(const file of before.files){const target=path.join(frozen,...file.path.split('/'));await fs.mkdir(path.dirname(target),{recursive:true});await fs.writeFile(target,file.bytes,{flag:'wx',mode:0o600});}
    if((await readSavedBuilder(projectRoot)).profileHash!==before.profileHash)throw unavailable('saved tooling changed before execution.');await requireCurrent(projectRoot,before);authorize(options,operation);
-   const cacheBase=path.resolve(options.cacheRoot||path.join(temporaryBase,'zero-web-cache')),identity=before.manifest.closureSha256+'-'+format.sha256(before.files.find(file=>file.path==='runtime-lock.json').bytes),cacheRoot=path.join(cacheBase,identity);
-   if(cacheRoot===projectRoot||cacheRoot.startsWith(projectRoot+path.sep))throw unavailable('the browser cache must be outside the project.');
-   const result=await runProtocol({node:runtime.node,entrypoint:path.join(frozen,'run.cjs'),request:{protocol:1,operation,projectRoot,cacheRoot},env:runtime.env,signal:options.signal,onProgress:options.onProgress,deadlineMs,spawn,platform,expectedLogPath:path.join(cacheRoot,before.manifest.closureSha256,'logs',format.sha256(projectRoot)+'.log')});
+   // Match the exporter's canonical paths without trusting any path from its response.
+   const cacheBase = await canonicalCacheBase(path.resolve(options.cacheRoot || browserCacheRoot(undefined, platform) || path.join(temporaryBase, 'zero-web-cache')));
+   const cacheRoot = builderCacheRoot(cacheBase, before, platform);
+   const canonicalProjectRoot = await fs.realpath(projectRoot);
+   if(cacheRoot===canonicalProjectRoot||cacheRoot.startsWith(canonicalProjectRoot+path.sep))throw unavailable('the browser cache must be outside the project.');
+   const expectedLogPath = path.join(cacheRoot, before.manifest.closureSha256, 'logs', format.sha256(canonicalProjectRoot)+'.log');
+   authorize(options,operation);
+   const result=await runProtocol({node:runtime.node,entrypoint:path.join(frozen,'run.cjs'),request:{protocol:1,operation,projectRoot,cacheRoot},env:runtime.env,signal:options.signal,onProgress:options.onProgress,deadlineMs,spawn,platform,expectedLogPath});
    authorize(options,operation);if((await readSavedBuilder(projectRoot)).profileHash!==before.profileHash)throw unavailable('saved tooling changed during execution.');await requireCurrent(projectRoot,before);
    if(operation==='compatibility'||operation==='compatibilityCached')return {...result,runtimeEvidence:runtime.evidence};
    if(options.result?.buildId&&result?.buildId!==options.result.buildId)throw unavailable('the browser build was replaced.');
@@ -195,17 +226,25 @@ function createProjectBuilder({isTrusted=()=>false,environment=process.env,platf
  const ensureValidatedExport=options=>operation(options,'export'),validateExport=options=>operation(options,'validate');
  const prepareBrowserChecks=options=>operation({...options,explicitAction:options.explicitAction===true},'compatibility'),checkSavedSources=options=>operation({...options,explicitAction:false},'compatibilityCached');
  async function assertBuildInputsAtCommit({projectRoot,result,sourceSha,git}={}){
+  const {isFinderMetadataResource}=require('./web-export/snapshot');
   if(typeof git!=='function'||! /^[a-f0-9]{40}$/.test(sourceSha||''))throw Error('Commit verification requires the host Git operation and exact uploaded commit.');
   const saved=await readSavedBuilder(projectRoot);
   const validated=result?await validateRetainedExport({projectRoot,result}):{profileHash:saved.profileHash,manifest:await currentInputManifest(projectRoot,saved)};
   if(saved.profileHash!==validated.profileHash)throw unavailable('the selected builder differs from the exported builder.');
   const files=await currentInputs(projectRoot,validated.manifest);
   const raw=await git(projectRoot,['ls-tree','-r','-z',sourceSha,'--','src/main/java','src/main/resources','pom.xml','mvnw','mvnw.cmd','.mvn','zero-core.json','zero-libraries.json','libraries','zero-dependencies','.zero-build']),committed=new Map(),normalizable=name=>/(?:^|\/)src\/main\/java\/.+\.java$/.test(name)||['pom.xml','mvnw','mvnw.cmd','zero-core.json','zero-libraries.json'].includes(name)||/^libraries\/[^/]+\/zero-library\.json$/.test(name)||/^\.mvn\/.+\.(?:properties|xml|config)$/.test(name),blob=bytes=>require('node:crypto').createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
-  for(const entry of String(raw).split('\0').filter(Boolean)){const match=/^(100644|100755) blob ([a-f0-9]{40})\t([\s\S]+)$/.exec(entry);if(!match)throw Error('Uploaded browser inputs must be ordinary tracked files.');if(match[3]==='src/main/resources/.gitkeep'||(match[3].startsWith('libraries/')||match[3].startsWith('zero-dependencies/'))&&!files.some(file=>file.path===match[3]))continue;committed.set(match[3],match[2]);}
+  for(const entry of String(raw).split('\0').filter(Boolean)){
+   const match=/^(100644|100755) blob ([a-f0-9]{40})\t([\s\S]+)$/.exec(entry);
+   if(!match)throw Error('Uploaded browser inputs must be ordinary tracked files.');
+   const [, , blobHash, name]=match;
+   if(name==='src/main/resources/.gitkeep'||isFinderMetadataResource(name))continue;
+   if((name.startsWith('libraries/')||name.startsWith('zero-dependencies/'))&&!files.some(file=>file.path===name))continue;
+   committed.set(name,blobHash);
+  }
   if(committed.size!==files.length)throw Error('Upload all exact Java, resources, Maven setup and saved .zero-build files before publishing.');const normalized=[];
   for(const file of files){const expected=committed.get(file.path);if(expected===blob(file.bytes))continue;if(normalizable(file.path)&&expected===blob(Buffer.from(file.bytes.toString('utf8').replace(/\r\n/g,'\n')))){normalized.push(file.path);continue;}throw Error('The browser input '+file.path+' differs from the uploaded commit.');}
   await currentInputs(projectRoot,validated.manifest);if((await readSavedBuilder(projectRoot)).profileHash!==saved.profileHash)throw unavailable('saved tooling changed during commit verification.');return {sourceSha,sourceHash:validated.sourceHash||validated.manifest.localSourceHash,inputCount:files.length,normalizedSourceLineEndings:normalized};
  }
  return {readSavedBuilder,ensureValidatedExport,validateExport,validateRetainedExport,assertBuildInputsAtCommit,prepareBrowserChecks,checkSavedSources};
 }
-module.exports={createProjectBuilder,readSavedBuilder,browserToolingUpdateRequired,sanitizeEnvironment,locateRuntimes,runProtocol,_test:{digest,currentInputs}};
+module.exports={createProjectBuilder,readSavedBuilder,browserCacheRoot,browserToolingUpdateRequired,sanitizeEnvironment,locateRuntimes,runProtocol,_test:{digest,currentInputs,builderCacheRoot}};

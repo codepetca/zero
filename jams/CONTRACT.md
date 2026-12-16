@@ -5,8 +5,8 @@ Coordinator owns this interface; workers coordinate changes before integration.
 
 ## Data
 
-New Pro-created jams are Zero-hosted and automatically approved, with one active
-jam per organizer. New results have `status:"approved"` and
+New Pro-created jams are Zero-hosted and automatically approved, with up to
+five active jams per organizer. New results have `status:"approved"` and
 `approvalMode:"pro-license-v1"`; durable automatic approvals use null reviewer
 identity, not a fictional maintainer. Historical pending proposals retain their
 review flow and maintainers retain moderation. HTTP input is `{operationId,manifest}`; service
@@ -92,25 +92,67 @@ Return methods:
   `{revision,manifest,repository,status,reason}` for authorized actors. Gallery
   reads set `canHostRemoveEntry: true` for the host of an active jam at or after
   its gallery reveal (or submission close for legacy jams without a reveal).
+  The organizer of an active, automatically approved Game Jam gets
+  `canEditSchedule: true` while its gallery opening is still in the future and
+  `canEditLateSubmissions: true` even after reveal when both schedule editing and
+  late deadline editing are enabled.
+  With deletion enabled, Zero-hosted Game and App Jam creators also get
+  `canDeleteJam: true`. Deleted jams are absent from directory and gallery
+  results. Detail reads return 404. The creator gets a deletion confirmation
+  without the prior jam details.
+- `listProjectPublications({signal})` is for the server's Projects recheck.
+  It returns potential listing records from completed Zero-hosted
+  Game Jams, including the accepted entry revision, exact publishing receipt,
+  and eligibility time. It excludes withdrawn submissions, moderation holds
+  and repositories held by other jams. The listing worker rechecks current
+  ownership and Pages proof before changing a listing.
+- `listDeletedGameJams({signal})` gives the Projects recheck the terminal
+  Game Jam IDs whose automatic listings can be retired.
 - `readWinnerSelection(id,actor)` -> `{winnerSelection:{currentRevision,entries}}`.
   Only the host of an active Zero-hosted Game Jam can read this view after the
   submission deadline. Entries expose the participant ID, exact submission
   revision, title, login and demo URL for eligible choices.
 - `propose({actor,operationId,manifest})` -> `{eventId,operationId,...}`.
-- `mutate({id,actor,operationId,action,revision?,reason?,participantId?,source?,title?,description?,demoUrl?,instructions?})`
+- `mutate({id,actor,operationId,action,revision?,reason?,participantId?,source?,title?,description?,demoUrl?,instructions?,schedule?})`
   -> `{eventId,operationId,...}`. Actions: `approve`, `request-changes`, `reject`,
-  `suspend`, `resume`, `cancel`, `withdraw-entry`, `join`, `leave`, `submit`, `withdraw`, `pick-winner`.
+  `suspend`, `resume`, `cancel`, `withdraw-entry`, `join`, `leave`, `submit`, `withdraw`, `pick-winner`, `edit-schedule`, `delete-jam`.
   Approve/request-changes/reject require exact latest proposal `revision` and
   maintainer identity; no self-approval. Event moderation requires a public reason.
   A creator may cancel their own automatically approved jam even after Pro
   revocation; suspension and resumption remain maintainer-only. Cancellation preserves
   existing project holds until scheduled reveal.
+  `delete-jam` takes no fields beyond the jam ID, actor, operation ID and action.
+  When enabled, only the creator of a Zero-hosted jam can delete it, including
+  after cancellation or Pro revocation. The terminal `status: 'deleted'` receipt
+  uses one extra safety slot with a 1,024-byte allowance. The receipt is
+  independent of the ordinary moderation slots. Pending joins and submissions
+  cannot commit after deletion. Exact prior receipts remain recoverable.
+  Deleting a Game Jam immediately lifts its own discovery holds and hides the
+  Projects listings it created. Separately published Projects and holds from
+  other jams remain. Deleted App Jam holds expire at the scheduled reveal.
+  `edit-schedule` requires the current accepted event revision and a nonempty
+  patch of UTC schedule fields. The organizer of an active, automatically
+  approved Game Jam can change a field only when its old and new times are both
+  in the future. The merged schedule must remain ordered. The same event ID,
+  registrations and entries survive. The edit records a new approved revision,
+  while entries from earlier schedule-only revisions stay eligible.
+  Its optional `lateSubmissionsCloseAt` must be a future whole local hour after
+  the regular deadline, or null to clear it. This field can change after passing
+  or after gallery release. It extends only submission admission for registered
+  entrants with existing linked repositories. A late entry retains the deadline
+  from its accepted revision when the extension is cleared or revised. The
+  effective deadline gates new winner selections. Existing awards remain visible
+  while their exact selected entries remain eligible.
   `join` and `submit` require accepted event `revision` as acknowledgment. For
   showcase events, Join binds a verified public repository without requiring a
   published site. Submit rechecks that repository and requires a Pages URL with
   a server-observed matching repository/owner receipt; matching configured custom domains
   qualify. Legacy submissions retain `source:{repositoryUrl,commit}`. One active entry
-  per actor; replacement adds history; leave withdraws and rejoin does not restore.
+  per actor; replacement adds history; leave withdraws and rejoin does not restore. In a Game Jam,
+  a left participant may choose another verified repository when GitHub returns
+  404 for the old numeric ID. The desktop join read omits that unavailable binding.
+  A replacement records the old ID in `replacedRepositoryIds` in the same registry
+  update, so both repositories stay subject to the discovery hold until reveal.
   `withdraw-entry` requires a numeric participantId and a reason visible to the
   participant. The host can withdraw entries from their own active jam after the
   scheduled end, even after Pro revocation. Maintainers can withdraw entries at any time, including
@@ -142,14 +184,56 @@ timezone,schedule,reviewStatus,moderation,registrationOpen,submissionsOpen,
 participantCount,participantLimit,participants:[{id,login}],entries:[{participantId,login,title,
 description,demoUrl,instructions,repository:{id,ownerId,fullName,commit},submittedAt}],
 updatedAt}`. `websiteUrl` exists only for archived creator-hosted events.
+The desktop join response can include `projectNames`, keyed by the entrant's
+linked repository IDs. A repository-backed value includes `titleSource:"repository"`;
+Zero edits that name through Publish Details and publishing. Each value contains the effective `title` and the saved
+override as `previousTitle` (empty for a default). An authenticated entrant can
+PATCH their project's name with `repositoryId`, `projectRevision`, `title`,
+`previousTitle` and `operationId` on the existing desktop `projects` route
+while project management is open. The mutation checks the linked repository
+and rejects a stale override or link revision. A Game Jam registration can store
+optional `projectTitles` keyed by its linked repository IDs. The active name
+is projected into private receipts, judging, and public gallery entries when
+otherwise visible. Name edits preserve the accepted build, entry revision,
+submission time, and winner identity. Once an accepted entry has a repository-backed
+name, the old rename route rejects changes and registration overrides cannot
+replace that accepted name. Authenticated desktop destinations optionally expose
+`projectTitle` for an explicit legacy name or an accepted repository name; a raw
+repository-slug default is omitted.
+
+Desktop publishing reads optional `zerohub/project.json` and `zerohub/thumbnail.png`
+from the verified exact commit, independently of desktop request fields. A valid
+schema-1 project manifest supplies `title` (null selects the formatted repository
+default). Missing manifests retain explicit legacy registration/authored names
+for that repository; an old automatic raw-slug title becomes the formatted default.
+Accepted Game Jam records keep optional `publishDetails` beside the unchanged
+publication receipt: `titleSource:"repository"` and/or an exact image identity
+`{repositoryFullName,commitSha,path,sha}`. The image SHA is the Git blob SHA.
+These entry-level fields preserve compatibility with prior manual schema-1 readers;
+publication receipt keys and the global schema remain unchanged. The accepted title
+and cover are fixed for that entry revision. A subsequent publication can replace
+them, while retries recover the same accepted entry without metadata re-reading.
+Missing artwork on a later publication removes that cover.
+
+Gallery cards include a derived numeric `coverPattern` and, when an accepted image
+exists, a same-origin `thumbnailUrl` using the opaque public entry reference.
+GET `/api/jams/thumbnail?ref=...` checks current reveal, participation, withdrawal,
+cross-jam holds and repository identity before and after fetching bounded PNG
+bytes from the accepted GitHub commit. It validates the accepted blob identity,
+never reads mutable Pages artwork, and sends no-store responses so later visibility
+changes are enforced. Images load lazily; gallery enumeration does no GitHub image
+requests. Missing, invalid or unavailable artwork uses the shared generated pattern.
+
 For manifests with `galleryRevealAt`, public event projections expose
 `galleryRevealed` and withhold `entries` until that instant. A participant can
 still read their own `entry`. A fresh complete snapshot holds bound repository
 IDs across events and Hub discovery until the last applicable reveal. Withdrawal,
 leaving and moderation do not erase held history. This controls Zero discovery,
 not access to public GitHub repositories or independently hosted Pages sites.
-Showcase entries lacking an on-time receipt or a fresh matching Pages observation
-are excluded from public galleries; owner and maintainer access remains. GitHub
+Showcase entries lacking an on-time receipt are excluded from public galleries.
+The original full and eight-candidate gallery projections also require a fresh
+matching Pages observation. The metadata-only Game Jam card view is described
+below. Owner and maintainer access remains. GitHub
 metadata is an observation, not proof of site contents or an immutable commit.
 Pending creator view may have `revision:null` and proposal-derived
 display fields, but never open actions. Latest proposal reviewStatus does not
@@ -204,6 +288,18 @@ or rollback must keep the two on the same reviewed authority.
   is an opaque, authenticated continuation or null. Every page verifies fresh
   authority, current Pages associations and destination identity. A changed
   registry, expired cursor or crossed reveal horizon requires restart (409).
+  `?view=gallery-cards` returns the Game Jam header and up to 30 eligible entries
+  ordered by numeric participant ID. `galleryCards` contains saved public submission
+  text and an internal action reference, `galleryPage` contains the zero-based
+  offset and total eligible count, and `event.entries` is empty. The current
+  registry controls reveal, cross-jam holds, active participation, moderation
+  and withdrawals. A previously public submission's text can remain visible
+  after an upstream change. Each outbound action requires current destination
+  and repository identity checks. Availability does not change page membership.
+  Archived exact-source entries have a guarded source action and, when available,
+  an author-supplied demo action. App Jams retain the eight-candidate verified
+  projection in this view. Cursors cannot be exchanged between views. Both views
+  enforce the same revision, reveal-horizon and expiration checks.
   `?view=overview` omits public entries and Pages work while preserving the
   caller's own registration and entry. `?view=moderation` is maintainer-only and
   returns the current private moderation list, including held entries, without

@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {EventEmitter} = require('node:events');
-const {createNativeUpdateCommands} = require('../src/native-updates');
+const {createNativeUpdateCommands,nativeUpdateRecovery} = require('../src/native-updates');
 
 function fixture(options) {
   const errors = [], calls = [];
@@ -44,6 +44,25 @@ test('programmatic requests on unsupported platforms explain availability withou
   }
 });
 
+test('inline update recovery uses native handoff only for the installed Mac or Store editor', () => {
+  assert.equal(nativeUpdateRecovery({platform:'darwin', home:'/Users/student',
+    sourceDirectory:'/Users/student/Library/Application Support/Zero/editor/extensions/zero.zero-0.5.84/src'}), 'native');
+  assert.equal(nativeUpdateRecovery({platform:'darwin', home:'/Users/student',
+    sourceDirectory:'/Users/student/.vscode/extensions/zero.zero-0.5.84/src'}), 'manual');
+  const local = 'C:\\Users\\student\\AppData\\Local';
+  function windows(marker, data) {
+    return nativeUpdateRecovery({platform:'win32',
+      environment:{LOCALAPPDATA:local, ZERO_WINDOWS_DISTRIBUTION:marker},
+      sourceDirectory:local+'\\'+data+'\\editor\\extensions\\zero.zero-0.5.84\\src'});
+  }
+  assert.equal(windows('store', 'ZeroStudioStoreData'), 'native');
+  assert.equal(windows('store', 'Packages\\Codepet.zerostudio_g62pw1js6rhjp\\LocalCache\\Local\\ZeroStudioStoreData'), 'native');
+  assert.equal(windows('portable', 'ZeroPortableData'), 'school');
+  assert.equal(windows(undefined, 'ZeroStudioStoreData'), 'manual', 'No Store handoff without its launcher marker');
+  assert.equal(windows('store', 'ZeroPortableData'), 'manual');
+  assert.equal(windows(undefined, 'ZeroData'), 'manual', 'The standalone preview uses manual updates');
+});
+
 test('missing app, denied opening and timeout errors give usable recovery without leaking process output', async () => {
   for (const failure of [Object.assign(new Error('PRIVATE stderr'), {code:1}), Object.assign(new Error('PRIVATE path'), {code:'ENOENT'}), Object.assign(new Error('PRIVATE output'), {killed:true, signal:'SIGKILL'})]) {
     const {commands, errors} = fixture({execute:async () => {throw failure;}});
@@ -66,7 +85,7 @@ test('native update contributions are Mac/Windows Palette-only and retain the mi
   const controlsMenu = ['zero.githubAccount', 'zero.chooseRepository', 'zero.exportWeb', 'zero.openFirstLesson', 'zero.showSetup', 'zero.startPage', 'zero.showOutput'];
   for (const view of ['zero.controls', 'zero.studentControls']) {
     const entries = manifest.contributes.menus['view/title'].filter(entry => entry.when === `view == ${view}`);
-    assert.deepEqual(entries.map(entry => entry.command), view === 'zero.controls' ? [...controlsMenu, 'zero.previewStudentExplorer'] : controlsMenu);
+    assert.deepEqual(entries.map(entry => entry.command), view === 'zero.controls' ? [...controlsMenu, 'zero.previewStudentExplorer', 'zero.reportProblem'] : [...controlsMenu, 'zero.reportProblem']);
     assert.ok(entries.every(entry => !entry.group.startsWith('navigation')), 'Controls remain overflow-only');
   }
 });
@@ -198,4 +217,17 @@ test('production Store marker routes update commands to the Store', async () => 
   await commands['zero.checkForUpdates']();
   await commands['zero.updateSettings']();
   assert.deepEqual(opened, ['ms-windows-store://downloadsandupdates','ms-windows-store://downloadsandupdates']);
+});
+
+test('portable Windows update commands defer to school IT without launching another installer', async () => {
+  const messages = [];
+  const commands = createNativeUpdateCommands({
+    window:{showInformationMessage:message => messages.push(message)},
+    env:{openExternal:() => assert.fail('unexpected Store launch')}
+  }, {
+    platform:'win32', environment:{ZERO_WINDOWS_DISTRIBUTION:'portable'},
+    spawnProcess:() => assert.fail('unexpected updater launch')
+  });
+  for (const action of Object.values(commands)) await action();
+  assert.deepEqual(messages, Array(2).fill('School IT manages updates for this copy of Zero.'));
 });

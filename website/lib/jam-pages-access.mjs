@@ -1,4 +1,6 @@
 import {performance} from 'node:perf_hooks';
+import pagesChecks from '../../extension/src/web-pages-verification.js';
+import {canonicalPagesUrl} from './hub-project-status.mjs';
 
 // Server-only prototype. The injected transport is trusted with both credentials:
 // it must use TLS, respect redirect:'manual', never log requests, and honor abort.
@@ -16,6 +18,12 @@ const failed = () => Object.freeze({status:'unavailable'});
 function validPagesUrl(value) {
   if (typeof value !== 'string' || value.length > 2048 || /[\s\\%?#]/.test(value)) return false;
   try {const url = new URL(value); return url.protocol === 'https:' && !!url.hostname && !url.username && !url.password && !url.port && url.href === value;} catch {return false;}
+}
+
+function matchesWorkflowPages(pages, url, repositoryUrl) {
+  if (pages.build_type !== 'workflow' || pages.public !== true || pagesChecks.safePagesUrl(url,pages.cname) !== url) return false;
+  if (pages.cname === null || pages.cname === undefined || pages.cname === '') return url === canonicalPagesUrl(repositoryUrl);
+  return same(pages.cname,new URL(url).hostname);
 }
 
 function matchesRepository(repo, expected) {
@@ -85,8 +93,8 @@ async function json(response, url, status, signal, allowArray = false, allowNotF
  * Operations are logically time/concurrency bounded; a transport ignoring abort
  * can continue in the background and must be controlled by the caller.
  */
-export function createJamPagesAccess({transport, timeoutMs = 6000, maxConcurrent = 4} = {}) {
-  if (typeof transport !== 'function' || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 8000 ||
+export function createJamPagesAccess({transport, timeoutMs = 6000, maxConcurrent = 4, requireWorkflow = false} = {}) {
+  if (typeof transport !== 'function' || typeof requireWorkflow !== 'boolean' || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 8000 ||
       !Number.isSafeInteger(maxConcurrent) || maxConcurrent < 1 || maxConcurrent > 4) throw new TypeError('Invalid Pages access configuration');
   let active = 0;
   return async function readPages(input, options = {}) {
@@ -133,6 +141,7 @@ export function createJamPagesAccess({transport, timeoutMs = 6000, maxConcurrent
       const observedUrl = typeof pages.html_url === 'string' && /^https:\/\/[^/]+$/.test(pages.html_url) ? pages.html_url + '/' : pages.html_url;
       if (observedUrl !== expectedPagesUrl || typeof pages.public !== 'boolean' ||
           ![null,'built','building','errored'].includes(pages.status)) throw new Error();
+      if (requireWorkflow && !matchesWorkflowPages(pages,observedUrl,`https://github.com/${owner}/${repo}`)) throw new Error();
       let deploymentSuccess = false;
       if (pages.status === null) {
         if (pages.build_type !== 'workflow') throw new Error();

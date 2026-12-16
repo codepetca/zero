@@ -16,7 +16,7 @@ const NUMERIC_ID = /^[1-9][0-9]{0,19}$/;
 const text = (value, maximum) => typeof value === 'string' && value.length <= maximum;
 const image = value => text(value, 256) && /^\/project-previews\/[a-z0-9-]+\.png$/.test(value);
 
-function maintainedTarget(project) {
+export function maintainedTarget(project) {
   if (!project || !hubProjectId(project.id) || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(project.id) ||
       !text(project.title, 160) || !text(project.description, 4000) || !text(project.author, 100) ||
       !repositoryParts(project.repositoryUrl) || typeof project.sourceCommit !== 'string' || !COMMIT.test(project.sourceCommit) ||
@@ -40,7 +40,7 @@ function maintainedDto(bound, original, displayUrl) {
     commit:bound.sourceCommit, runId:original.web.runId}} : {})};
 }
 
-function presentationFor(catalog, previewRecords, authorRecords) {
+export function presentationFor(catalog, previewRecords, authorRecords) {
   if (!catalog) return [];
   const result = new Map();
   for (const release of catalog.releases) {
@@ -64,7 +64,7 @@ function presentationFor(catalog, previewRecords, authorRecords) {
  */
 export async function hubDiscoveryResponse(request, {catalogReader=readCatalog,
   visibilityReader=readJamHubVisibility, destinationReader, pagesBindingReader, env=process.env, projects:projectRecords=projects,
-  previews:previewRecords=previews, authors:authorRecords=authors, responseBudgetMs=18_000, decisionNow=Date.now}={}) {
+  previews:previewRecords=previews, authors:authorRecords=authors, responseBudgetMs=18_000, decisionNow=Date.now, omitMissingDestination=false}={}) {
   const deadline = createHubRequestDeadline({budgetMs:responseBudgetMs, signal:request.signal});
   const empty = {schema:1, maintained:[], catalog:null, catalogError:ERROR, presentation:[]};
   const reply = (body, status=200) => Response.json(body, {status, headers:{'Cache-Control':'no-store'}});
@@ -97,7 +97,7 @@ export async function hubDiscoveryResponse(request, {catalogReader=readCatalog,
           while (next < candidates.length) {
             deadline.check(); const index = next++, {target, original} = candidates[index];
             const bound = await bindHubProjectDestination(target, initial, {signal,
-              visibilityReader:readVisibility, destinationReader, pagesBindingReader, env, decisionNow, check:deadline.check});
+              visibilityReader:readVisibility, destinationReader, pagesBindingReader, env, decisionNow, check:deadline.check, omitMissingDestination});
             if (bound) results[index] = maintainedDto(bound, original, target.playUrl);
           }
         }));
@@ -108,7 +108,7 @@ export async function hubDiscoveryResponse(request, {catalogReader=readCatalog,
     // Keep maintained independent of a failed shared source. Cap this lane so
     // a stalled catalog normally leaves time for the final authority read.
     const response = await deadline.run(signal => catalogResponse(new Request(request, {signal}), {
-      includeWeb:true, practiceOnly, reader:catalogReader, visibilityReader:readVisibility,
+      includeWeb:true, protocolVersion:3, practiceOnly, reader:catalogReader, visibilityReader:readVisibility,
       destinationReader, pagesBindingReader, env, decisionNow, responseBudgetMs:Math.min(8000, responseBudgetMs)}));
     let catalog = response.ok ? await deadline.run(() => response.json()) : null;
     let finalVisibility;

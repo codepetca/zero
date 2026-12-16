@@ -41,17 +41,60 @@ async function fixture(t, changes = {}) {
   await mkdir(path.join(template, 'extension/src'), {recursive: true});
   await mkdir(path.join(template, 'framework'), {recursive: true});
   await mkdir(path.join(template, 'sharing/harness'), {recursive: true});
+  await mkdir(path.join(template, 'website/content'), {recursive: true});
   const definition = {schema: 1, kitVersion: version, coreVersion: '0.1.1', publication: {status: 'local', repository: 'codepetca/zero', tag: `v${version}`},
     assets: {kit: {filename: filenames[0], label: 'Kit'}, starter: {filename: filenames[1], label: 'Starter'},
       extension: {filename: filenames[2], label: 'Extension'}, components: {filename: 'zero-components.zip', label: 'Components', publicationStatus: 'local'}}};
   const manifest = JSON.stringify({version, license: 'MIT'}), license = 'MIT License\nfixture notice\n', js = 'module.exports = 42;\n';
   await Promise.all(Object.entries({'release/published-installer.json':JSON.stringify(publicMac), 'release/kit.json': JSON.stringify(definition, null, 2) + '\n', 'extension/package.json': manifest,
     'extension/src/extension.js': js, [harnessSource]: harness, [sharingSource]: sharing, LICENSE: license, 'framework/pom.xml': '<artifactId>zero-core</artifactId>\n  <version>0.1.1</version>',
+    'website/content/project-templates.json': JSON.stringify({templates:[{id:'zero-starter', repository:'codepetca/zero-starter', repositoryId: 1418150992}]}),
     'README.md': changes.readme || '# Zero\n[Manual setup — complete kit ZIP 1.2.2](https://github.com/codepetca/zero/releases/download/v1.2.2/zero-bootstrap.zip)\nUnrelated source and learning changes stay.\n'})
     .map(([name, body]) => writeFile(path.join(template, name), body)));
   const bytes = [Buffer.from('reviewed kit bytes'), Buffer.from('reviewed starter bytes'), Buffer.from(zipSync({
     'extension/LICENSE.txt': Buffer.from(license), 'extension/src/extension.js': Buffer.from(js), 'extension/package.json': Buffer.from(manifest),
     [harnessMedia]: Buffer.from(harness), [sharingMedia]: Buffer.from(sharing)}))];
+  let portableManifest, portable, portableBytes;
+  const portableTag = `windows-portable-pilot-v${version}`;
+  if (changes.portable) {
+    const launcher = Buffer.concat([Buffer.from('fixture launcher'), bytes[0]]);
+    const build = {kitVersion:version, sourceRevision:sourceSha, sourceDirty:false,
+      toolDistribution:'vendor-downloads', kitSha256:digest(bytes[0]), launcherSha256:digest(launcher)};
+    portableBytes = zipSync({'Zero Portable/Zero.exe':launcher, 'Zero Portable/BUILD.json':Buffer.from(JSON.stringify(build))});
+    const filename = `Zero-${version}-windows-portable-pilot-staging-x64.zip`;
+    portable = {kitVersion:version, sourceRevision:sourceSha, kitSha256:digest(bytes[0]),
+      publication:{status:'published', tag:portableTag}, asset:{filename, size:portableBytes.length,
+        sha256:digest(portableBytes), url:`https://github.com/codepetca/zero/releases/download/${portableTag}/${filename}`}};
+    portableManifest = path.join(root, 'portable-candidate.json');
+    await writeFile(portableManifest, JSON.stringify(portable));
+  }
+  let bundleManifest, bundle, bundleBytes;
+  const bundleTag = `windows-portable-bundled-v${version}`;
+  if (changes.complete) {
+    const launcher = Buffer.concat([Buffer.from('fixture launcher'), bytes[0]]);
+    const java = Buffer.from('fixture java extension');
+    const pin = {version:'1.0.0', sha256:'e'.repeat(64)};
+    const runtimes = Object.fromEntries(['vscodium','jdk','node','git'].map(name => [name,pin]));
+    const build = {kitVersion:version,sourceRevision:sourceSha,kitSourceRevision:sourceSha,sourceDirty:false,
+      toolDistribution:'bundled',kitSha256:digest(bytes[0]),launcherSha256:digest(launcher),runtimes,
+      javaExtension:{size:java.length,sha256:digest(java)}};
+    bundleBytes = zipSync({
+      'Zero Portable/Zero.exe':launcher,
+      'Zero Portable/BUILD.json':Buffer.from(JSON.stringify(build)),
+      ...Object.fromEntries(Object.keys(runtimes).map(name => [`Zero Portable/tools/${name}/.zero-asset.sha256`,Buffer.from(pin.sha256)])),
+      'Zero Portable/tools/vscodium/resources/app/package.json':Buffer.from('{"version":"1.0.0"}'),
+      'Zero Portable/tools/vscodium/VSCodium.exe':Buffer.from('MZfixture editor'),
+      'Zero Portable/tools/java.vsix':java,
+    });
+    const filename = `Zero-${version}-windows-portable-bundled-x64.zip`;
+    bundle = {kitVersion:version,sourceRevision:sourceSha,kitSourceRevision:sourceSha,kitSha256:digest(bytes[0]),
+      publication:{status:'published',tag:bundleTag},asset:{filename,size:bundleBytes.length,sha256:digest(bundleBytes),
+        url:`https://github.com/codepetca/zero/releases/download/${bundleTag}/${filename}`}};
+    bundleManifest = path.join(root,'bundle-candidate.json');
+    await writeFile(bundleManifest,JSON.stringify(bundle));
+  }
+  const promotionDiff = 'README.md\nrelease/kit.json\n' + (changes.portable ? 'release/windows-portable-pilot.json\n' : '') +
+    (changes.complete ? 'release/windows-portable-bundle.json\n' : '');
   const receipt = {...definition, assets: Object.fromEntries(keys.map((key, i) => [key, {...definition.assets[key], size: bytes[i].length, sha256: digest(bytes[i])}]))};
   const release = {id: 7, tag_name: `v${version}`, target_commitish: sourceSha, draft: true, prerelease: false,
     html_url: 'https://github.com/codepetca/zero/releases/tag/untagged-fixture123', assets: filenames.map((name, i) => ({
@@ -91,7 +134,7 @@ async function fixture(t, changes = {}) {
         // On resumed public metadata, the exact candidate still has the original local definition.
         await writeFile(path.join(args[3], 'release/kit.json'), JSON.stringify(definition, null, 2) + '\n');
         return output('');}
-      if (args[0] === 'diff') return output(args.includes('--check') || args.includes('--') ? '' : 'README.md\nrelease/kit.json\n');
+      if (args[0] === 'diff') return output(args.includes('--check') || args.includes('--') ? '' : promotionDiff);
       if (args[0] === 'ls-tree') {
         const found=[];
         for (const name of args.slice(args.indexOf('--')+1)) {
@@ -118,6 +161,8 @@ async function fixture(t, changes = {}) {
         const endpoint = args[1].replace('repos/codepetca/zero/', '');
         if (endpoint === 'releases') return output([exists ? [release] : []]);
         if (endpoint === `git/ref/tags/v${version}`) return published ? output({object: {type: 'commit', sha: sourceSha}}) : notFound();
+        if (endpoint === `git/ref/tags/${bundleTag}` && bundle) return output({object:{type:'commit',sha:sourceSha}});
+        if (endpoint === `git/ref/tags/${portableTag}` && portable) return output({object:{type:'commit', sha:sourceSha}});
         if (endpoint.startsWith('git/ref/heads/')) return changes.branchExists ? output({object: {sha: head}}) : notFound();
         if (endpoint === `actions/runs/${runId}`) return output({id: Number(runId), path: '.github/workflows/release-review.yml'});
         if (endpoint === 'releases/7') {
@@ -135,6 +180,13 @@ async function fixture(t, changes = {}) {
         if (args[1] === 'list') return output(args.includes('pull_request') ? [{...prepared, event: 'pull_request', headSha: head}] : [prepared]);
         if (args[1] === 'download') {
           const destination = args[args.indexOf('--dir') + 1];
+          if (args[args.indexOf('--name') + 1] === `zero-${version}-project-new-${runId}`) {
+            if (changes.missingProjectNew) throw new Error('Project → New artifact unavailable.');
+            const greeting = {greetings:['Hello, Sam!', 'Hello, Ada!']};
+            await writeFile(path.join(destination, 'PROJECT-NEW.json'), JSON.stringify({repository:'codepetca/zero-starter',
+              commit:sha, tree:head, vsixSha256:changes.projectNewVsix || receipt.assets.extension.sha256, native:{...greeting, starter:'UI_READY'}, web:greeting}));
+            return output('');
+          }
           for (let i = 0; i < 3; i++) await writeFile(path.join(destination, filenames[i]), changes.corruptReview === i ? Buffer.from('corrupt') : bytes[i]);
           await writeFile(path.join(destination, 'release.json'), JSON.stringify(receipt));
           await writeFile(path.join(destination, 'SOURCE.txt'), changes.sourceReceipt || `Repository: codepetca/zero\nCommit: ${sourceSha}\nVersion: ${version}\nRun: ${runId}\n`);
@@ -146,7 +198,7 @@ async function fixture(t, changes = {}) {
       if (args[0] === 'pr') {
         if (args[1] === 'list') return output(changes.branchExists ? [{number: 8, url: 'https://github.com/codepetca/zero/pull/8', state: 'OPEN', headRefOid: head}] : []);
         if (args[1] === 'create') {createdPr = true; return output('https://github.com/codepetca/zero/pull/8\n');}
-        if (args[1] === 'diff') return output(changes.arbitraryDiff ? 'README.md\nrelease/kit.json\nextension/src/extension.js\n' : 'README.md\nrelease/kit.json\n');
+        if (args[1] === 'diff') return output(changes.arbitraryDiff ? 'README.md\nrelease/kit.json\nextension/src/extension.js\n' : promotionDiff);
         if (args[1] === 'view') return output(pr.state === 'MERGED' ? {...pr, mergeCommit: {oid: mergedSha}} : pr);
         if (args[1] === 'merge') {
           if (changes.deniedMerge) throw new Error('Merge denied by repository rules.');
@@ -165,11 +217,25 @@ async function fixture(t, changes = {}) {
     }
     throw new Error(`Unexpected mocked transport: ${command} ${args.join(' ')}`);
   };
-  const request = async url => {
+  let publicStarterReads = 0;
+  const request = async (url, options) => {
     requests.push(url);
+    const starter = 'https://api.github.com/repos/codepetca/zero-starter';
+    if (url === starter || url === starter + '/branches/main') {
+      assert.equal(options.redirect, 'error');
+      assert.equal(new Headers(options.headers).has('authorization'), false);
+      if (url === starter) return Response.json({id:1418150992, full_name:'codepetca/zero-starter', private:false, is_template:true, default_branch:'main'});
+      publicStarterReads++;
+      return Response.json({name:'main', commit:{sha:changes.projectNewMoves && publicStarterReads > 1 ? mergedSha : sha,
+        commit:{tree:{sha:changes.projectNewMoves === 'tree' && publicStarterReads > 1 ? mergedSha : head}}}});
+    }
+    if (url === bundle?.asset.url) return new Response(bundleBytes);
+    if (url === portable?.asset.url) return new Response(portableBytes);
+    if (portable && url.startsWith('https://zero.codepet.ca/downloads?')) {
+      return new Response(`<main><a href="${portable.asset.url}">Download Zero Portable ${version}</a>${bundle ? `<a href="${bundle.asset.url}">Complete ZIP ${version}</a>` : ''}</main>`);
+    }
     if (url.startsWith('https://zero.codepet.ca/')) {
-      const landing = new URL(url).pathname === '/';
-      return {status:changes.failedPage ? 503 : 200, url:(landing ? changes.landingRedirect : changes.choicesRedirect) || url,
+      return {status:changes.failedPage ? 503 : 200, url:changes.landingRedirect || url,
         text:async () => changes.choices ? changes.choices(macURL, windowsStoreURL) : changes.staleSite ?
           platformPage('https://old.example/old.dmg') + `<script>"${macURL}"</script>` : platformPage(changes.liveMac?.asset.url || macURL)};
     }
@@ -180,13 +246,16 @@ async function fixture(t, changes = {}) {
     return {status: changes.failedDownload ? 503 : 200,
       arrayBuffer: async () => changes.corruptPublic === i ? Buffer.from('corrupt') : bytes[i]};
   };
-  return {...environment, dependencies: {runner, fetch: request, log: value => logs.push(value), uuid: () => uuid,
+  return {...environment, portableManifest, bundleManifest, dependencies: {runner, fetch: request, log: value => logs.push(value), uuid: () => uuid,
     makeTemp: async () => {const folder = path.join(root, 'temporary'); await mkdir(folder); return folder;},
     now: () => clock, sleep: async ms => {clock += ms;}, preparationTimeout: 30, ciTimeout: 30, liveTimeout: 30, pollInterval: 10}};
 }
 
 test('arguments require one version and keep verification read-only', () => {
   assert.deepEqual(parseArguments(['--version', version, '--run-id', runId]), {version, runId});
+  assert.throws(()=>parseArguments(['--version',version,'--portable-bundle-manifest','candidate.json']));
+  assert.deepEqual(parseArguments(['--version',version,'--run-id',runId,'--portable-bundle-manifest','candidate.json']),
+    {version,runId,bundleManifest:'candidate.json'});
   for (const args of [[], ['--version', 'v1.2.3'], ['--version', version, '--run-id', 'x'], ['--version', version, '--verify-only', '--run-id', runId], ['--version', version, '--force']]) assert.throws(() => parseArguments(args));
 });
 
@@ -207,6 +276,32 @@ test('full bounded lifecycle dispatches exact main, publishes three exact files,
   assert.ok(f.logs.some(value => value.includes(result.prUrl)));
 });
 
+test('a kit promotion after the matching Mac release requires and promotes a verified Portable manifest', async t => {
+  const advanced = structuredClone(publicMac);
+  advanced.kitVersion = version;
+  advanced.publication.tag = `setup-v${version}`;
+  advanced.asset.filename = `Zero-${version}-macos.dmg`;
+  advanced.asset.url = `https://github.com/codepetca/zero/releases/download/setup-v${version}/${advanced.asset.filename}`;
+  const options = {liveMac:advanced, modify:({template}) =>
+    writeFile(path.join(template, 'release/published-installer.json'), JSON.stringify(advanced))};
+  const withoutPortable = await fixture(t, options);
+  await assert.rejects(publishZero({version, runId}, withoutPortable.dependencies), /publish the verified windows portable/i);
+  assert.ok(!withoutPortable.calls.some(call => call.args[0] === 'release'));
+
+  const withPortable = await fixture(t, {...options, portable:true});
+  const result = await publishZero({version, runId, portableManifest:withPortable.portableManifest}, withPortable.dependencies);
+  assert.equal(result.phase, 'verified');
+  assert.ok(withPortable.calls.some(call => call.args.includes('release/windows-portable-pilot.json')));
+  assert.ok(withPortable.requests.some(url => url.startsWith('https://zero.codepet.ca/downloads?')));
+});
+
+test('the coordinated publisher promotes and verifies both Portable manifests', async t => {
+  const f = await fixture(t, {portable:true,complete:true});
+  const result = await publishZero({version,runId,portableManifest:f.portableManifest,
+    bundleManifest:f.bundleManifest},f.dependencies);
+  assert.equal(result.phase,'verified');
+  assert.ok(f.calls.some(call=>call.args.includes('release/windows-portable-bundle.json')));
+});
 for (const stale of [true,false]) test(`Mac promotion during kit publication ${stale ? 'rejects stale live platform bytes' : 'uses the fetched promoted target'}`,async t=>{
   const newBytes=Buffer.from('new independently promoted Mac installer');
   const advanced=structuredClone(publicMac);
@@ -275,10 +370,11 @@ test('verify-only verifies public manual-kit assets and current Mac/Store pages 
   assert.equal((await publishZero({version,verifyOnly:true},f.dependencies)).phase,'verified');
   assert.ok(!f.calls.some(call => call.command === 'gh' && ['workflow','release','pr'].includes(call.args[0])));
   assert.ok(!f.calls.some(call => call.args.includes('PATCH') || ['push','-c','add','worktree'].includes(call.args[0])));
-  assert.equal(f.requests.length,6);
+  assert.equal(f.requests.length,5);
   assert.equal(f.requests.filter(url => url === macURL).length,1);
   assert.equal(f.requests.filter(url => url === f.release.assets[0].browser_download_url).length,1);
-  assert.ok(f.requests.some(url => new URL(url).pathname === '/downloads'));
+  assert.ok(f.requests.some(url => new URL(url).pathname === '/'));
+  assert.ok(!f.requests.some(url => new URL(url).pathname === '/downloads'));
 });
 
 test('verify-only rejects the current unpublished candidate without mutation',async t=>{
@@ -350,7 +446,7 @@ for (const redirect of ['https://evil.example/','https://zero.codepet.ca/hub']) 
   test(`live landing rejects redirect to ${redirect}`,async t=>{
     const f=await fixture(t,{existing:true,published:true,promoted:true,landingRedirect:redirect});
     await assert.rejects(publishZero({version,verifyOnly:true},f.dependencies),/redirected outside/);
-    assert.ok(!f.requests.some(url=>new URL(url).pathname==='/downloads'));
+    assert.ok(!f.requests.includes(macURL));
   });
 }
 for (const [label,changes,pattern] of [
@@ -365,8 +461,8 @@ for (const [label,changes,pattern] of [
   ['data attribute instead of href',{choices:()=>`<section id="downloads"><a data-href="${macURL}">Mac</a><a href="${windowsStoreURL}">Windows</a></section>`},/exactly the Mac and Microsoft Store choices/],
   ['links outside downloads',{choices:()=>platformPage().replace('id="downloads"','data-id="downloads"')},/one downloads section/],
   ['missing section',{choices:()=>'<p>No downloads</p>'},/one downloads section/],
-  ['downloads redirect',{choicesRedirect:'https://evil.example/downloads'},/redirected outside/],
-  ['wrong same-site page',{choicesRedirect:'https://zero.codepet.ca/learn'},/redirected outside/],
+  ['downloads redirect',{landingRedirect:'https://evil.example/downloads'},/redirected outside/],
+  ['wrong same-site page',{landingRedirect:'https://zero.codepet.ca/downloads'},/redirected outside/],
   ['unavailable page',{failedPage:true},/platform downloads unavailable/],
   ['corrupt Mac bytes',{corruptMac:true},/SHA256 drift/],
   ['unavailable Mac bytes',{failedMac:true},/Public asset download failed/]
@@ -589,4 +685,25 @@ test('scoped skips require the matching successful scope and aggregate from the 
     assert.throws(()=>verifyChecks(pr([scope,skipped,item(workflow,gate,'FAILURE')]),[run],head),/did not succeed/);
     assert.throws(()=>verifyChecks(pr([scope,item(workflow,'other','SKIPPED'),aggregate]),[run],head),/did not succeed/);
   }
+});
+
+test('publication stops for missing or mismatched Project → New evidence', async t => {
+  for (const changes of [{missingProjectNew:true}, {projectNewVsix:'f'.repeat(64)}]) {
+    const f = await fixture(t, changes);
+    await assert.rejects(publishZero({version, runId}, f.dependencies), /Project → New artifact unavailable|different VSIX/);
+    assert.equal(f.calls.some(call => call.args.includes('draft=false') || call.args[0] === 'release'), false);
+  }
+});
+
+test('publication rechecks public starter main after uploading draft assets', async t => {
+  const f = await fixture(t, {projectNewMoves:'tree'});
+  await assert.rejects(publishZero({version, runId}, f.dependencies), /starter content changed after the Project → New release check/);
+  assert.ok(f.calls.some(call => call.args[0] === 'release' && call.args[1] === 'create'));
+  assert.equal(f.calls.some(call => call.args.includes('draft=false')), false);
+});
+
+test('publication accepts a moved starter commit with the same tested tree', async t => {
+  const f = await fixture(t, {existing:true, projectNewMoves:'commit'});
+  assert.equal((await publishZero({version, runId}, f.dependencies)).phase, 'verified');
+  assert.ok(f.calls.some(call => call.args.includes('draft=false')));
 });

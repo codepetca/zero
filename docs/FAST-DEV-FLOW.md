@@ -30,11 +30,13 @@ scope job fails the final gate. Mixed changes select the union.
 | Explicit Start Page/sidebar render/style/control files and tests, design/playground | Broad extension/setup/design/kit contract suite |
 | Shared control CSS and design tokens/adapters/preparation | Source contract suite and website |
 | Website app/components/styles/tests/public/content and explicit package/build configuration | Website |
-| Strict local-to-published kit metadata promotion with unchanged version and asset identity | Source release guards and website |
+| Strict local-to-published kit metadata promotion with unchanged version and asset identity, plus matching Windows Portable publication metadata when present | Source release guards and website |
+| A Windows preview and matching manual ZIP promoted to the unchanged, already-published kit version | Source release guards and website |
 | The exact CI scope implementation/test files accompanying a strict verified kit publication promotion | Source suite, including always-running real-Git selection/gate contracts, and website |
 | Website libraries/scripts, shared curriculum metadata, framework, starter, teaching, export/Publish/auth, installer/profile/release, manifests, workflow changes and any unknown input | Full existing matrix |
 
 A kit promotion is recognized only from committed before/after manifests with canonical URLs, hashes and sizes; mixed changes still select the union. Published kit assets are never rebuilt.
+The source release guard verifies the public kit and Portable tags, archive checksum and embedded kit bytes when Portable metadata advances.
 Only a strict verified publication promotion can carry a narrow correction to
 `scripts/ci-scope.mjs` and `scripts/ci-scope.test.mjs`, which do not ship in a runtime.
 Standalone classifier changes, caller workflows, gate implementation/tests,
@@ -87,6 +89,12 @@ It never caches exported builds, lock state, logs or credentials. The existing
 exporter still verifies its artifact/distribution inventory. Cache misses use
 normal downloads; cache service failure does not omit verification.
 
+The generated browser POM pins GWT's transitive Eclipse and OSGi dependencies
+to the reviewed compiler versions. Current WebFX fixtures and updated Coin Game
+projects use the same Maven resolution as student builds. The original 0.5.91
+Coin Game can use its historical CI metadata fixture only when the installed
+editor accepts that exact saved builder.
+
 ## Run and verify
 
 ```sh
@@ -105,7 +113,7 @@ For an explicit full run on a selected ref, dispatch **Release checks and
 preparation** (supply its exact current kit version), **Windows launcher checks**
 and **Browser export compatibility** from Actions. Every manual dispatch selects
 all lanes; release preparation retains its existing version/immutable-asset rules
-and does not publish. PR checks are scoped automatically; no manual skip flags
+and does not publish. Manual preparation also retains the [matching Windows Portable ZIP](RELEASING.md#windows-portable-school-pilot). PR checks are scoped automatically; no manual skip flags
 are provided.
 
 PR173's browser install took382seconds. Treat that as one baseline observation;

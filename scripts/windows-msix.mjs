@@ -1,5 +1,7 @@
 import {createHash} from 'node:crypto';
 import {unzipSync} from 'fflate';
+import {msixVersion} from './windows-msix-version.mjs';
+export {msixVersion};
 
 export const feasibilityIdentity = Object.freeze({
   name:'Zero.MsixFeasibility', publisher:'CN=Zero MSIX Feasibility',
@@ -17,24 +19,14 @@ export const msixLogos = Object.freeze({
 });
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
-export function msixVersion(version) {
-  if (typeof version !== 'string' || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version) ||
-      version.split('.').some(value => Number(value) > 65534) || Number(version.split('.')[0]) > 65533) throw new Error('Store mapping requires a major between 0 and 65533 and minor/patch between 0 and 65534');
-  // The mapped version is also used by .NET AssemblyVersion (max65534).
-  // Store major must be positive, even while Zero uses 0.x versions. Offset
-  // every major consistently so 0.x -> 1.x and 1.x -> 2.x remain monotonic.
-  // The fourth component is reserved for the Store and must be zero.
-  const [major, minor, patch] = version.split('.').map(Number);
-  return `${major + 1}.${minor}.${patch}.0`;
-}
-
 export function msixManifest(version, identity = feasibilityIdentity) {
   const description = 'Build Java apps and games, practice GitHub workflows, learn to read documentation, and publish your work to the web.';
   return `<?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+ xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
- IgnorableNamespaces="uap rescap">
+ IgnorableNamespaces="uap uap3 rescap">
  <Identity Name="${identity.name}" Publisher="${identity.publisher}" Version="${msixVersion(version)}" ProcessorArchitecture="x64" />
  <Properties>
   <DisplayName>${identity.displayName}</DisplayName>
@@ -48,6 +40,7 @@ export function msixManifest(version, identity = feasibilityIdentity) {
   <Application Id="${identity.applicationId}" Executable="Zero.exe" EntryPoint="Windows.FullTrustApplication">
    <uap:VisualElements DisplayName="${identity.displayName}" Description="${description}"
     BackgroundColor="transparent" Square150x150Logo="Assets\\Square150x150Logo.png" Square44x44Logo="Assets\\Square44x44Logo.png" />
+   <Extensions><uap3:Extension Category="windows.protocol"><uap3:Protocol Name="zero-studio" Parameters="--protocol &quot;%1&quot;" /></uap3:Extension></Extensions>
   </Application>
  </Applications>
  <Capabilities><rescap:Capability Name="runFullTrust" /></Capabilities>

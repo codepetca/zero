@@ -16,6 +16,16 @@ function currentOwner(request, metadata) {
   if (!metadata || metadata.id !== request.repository.id || metadata.ownerId !== request.requester.githubId || metadata.visibility !== 'public' || metadata.ownerType !== 'User') throw new Error('Repository ownership/visibility changed; deliberate migration required');
 }
 
+function requireCompatibleLibraryNamespace(state, identity, version) {
+  if (identity.kind !== 'library') return;
+  const versionLine = candidate => candidate.split('.').slice(0, 2).join('.');
+  const line = versionLine(version);
+  if (Object.values(state.releases).some(({release}) => release.id === identity.id &&
+      versionLine(release.version) === line && release.namespace !== identity.namespace)) {
+    throw Object.assign(new Error('Java package changes require a new major or minor version'), {kind:'source-failure'});
+  }
+}
+
 function changeAvailability(state, key, status) {
   if (state.releases[key]?.delivery !== 'ready') throw new Error('Only delivery-ready releases have public availability');
   const previous = state.availability.filter(event => event.key === key).at(-1);
@@ -31,7 +41,8 @@ export class PublicationService {
     this.beforeAccept=beforeAccept;
   }
   async publish({requestId, evidence, artifacts, components, adoption}) {
-    const record = (await this.registry.read()).state.requests[requestId];
+    const {state} = await this.registry.read();
+    const record = state.requests[requestId];
     if (!record) throw new Error('Unknown request');
     if (record.status === 'cancelled') throw new Error('Request cancelled');
     if (record.releaseKey) return this.deliver(record.releaseKey);
@@ -46,7 +57,8 @@ export class PublicationService {
     if ((adoption===undefined?undefined:digest(adoption)) !== evidence.adoptionDigest) throw new Error('Adoption observation is not bound to trusted evidence');
     if (components && evidence.componentsDigest !== digest(components)) throw new Error('Generated component metadata is not bound to trusted evidence');
     if (!artifacts || typeof artifacts !== 'object' || Array.isArray(artifacts)) throw new Error('Trusted artifacts required');
-    const ident = contracts.identity(request.kind, request.repository.id, request.slug);
+    const ident = contracts.identity(request.kind, request.repository.id, request.slug, request.descriptor.namespaceFormat);
+    requireCompatibleLibraryNamespace(state, ident, request.version);
     const required = request.kind === 'library' ? ['jar', 'sources', 'pom'] : ['zip'];
     if (required.some(kind => !artifacts[kind])) throw new Error('Required artifact missing');
     const manifest = {}, staged = {};
@@ -69,12 +81,13 @@ export class PublicationService {
     currentOwner(request, metadata);
     const descriptor = request.descriptor;
     const release = {
-      schema: 1, kind: ident.kind, id: ident.id, slug: ident.slug, version: request.version,
+      schema: descriptor.schema === 2 && request.kind === 'library' ? 2 : 1, kind: ident.kind, id: ident.id, slug: ident.slug, version: request.version,
       title: descriptor.title, description: descriptor.description, license: descriptor.license,
       repository: contracts.validateRepository(Object.fromEntries(['id','ownerId','owner','name','url'].map(key => [key, metadata[key]]))),
       contributor: {githubId:request.requester.githubId,login:metadata.owner}, source: {commit: request.commit, folder: request.folder, sha256: request.sourceDigest},
       policyRevision: request.policyRevision, status: 'available', artifacts: manifest,
       ...(request.web?{web:structuredClone(request.web)}:{}),
+      ...(request.kind === 'library' && descriptor.schema === 2 ? {coreRequirement:structuredClone(descriptor.coreRequirement),coreBuild:structuredClone(evidence.coreBuild)} : {}),
       ...(request.kind === 'library' ? {namespace: ident.namespace, coordinate: {...ident.coordinate, version: request.version}, libraryKind: descriptor.libraryKind, ...(components ? {components} : {})} : {controls: descriptor.controls})
     };
     contracts.validateRelease(release, {artifactOrigin: this.artifactOrigin});
@@ -88,6 +101,7 @@ export class PublicationService {
       const existing = state.releases[key];
       if (existing && (existing.requestId !== requestId || canonical(stableRelease(existing.release)) !== canonical(stableRelease(release)) || canonical(existing.adoption??null)!==canonical(adoption??null))) throw Object.assign(new Error('Immutable version conflict; use a new version'),{kind:'source-failure'});
       if (!existing) {
+        requireCompatibleLibraryNamespace(state, ident, request.version);
         state.items[ident.id] = {kind: ident.kind, slug: ident.slug, repositoryId: request.repository.id, contributorId: request.requester.githubId, folder: request.folder};
         state.releases[key] = {requestId, release, staged, delivery: 'pending', evidenceDigest: digest(evidence), ...(adoption?{adoption}:{})};
         // Reserve generated-catalog capacity for pending deliveries too. A
@@ -192,17 +206,19 @@ export class PublicationService {
       const {state, revision} = await this.registry.read();
       const catalog = generateCatalog(state, {artifactOrigin: this.artifactOrigin});
       const bytes = Buffer.from(canonical(catalog) + '\n');
-      const objectPath = `catalog/snapshots/${digest(bytes)}.json`;
+      const sha256 = digest(bytes);
+      const objectPath = `catalog/snapshots/${sha256}.json`;
       await this.storage.putImmutable(objectPath, bytes);
-      await this.storage.verify(objectPath, {size: bytes.length, sha256: digest(bytes)});
-      // Pointer is part of the same CAS ledger. An older builder cannot advance
-      // it after a release/withdrawal committed on a newer revision.
-      const next = structuredClone(state);
       const pointer = {path: objectPath, url: this.artifactOrigin + '/' + objectPath, revision: catalog.revision, sequence: state.sequence};
       if (state.catalog?.path === objectPath) {
+        // putImmutable already verifies the stored bytes, including on a retry.
         if (this.publishCatalog) await this.publishCatalog(pointer, bytes, revision);
         return catalog;
       }
+      await this.storage.verify(objectPath, {size: bytes.length, sha256});
+      // Pointer is part of the same CAS ledger. An older builder cannot advance
+      // it after a release/withdrawal committed on a newer revision.
+      const next = structuredClone(state);
       next.catalog = pointer;
       next.sequence++;
       if (await this.registry.compareAndSwap(revision, next)) {

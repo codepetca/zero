@@ -1,10 +1,15 @@
 'use strict';
 const fs=require('node:fs/promises');const {constants}=require('node:fs');const path=require('node:path');const {randomUUID}=require('node:crypto');
 const {validateGamePreview,MAX_BYTES}=require('./game-preview');
+const {isCompleteMitLicense}=require('./library-license');
 const {readProjectModel,ordinaryEntries}=require('../project-explorer-model');
 const {SLUG: PRACTICE_SLUG,isTutorialPractice,practiceCatalogUrl}=require('./tutorial-practice');
 const core=require('../core');const {assertShareable,assertOriginalProject,assertContributionProject,tutorialMarker}=require('../lesson-projects');const c=require('./contracts');const authoring=require('./authoring');const checks=require('./local-check');const consumer=require('./consumer');const ownedLibrary=require('./owned-library');const {createGitHubReader}=require('./github');const {parseXml,single,value}=require('../project-pom');
 const fail=message=>{throw new Error(message);};
+const LEGACY_CATALOG = 'https://zero.codepet.ca/api/sharing/catalog/web';
+const PREVIOUS_CATALOG = 'https://zero.codepet.ca/api/sharing/catalog/v2';
+const CURRENT_CATALOG = 'https://zero.codepet.ca/api/sharing/catalog/v3';
+
 const escape=text=>text.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 function assertSaved(vscode,root) {if((vscode.workspace.textDocuments||[]).some(d=>d.isDirty&&d.uri?.fsPath&&(d.uri.fsPath===root||d.uri.fsPath.startsWith(root+path.sep))))fail('Save your project files before reviewing this action.');}
 function trusted(vscode){if(vscode.workspace.isTrusted===false)fail('Trust your own project before editing or running its Java code.');}
@@ -64,7 +69,8 @@ function createSharingEditor(vscode,host,options={}) {
   // activation instead of silently falling back to an accepted bundled origin.
   return configuration.get(key,undefined)??bundledValue??fallback;
  }
- const settings=()=>({catalogUrl:operatorSetting('sharingCatalogUrl',bundled.catalogUrl,'https://zero.codepet.ca/api/sharing/catalog/web'),artifactOrigin:operatorSetting('sharingArtifactOrigin',bundled.artifactOrigin,'')});
+ const bundledCatalog = [LEGACY_CATALOG, PREVIOUS_CATALOG].includes(bundled.catalogUrl) ? CURRENT_CATALOG : bundled.catalogUrl;
+ const settings=()=>({catalogUrl:operatorSetting('sharingCatalogUrl',bundledCatalog,CURRENT_CATALOG),artifactOrigin:operatorSetting('sharingArtifactOrigin',bundled.artifactOrigin,'')});
  const catalogSettings=practice=>{const configured=settings();return practice?{...configured,catalogUrl:practiceCatalogUrl(configured.catalogUrl)}:configured;};
  const practiceDetail=descriptor=>isTutorialPractice(descriptor)?'Tutorial practice · copied CreditsBadge exercise. Listed separately from original contributions.\n':'';
  async function current(root){if(await host.project()!==root)fail('The project changed during review. Prepare this action again.');assertSaved(vscode,root);}
@@ -94,7 +100,8 @@ function createSharingEditor(vscode,host,options={}) {
   else {
    let contextCatalog,catalogError;try{contextCatalog=await api.consumer.loadCatalog(catalogSettings(lib.slug===PRACTICE_SLUG),{fetcher:options.fetcher});}catch(error){catalogError=error;}
    const release=contextCatalog?.catalog.releases.find(item=>item.kind==='library'&&item.id===lib.id&&item.version===lib.version);
-   const lines=[lib.title,'Active mode: Published dependency',`Active version: ${lib.version}`,'',`Namespace: ${lib.namespace}`,''];
+   const lines=[lib.title,'Active mode: Published dependency',`Active version: ${lib.version}`,''];
+   if(release?.namespace)lines.push(`Namespace: ${release.namespace}`,'');
    if(release?.status==='withdrawn')lines.push('Release status: Withdrawn from new installs. This project retains the exact version.','');
    if(catalogError)lines.push('The published catalog is unavailable. No import or API example is shown.',`Reason: ${catalogError.message}`);
    else if(!release)lines.push('Exact active release metadata is unavailable in the current catalog. No import or API example is shown.');
@@ -152,9 +159,10 @@ function createSharingEditor(vscode,host,options={}) {
   const version=await input('Library version','0.1.0',c.validateVersion);if(!version)return;
   const license=await input('Library license','MIT');if(!license)return;
   const core=require('../core-contract'),record=await core.readProjectCore(root);
-  const coreFields=record?{coreRequirement:{minVersion:record.coordinate.version,maxExclusive:`0.${Number(record.coordinate.version.split('.')[1])+1}.0`},coreInput:{version:record.coordinate.version,sourceSha256:record.sourceSha256}}:{};
+  // The published tutorial still owns the original saved browser builder.
+  const coreFields=record?{...(slug===PRACTICE_SLUG?{}:{namespaceFormat:'lib'}),coreRequirement:{minVersion:record.coordinate.version,maxExclusive:`0.${Number(record.coordinate.version.split('.')[1])+1}.0`},coreInput:{version:record.coordinate.version,sourceSha256:record.sourceSha256}}:{};
   const descriptor=c.validateDescriptor({schema:record?2:1,kind:'library',slug,version,title,description,license,libraryKind:kind.kind,...coreFields});
-  const sources=picked.map(p=>p.path),edits=await importEdits(root,sources,c.identity('library',resolved.repository.id,slug).namespace);
+  const sources=picked.map(p=>p.path),edits=await importEdits(root,sources,c.identity('library',resolved.repository.id,slug,descriptor.namespaceFormat).namespace);
   const plan=await api.authoring.previewExtraction(root,{repository:resolved.repository,descriptor,sources,edits});
   const ignored=await authoring.read(root,'.gitignore',true),line='.zero-sharing-recovery/';
   if(!ignored?.split(/\r?\n/).includes(line))plan.changes.push({path:'.gitignore',before:ignored,after:(ignored||'')+((ignored&&!ignored.endsWith('\n'))?'\n':'')+line+'\n'});
@@ -244,6 +252,13 @@ function createSharingEditor(vscode,host,options={}) {
   let selectedLibrary;if(kind==='library'){selectedLibrary=await pickLibrary(root,context);if(!selectedLibrary)return;folder=selectedLibrary.folder;filename=`${folder}/zero-library.json`;descriptor=selectedLibrary.descriptor;}else descriptor=await gameDescriptor(root,creation);
   if(!descriptor)return;
   await assertContributionProject(root,descriptor);
+  async function checkLibraryLicense() {
+   if(kind!=='library'||descriptor.schema!==2)return;
+   const filename=`${folder}/LICENSE`;
+   const license=await authoring.read(root,filename,true);
+   if(descriptor.license!=='MIT'||!isCompleteMitLicense(license))fail(`To share this library, set its sharing license to MIT and provide the complete MIT license with a copyright line in ${filename}. Only do this if you have the right to license the contribution under MIT. The project LICENSE is unchanged.`);
+  }
+  await checkLibraryLicense();
   if(kind==='game'&&!descriptor.preview){const preview=await gameScreenshot(root);if(!preview)return;descriptor={...descriptor,preview};if(await saveDescriptor(root,filename,descriptor)===false)return;}
   if(!creation.created) {
    const requestedVersion=await input('Sharing version',descriptor.version,c.validateVersion);if(!requestedVersion)return;
@@ -270,6 +285,7 @@ function createSharingEditor(vscode,host,options={}) {
   async function prepare() {
    trusted(vscode);await current(root);if(selectedLibrary)await selectedStillCurrent(root,selectedLibrary,context);
    if((await api.git(root,['status','--porcelain','-z'])).length)fail('Commit & push your changes before sharing this version.');
+   await checkLibraryLicense();
    const resolved=await freshRepository(),commit=(await api.git(root,['rev-parse','HEAD'])).trim();
    if(!/^[a-f0-9]{40}$/.test(commit))fail('Commit & push your first version before sharing.');
    const saved=c.validateDescriptor(JSON.parse(await authoring.read(root,filename)));
@@ -294,20 +310,20 @@ function createSharingEditor(vscode,host,options={}) {
    await afterHandoff(before.ticket);
   }
   let prepared=await prepare();
-  if(kind==='game'&&!prepared.web&&host.publishForSharing) {
-   const choice=await vscode.window.showQuickPick([{label:'Publish app and continue',action:'publish',description:'Include a playable app with this source snapshot'},{label:'Share source only',action:'source',description:'Students can download the game project'}],{title:'Include a playable app?'});
-   if(!choice){report('Share paused · choose Share game to continue');return;}
-   if(choice.action==='publish') {
-    trusted(vscode);await current(root);await host.auth.assertCurrent(prepared.resolved.ticket);
-    const published=await host.publishForSharing(root);
-    if(published?.status!=='live'){report('Share paused · Publish app, then Share game');return;}
-    await afterHandoff(prepared.resolved.ticket);
-    prepared=await prepare();
-    if(!prepared.web)fail('The published app could not be verified for this exact source revision. Publish app, then Share game again.');
-   }else if(choice.action!=='source')return;
+  if(kind==='game'&&!prepared.web) {
+   // ZeroHub games must be playable: share only a revision with a verified app.
+   if(!host.publishForSharing)fail('Publish app for this version, then Share game again.');
+   const choice=await vscode.window.showQuickPick([{label:'Publish app and continue',action:'publish',description:'ZeroHub games include a playable app'}],{title:'Publish app before sharing'});
+   if(choice?.action!=='publish'){report('Share paused · Publish app, then Share game');return;}
+   trusted(vscode);await current(root);await host.auth.assertCurrent(prepared.resolved.ticket);
+   const published=await host.publishForSharing(root);
+   if(published?.status!=='live'){report('Share paused · Publish app, then Share game');return;}
+   await afterHandoff(prepared.resolved.ticket);
+   prepared=await prepare();
+   if(!prepared.web)fail('The published app could not be verified for this exact source revision. Publish app, then Share game again.');
   }
   const {resolved,commit,request,web}=prepared;
-  const webDetail=kind==='game' ? web ? `\nPlay latest: ${web.url}\nThe student-hosted live app can update; the source snapshot stays at this version.` : '\nSource only.' : '';
+  const webDetail=kind==='game'&&web ? `\nPlay latest: ${web.url}\nThe student-hosted live app can update; the source snapshot stays at this version.` : '';
   const approved=await vscode.window.showInformationMessage(`Open the ${isTutorialPractice(descriptor)?'practice library':kind} publication form?`,{modal:true,detail:`${practiceDetail(descriptor)}${descriptor.title} ${descriptor.version}\n${resolved.repository.url}\nRevision ${commit}\nFolder ${folder}\nGitHub: ${resolved.requester.login}${webDetail}\n\nReview and submit on GitHub. Uncommitted files are excluded.`},'Open GitHub form');if(approved!=='Open GitHub form')return;
   trusted(vscode);await current(root);if(selectedLibrary)await selectedStillCurrent(root,selectedLibrary,context);await assertContributionProject(root,descriptor);await host.auth.assertCurrent(resolved.ticket);
   if((await api.git(root,['rev-parse','HEAD'])).trim()!==commit||(await api.git(root,['status','--porcelain','-z'])).length)fail('The committed revision or files changed during review. Share again.');
@@ -378,7 +394,7 @@ function createSharingEditor(vscode,host,options={}) {
  const commands={
   'zero.editSharingDetails':()=>busy(editDetails),'zero.recoverLibraryChange':()=>busy(recovery),'zero.extractLibrary':()=>busy(extract),'zero.checkLibrary':context=>busy(()=>check(context)),'zero.switchLibraryMode':context=>busy(()=>mode(context)),'zero.shareLibrary':context=>busy(()=>share('library',context)),'zero.libraryReference':context=>busy(()=>libraryReference(context)),'zero.copyLibraryImports':context=>busy(()=>libraryReference(context,{copy:true})),'zero.shareGame':()=>busy(()=>share('game')),
   'zero.browseHub':()=>busy(()=>browse('library')),'zero.browseTutorialPractice':()=>busy(()=>browse('library',true)),'zero.browseGames':()=>busy(()=>browse('game')),'zero.openProject':()=>busy(()=>browse('game')),
-  'zero.sharingActions':()=>busy(async()=>{const picked=await vscode.window.showQuickPick([{label:'Browse libraries',command:'zero.browseHub'},{label:'Browse tutorial practice',command:'zero.browseTutorialPractice'},{label:'Browse games / Open project',command:'zero.browseGames'},{label:'Extract library',command:'zero.extractLibrary'},{label:'Check library',command:'zero.checkLibrary'},{label:'Share library',command:'zero.shareLibrary'},{label:'Share game',command:'zero.shareGame'},{label:'Develop local / Use published library',command:'zero.switchLibraryMode'},{label:'Recover a library change',command:'zero.recoverLibraryChange'},{label:'Edit sharing details',command:'zero.editSharingDetails'}],{title:'Libraries and games'});if(picked){const selected={'zero.browseHub':actions.browseHub,'zero.browseTutorialPractice':actions.browsePractice,'zero.browseGames':actions.browseGames,'zero.extractLibrary':extract,'zero.checkLibrary':check,'zero.shareLibrary':actions.shareLibrary,'zero.shareGame':actions.shareGame,'zero.switchLibraryMode':mode,'zero.recoverLibraryChange':recovery,'zero.editSharingDetails':editDetails}[picked.command];if(selected)await selected();}})
+  'zero.sharingActions':()=>busy(async()=>{const picked=await vscode.window.showQuickPick([{label:'Browse libraries',command:'zero.browseHub'},{label:'Browse tutorial practice',command:'zero.browseTutorialPractice'},{label:'Browse games / Open project',command:'zero.browseGames'},{label:'Extract library',command:'zero.extractLibrary'},{label:'Check library',command:'zero.checkLibrary'},{label:'Share library',command:'zero.shareLibrary'},{label:'Develop local / Use published library',command:'zero.switchLibraryMode'},{label:'Recover a library change',command:'zero.recoverLibraryChange'},{label:'Edit sharing details',command:'zero.editSharingDetails'}],{title:'Libraries and games'});if(picked){const selected={'zero.browseHub':actions.browseHub,'zero.browseTutorialPractice':actions.browsePractice,'zero.browseGames':actions.browseGames,'zero.extractLibrary':extract,'zero.checkLibrary':check,'zero.shareLibrary':actions.shareLibrary,'zero.shareGame':actions.shareGame,'zero.switchLibraryMode':mode,'zero.recoverLibraryChange':recovery,'zero.editSharingDetails':editDetails}[picked.command];if(selected)await selected();}})
  };
  return {commands,importEdits,disposables:[diagnostics,referenceLifetime].filter(Boolean)};
 }

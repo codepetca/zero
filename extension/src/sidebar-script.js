@@ -51,7 +51,7 @@ function sidebarClient() {
     const button = event.target.closest('button[data-command]');
     if (button && !button.disabled && button.getAttribute('aria-disabled') !== 'true') {
       for (const config of menus) if (menuElement(config)?.contains(button)) closeMenu(config,true);
-      api.postMessage({command:button.dataset.command,...(button.dataset.command==='zero.commitChanges'?{commitMessage:document.getElementById('commit-message')?.value || ''}:{}),...(button.dataset.recovery?{recovery:button.dataset.recovery}:{}),...(button.dataset.syncScope?{syncScope:button.dataset.syncScope}:{}),...(button.dataset.branchChoice?{branchChoice:button.dataset.branchChoice}:{})});
+      api.postMessage({command:button.dataset.command,...(button.dataset.repairToken?{repairToken:button.dataset.repairToken}:{}),...(button.dataset.publishToken?{publishToken:button.dataset.publishToken}:{}),...(button.dataset.command==='zero.commitChanges'?{commitMessage:document.getElementById('commit-message')?.value || ''}:{}),...(button.dataset.recovery?{recovery:button.dataset.recovery}:{}),...(button.dataset.syncScope?{syncScope:button.dataset.syncScope}:{}),...(button.dataset.branchChoice?{branchChoice:button.dataset.branchChoice}:{})});
     }
   });
   document.addEventListener('keydown', event => {
@@ -121,11 +121,23 @@ function sidebarClient() {
       const publishingProgress=document.getElementById('publishing-progress'),progressMarkup=message.publishingProgress || '';
       if(publishingProgress.dataset.content!==progressMarkup){publishingProgress.innerHTML=progressMarkup;publishingProgress.dataset.content=progressMarkup;}
       const recovery = document.getElementById('recovery');
-      recovery.hidden = !message.failed;
-      if (!message.failed) recovery.replaceChildren();
-      if (message.failed && !recovery.childElementCount) for (const label of ['Problems','Output']) {
-        const button=document.createElement('button'); button.className='link'; button.dataset.command='zero.show'+label; button.textContent='Show '+label; recovery.append(button);
+      const actions = [message.recoveryAction,message.recoveryAction?.secondary].filter(Boolean);
+      const recoveryMode = actions.map(action=>`${action.command}:${action.repairToken || action.publishToken || ''}`).join('|');
+      if (recovery.dataset.mode !== recoveryMode) {
+        const actionHadFocus = recovery.contains(document.activeElement);
+        recovery.dataset.mode = recoveryMode;recovery.replaceChildren();
+        for (const action of actions) {
+          const button = document.createElement('button');
+          button.className = 'link';
+          button.dataset.command = action.command;
+          if (action.repairToken) button.dataset.repairToken = action.repairToken;
+          if (action.publishToken) button.dataset.publishToken = action.publishToken;
+          button.textContent = action.label;
+          recovery.append(button);
+        }
+        if (actionHadFocus) status.focus({preventScroll:true});
       }
+      recovery.hidden = !actions.length;
     }
   });
   document.getElementById('controls').dataset.content = document.getElementById('controls').innerHTML;

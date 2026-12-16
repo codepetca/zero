@@ -214,13 +214,62 @@ async (initialPage) => {
       await page.keyboard.up(key);
     }
   }
+  // Use physical DOM codes in the same order as Main.BROWSER_KEYS.
+  const browserKeys = [
+    ...Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', letter => 'Key' + letter),
+    ...Array.from('0123456789', digit => 'Digit' + digit),
+    ...Array.from('0123456789', digit => 'Numpad' + digit),
+    'NumpadAdd', 'NumpadSubtract', 'NumpadMultiply', 'NumpadDivide', 'NumpadDecimal',
+    'Minus', 'Equal', 'BracketLeft', 'BracketRight', 'Semicolon', 'Quote',
+    'Backquote', 'Backslash', 'Comma', 'Period', 'Slash',
+    'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown',
+    'Insert', 'Delete', 'Backspace', 'Enter', 'Escape', 'Space',
+    'ShiftLeft', 'ControlLeft', 'AltLeft', 'AltRight', 'MetaLeft',
+  ];
+  const keyStates = async () => (await state()).texts.find(text => text.startsWith('Browser keys:')).split(',').slice(1);
+  check((await keyStates()).length === browserKeys.length, 'Browser key sequence covers every Java fixture key');
+  const waitForKeyState = (index, expected) => page.waitForFunction(([keyIndex, value]) =>
+    window.__zeroCheck.last?.texts.find(text => text.startsWith('Browser keys:'))?.split(',')[keyIndex + 1] === value,
+    [index, expected], {timeout:5000});
+  const nextPress = async index => Number((await keyStates())[index].slice(0, -1)) + 1;
+  const verifyKey = async (code, index) => {
+    const presses = await nextPress(index);
+    try {
+      try {
+        await page.keyboard.down(code);
+        await waitForKeyState(index, presses + '+');
+      } finally {
+        await page.keyboard.up(code);
+      }
+      await waitForKeyState(index, presses + '-');
+    } catch (error) {
+      throw new Error('Expected one press, held state and release for ' + code, {cause:error});
+    }
+    check(true, 'JavaFX KeyCode press, hold and release for ' + code);
+  };
+  for (const [index, code] of browserKeys.entries()) await verifyKey(code, index);
+  for (const [code, canonical] of [
+    ['NumpadEnter', 'Enter'], ['ShiftRight', 'ShiftLeft'],
+    ['ControlRight', 'ControlLeft'], ['MetaRight', 'MetaLeft'],
+  ]) await verifyKey(code, browserKeys.indexOf(canonical));
+  const shiftIndex = browserKeys.indexOf('ShiftLeft');
+  const shiftPresses = await nextPress(shiftIndex);
+  try {
+    await page.keyboard.down('ShiftLeft');
+    await waitForKeyState(shiftIndex, shiftPresses + '+');
+    await verifyKey('KeyL', browserKeys.indexOf('KeyL'));
+    await waitForKeyState(shiftIndex, shiftPresses + '+');
+  } finally {
+    await page.keyboard.up('ShiftLeft');
+  }
+  await waitForKeyState(shiftIndex, shiftPresses + '-');
+  check(true, 'Releasing L does not clear held Shift');
+  // The key sequence uses P, which toggles this fixture's pause state.
+  await page.keyboard.press('KeyP');
+  await page.waitForFunction(() => window.__zeroCheck.last?.texts.includes('Playing'), null, {timeout:5000});
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
-  await page.waitForTimeout(70);
-  s = await state();
-  check(
-    s.texts.includes('Paused'),
-    'Synthetic blur pauses through browser focus adapter'
-  );
+  await page.waitForFunction(() => window.__zeroCheck.last?.texts.includes('Paused'), null, {timeout:5000});
+  check(true, 'Synthetic blur pauses through browser focus adapter');
   check(
     (await page.evaluate(() => window.__zeroCheck.errors)).length === 0,
     'No JavaScript errors in helpers'

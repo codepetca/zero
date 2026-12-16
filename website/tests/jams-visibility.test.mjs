@@ -30,14 +30,15 @@ test('owner hold defaults closed; activation flags cannot reveal production page
 
 test('every jam API/panel route returns 404 before calling services, reading template files or resolving params',async()=>{
   const routes=[['api/jams/route.ts','GET'],['api/jams/[id]/route.ts','GET'],
-    ['api/jams/[id]/actions/route.ts','POST'],['api/jams/proposals/route.ts','POST'],
+    ['api/jams/[id]/actions/route.ts','POST'],['api/desktop/jams/[id]/join/route.ts','GET'],['api/desktop/jams/[id]/join/route.ts','POST'],['api/desktop/jams/project/route.ts','GET'],['api/desktop/jams/[id]/submit/route.ts','POST'],['api/jams/proposals/route.ts','POST'],
     ['api/jams/template/route.ts','GET'],['api/jams/template/route.ts','POST'],['api/jams/template/preview/route.ts','POST'],['api/jams/template/preview/route.ts','GET'],['hub/jams/[id]/panel/route.ts','GET']];
   const blocked=()=>{throw new Error('A production-hidden dependency was invoked');};
   for(const [path,method] of routes) {
     const source=await readFile(new URL(`../app/${path}`,import.meta.url),'utf8');
     const route=load(source,{
       '@/lib/jams-visibility.mjs':{hiddenJamsResponse:()=>hiddenJamsResponse({NODE_ENV:'production'})},
-      '@/lib/jams-http.mjs':{getJamsResponse:blocked,getJamResponse:blocked,postJamActionResponse:blocked,postJamProposalResponse:blocked},
+      '@/lib/jams-http.mjs':{getJamsResponse:blocked,getJamResponse:blocked,postJamActionResponse:blocked,getDesktopJamJoinResponse:blocked,postDesktopJamJoinResponse:blocked,getDesktopJamProjectResponse:blocked,postDesktopJamSubmitResponse:blocked,postJamProposalResponse:blocked},
+      '@/lib/game-jam-app-link.mjs':{gameJamAppLink:blocked},
       '@/lib/jam-template.mjs':{createJamTemplateZip:blocked},
       '@/lib/jam-template-http.mjs':{preparedJamResponse:blocked}
     });
@@ -61,10 +62,13 @@ test('ZeroHub expands only the selected section and reserves creation for Pro',a
   const source=await readFile(new URL('../components/HubNavigation.tsx',import.meta.url),'utf8');
   const component=load(source,{
       'next/link':{default:({href,children,...props})=>require('react').createElement('a',{href,...props},children)},
+      './Icon':{Icon:({name})=>require('react').createElement('svg',{'data-icon':name,'aria-hidden':true})},
       '@/app/hub/hub.module.css':{default:{}}});
   for(const visible of [false,true]) {
     const html=renderToStaticMarkup(component.HubNavigation({active:'game',showJams:visible}));
     assert.equal(html.includes('href="/hub/jams"'),visible);
+    assert.equal(html.includes('data-icon="trophy"'),visible);
+    assert.match(html,/data-icon="gamepad"/);assert.match(html,/data-icon="boxes"/);
     assert.match(html,/href="\/hub\?kind=game"/);assert.match(html,/href="\/hub\?kind=library"/);
   }
   const render=props=>renderToStaticMarkup(component.HubNavigation({showJams:true,showListings:true,...props}));
@@ -74,20 +78,20 @@ test('ZeroHub expands only the selected section and reserves creation for Pro',a
   assert.match(render({active:'jams',path:'/hub/jams/create',canCreateJam:true}),/aria-current="page">Create a jam/);
   assert.doesNotMatch(render({active:'game',canCreateJam:true}),/Create a jam|How jams work/);
   assert.match(render({active:'library',view:'use'}),/aria-current="page">Add a library/);
-  assert.match(render({active:'library',view:'practice'}),/aria-current="location">Libraries/);
+  assert.match(render({active:'library',view:'practice'}),/aria-current="location"><svg[^>]+><\/svg>Libraries/);
   assert.doesNotMatch(render({active:'library',view:'practice'}),/aria-current="page"/);
   assert.match(render({active:'game',path:'/hub/listings'}),/aria-current="page">My Projects/);
-  assert.match(render({active:'game',path:'/hub/listings',view:'help'}),/aria-current="page">How app listings work/);
+  const publish=render({active:'game',view:'publish'});
+  assert.match(publish,/aria-current="page">Publish an app/);
+  assert.doesNotMatch(publish,/How app listings work/);
   assert.doesNotMatch(render({active:'library'}),/My Projects/);
   assert.match(render({active:'library',view:'mine'}),/aria-current="page">My Libraries/);
-  const shareGame=render({active:'game',path:'/hub/share',view:'game'});
   const shareLibrary=render({active:'library',path:'/hub/share',view:'library'});
-  assert.match(shareGame,/aria-label="Projects options".*aria-current="page">Share a game/);
+  assert.doesNotMatch(render({active:'game'}),/Share a game/,'Games reach ZeroHub through Publish an app');
   assert.match(shareLibrary,/aria-label="Libraries options".*aria-current="page">Share a library/);
-  assert.doesNotMatch(shareGame,/Share your work|Share a library|aria-current="page">Browse projects/);
   assert.doesNotMatch(shareLibrary,/Share your work|Share a game|aria-current="page">Browse libraries/);
   assert.match(render({active:'library',path:'/hub/share',view:'requests'}),/aria-current="page">Requests and results/);
-  assert.match(render({active:'library',path:'/hub/share'}),/aria-current="location">Libraries/);
+  assert.match(render({active:'library',path:'/hub/share'}),/aria-current="location"><svg[^>]+><\/svg>Libraries/);
 });
 
 test('production discovery promotion requires the pilot, service and discovery flags',()=>{

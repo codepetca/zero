@@ -8,8 +8,9 @@
 
 Build Java apps and games, practice GitHub workflows, learn to read documentation, and publish your work to the web.
 
-Owner direction, 2026-11-10. Use this message for the website, editor onboarding,
-repository introductions and distribution copy. Zero is the product name and
+Owner direction, 2026-11-10. Use this message for editor onboarding, repository
+introductions and distribution copy. The website combines the headline and
+tagline as **Learn to build from zero**. Zero is the product name and
 Zero Studio is its Microsoft Store name. The headline describes what students
 learn through making and sharing a project.
 
@@ -45,9 +46,10 @@ sentence while retaining its direct Privacy and Terms links. No explicit
 acceptance registry is implemented. See
 [rollout status and sources](LEGAL-TERMS.md).
 
-The website header shows Tutorials, Docs and ZeroHub with icons and labels on
-desktop. On small screens the same links remain visible as icons with tooltips
-and accessible names.
+The website header shows the zerohub wordmark, Beta, Tutorials, Docs, Downloads
+and the Account menu. On small screens the navigation links use icons with
+tooltips and accessible names. Home opens the Projects gallery. The headline's
+purple **zero** link opens the unified Downloads page.
 
 ## Outcome
 
@@ -95,9 +97,21 @@ evidence, early compatibility diagnostics, actual compiler/behavior gates and
 truthful runtime error state. The [reliability plan](FRAMEWORK-RELIABILITY.md)
 evaluates PostHog for optional structured operational signals and Clarity for
 supplementary website usability. Neither replaces compiler/tests or automatically
-instruments student-owned sites. No new collector or analytics deployment exists.
+instruments student-owned sites. The [problem-reporting implementation](PROBLEM-REPORTING.md)
+adds optional bounded editor reports and a public structured-only GitHub issue service. The first Start Page shows a checked
+reporting checkbox that students can clear before saving their choice with
+**Start building**. With the saved choice enabled, eligible errors are submitted
+silently and manual reporting needs no additional confirmation. Opted-out manual reports retain a
+public-submission confirmation. Service activation and a published editor release
+are separate from source implementation; no PostHog integration is activated.
 
-Project direction, 2026-11-07: Zero has not rolled out to students, and this release does not require compatibility with or migration of existing projects. New projects use the current framework and browser tooling; opening a project never updates its files. Project update and recovery are unavailable. A project whose saved browser builder is current may use browser actions after the usual trust, saved-file and recovery checks. If outdated tooling blocks a browser build or publish, Zero directs the user to **Start Page → Project → New** to create a project and copy their Java files and assets. Keep the original project and any recovery copies. Student repositories own their source and build files.
+Maintainer [AI triage](AI-TRIAGE.md) can investigate published structured reports
+and prepare bounded draft fixes after real reproduction and independent review.
+It has no automatic merge/release authority and does not alter student projects.
+Its initial local scheduled rollout, safe change scope and operating limits are
+separate from the editor collector and hourly delivery reconciliation.
+
+Project direction, updated 2026-11-18: new projects use the current framework and browser tooling; opening a project never updates its files. Full project update and recovery remain unavailable. When an older saved browser builder blocks an explicit browser build or publish, Zero offers **Update Browser Tools**. After confirmation, it replaces only `.zero-build` with the installed tools, keeps the previous tools in a local backup, and continues the requested action. Java, assets and framework files stay unchanged. Trust, saved-file, recovery and Git mutation checks still apply; the changed tools join the ordinary commit/upload review. Damaged tooling may still require restoring saved files or copying source/assets into a new project. Keep original projects and recovery copies. Student repositories own their source and build files.
 
 Implementation execution, owner-authorized 2026-10-23: follow the single
 [phased delivery roadmap](FRAMEWORK-ARCHITECTURE.md#phased-delivery-and-acceptance).
@@ -161,8 +175,10 @@ is explicit and remains gated by hosted library acceptance.
 When app listings are enabled, Zero adds an app to ZeroHub after GitHub Pages
 serves the verified publishing run. Free has one app slot. The manual pilot
 can grant ten. When the slots are full, a new app replaces the first unprotected
-app in the queue. An update keeps its place. In **My Projects**, protect one app
-with **Do not replace** or use **Move to back** to keep an app in the Hub longer.
+app in the queue. An update keeps its place. In **My Projects**, use **Change
+name** to set the displayed title for a listed or unlisted app. The name stays
+with its listing through republishing. Protect one app with **Do not replace**
+or use **Move to back** to keep an app in the Hub longer.
 If the only slot is protected, the new app still publishes to GitHub Pages. Clear
 protection and choose **Add to ZeroHub** to give it that slot. Public cards show
 **Play** when Zero can verify the current run at a direct GitHub Pages address.
@@ -170,13 +186,42 @@ Other cards link to the repository. **Remove from ZeroHub** takes the card out o
 discovery while the app stays on GitHub Pages. App listings operate separately
 from the library catalog and ZeroJams.
 
+The **Publish details** screen in Zero Desktop is shared by project publishing
+and Game Jam submissions. New projects start with a readable display name
+from the repository name, for example `sky-hop` becomes **Sky Hop**. The
+default cover is ZeroHub's mirrored block pattern, seeded by the GitHub username
+and repository name. Students can choose a square PNG from 128 to 2048 pixels,
+up to 1 MB, or choose **Use default image** to return to the generated cover.
+
+When students confirm a change, Zero commits and syncs the changed name or
+screenshot to their repository before publishing. The files are
+`zerohub/project.json` and `zerohub/thumbnail.png`.
+Students finish and sync their other work first. The published app and its
+discovery card use the verified publication. Existing ZeroHub names remain
+available until the student adopts a repository name through publishing.
+
 ## ZeroJams
 
 The ZeroHub sidebar opens **Jams** when discovery is enabled. The directory
 shows Game Jams and App Jams, with search and a type filter. **How jams work**
 opens in the content pane for everyone. Signed-in accounts with hosting access
-also see **Create a jam**. Selecting a jam opens its rules, schedule, gallery
-and the time remaining until submissions close or the gallery opens.
+also see **Create a jam**. The Game Jam page pairs the current entry action
+with one countdown. It counts down to kickoff, then to the regular submission
+deadline. The card then shows the closing date in the jam's timezone, with
+**Regular submissions closed** during a late window and **Jam concluded** at the
+final cutoff. On desktop, the card sits above a separate calendar card to the
+right of the jam details. The calendar uses Sunday-first weeks in the jam's
+timezone. It shows only weeks
+with milestones. Two visible months share one weekday header, with the year
+in the upper-left corner, month names on the left and a different fill for
+the second month. A single month keeps
+its heading above the grid. Each milestone date uses one icon and other
+visible dates have subdued numbers.
+Hovering, focusing or tapping a square reveals its date and milestones. Today
+is outlined when its date is visible. Theme and rules starts expanded and
+shows any configured late cutoff. When the gallery opens, everyone can use
+**Play Jams** centered below the description to reach the gallery, whose playable
+cards match Projects.
 
 Free personal use includes joining jams and submitting work. A Pro license is
 required to create a jam for up to 100 participants. Licenses are enabled
@@ -191,18 +236,77 @@ or change the deployed service.
 
 Local source includes a Zero-hosted Game Jam and App Jam creation flow.
 A Pro creator supplies the public event details without creating a website. New
-Pro jams are automatically approved, and each organizer can have one active jam
-at a time. The creator can cancel their own automatically approved jam using a
+Pro jams are automatically approved, and each organizer can have up to five active jams
+at a time. Game Jam hosts and maintainers open **Organizer tools** with the
+centered pencil **Edit** action below the description and **Play Jams**, when
+available. Below the buttons, organizers see the participant count and, when
+progress data is available, the published count and optional Test publish count.
+The counts sit directly on the jam background and remain visible after the timer ends.
+**Edit schedule** changes upcoming dates in the jam's timezone, on the hour.
+Regular schedule dates lock when they pass. Schedule changes preserve the jam link,
+registrations, and submitted entries. The optional **Test publish** deadline
+appears on the calendar and lets the host track checkpoint completion.
+The host can see each registered entrant's first and latest accepted publish.
+The optional **Late submissions due** date lets registered entrants publish from
+their linked projects after the regular deadline, even after the gallery opens.
+The regular deadline and gallery time remain displayed. The host can clear the
+late date to close that window and keep already accepted entries.
+The creator can cancel their own automatically approved jam using a
 public reason, even after Pro access ends; cancellation preserves existing
 project holds until the scheduled reveal. Maintainers retain moderation controls;
 historical proposals retain their review records; creators cannot self-cancel historical manually approved
 jams. The official Zero page presents the accepted details and
-participation link. The earlier creator-hosted website preparation and submission
+participation link. The creator of a Zero-hosted jam can also choose
+**Delete this jam** in Game Jam organizer tools or on the App Jam page, including
+after cancellation or the end of Pro access. After confirmation, the jam
+disappears from Your jams and discovery, and links to the jam and its gallery
+become unavailable. Deletion closes participation, frees its active hosting
+slot and removes any associated winner badge. Participants keep their GitHub
+repositories and published sites. A deleted Game Jam also removes the Projects
+listings it created and lifts its own discovery holds. Other jams keep their
+holds. Deleted App Jam holds still expire at the scheduled gallery opening.
+Zero keeps the internal Jam record and accepted request receipts. The earlier creator-hosted website preparation and submission
 path is retained in source but temporarily unavailable for new proposals; existing
-records remain readable. Participants can join with their own public GitHub
-repository before publishing. They submit a Pages site verified against that
-repository before the deadline; verified custom domains qualify. Coursework
-links still go separately to Pika.
+records remain readable. The website shows **Register now**, **Rejoin in Zero**,
+or a project action according to the signed-in entrant's state. Students join,
+manage projects, leave, and submit in Zero.
+If the app link does not open Zero, use **Open
+Game Jams** on the Start Page. The app link opens the selected jam's rules
+and deadlines. Students sign in to Zero, choose **Continue joining**, and
+create a public GitHub project or choose an existing standalone public Zero
+repository. Zero opens the project or offers **Clone & open**.
+
+Returning students can choose **Manage projects** in Zero through the regular
+submission deadline, including after registration closes. Older entries can
+still use their jam-specific name. Students can add and remove their projects
+while staying registered. Removing a deleted project
+uses its recorded identity and works without access to the old repository.
+Removing the project that is currently submitted also withdraws its entry.
+**Leave Game Jam** removes the student from the participant list and withdraws
+their active entry. Their GitHub repositories remain available. A student can
+rejoin during registration with their original repo, or choose a replacement
+when GitHub can no longer find the original. A previously withdrawn entry
+requires a new submission.
+Each student has one current entry. Publishing a different linked project
+replaces that entry. Entrants can publish updated builds through the final
+submission window even if they missed Test publish. Discovery holds for previously linked projects last
+until the gallery reveal. After submissions close, membership and entries
+retain the final competition state.
+
+A linked project shows **Publish to Jam** in Run options. In **Publish details**,
+students set their game name and cover, review where the game will be public,
+and confirm the named Jam and any entry replacement. Zero publishes or finds the current
+GitHub Pages build, verifies it and submits it before the deadline. The
+accepted gallery title and screenshot come from the verified submission.
+The editor confirms when ZeroJams accepts the entry, then offers **View
+submission** and **Open game**. Opening either page is optional.
+If a repository is linked to multiple
+available jams, the student chooses the destination before confirming
+publication. **Retry submission** checks an unconfirmed submission using the
+same operation and build. The signed-in jam page gives students a private receipt
+for their accepted submission. App Jam registration and
+participation are available on the website. Verified custom domains qualify.
+Coursework links still go separately to Pika.
 
 After submissions close in a Zero-hosted Game Jam, the host can choose one
 eligible submission as the winner and correct their choice later. The winner
@@ -212,7 +316,17 @@ Once the gallery opens, the host can remove an entry from their own jam with a
 reason visible to the participant. Removing the winner also removes the award
 from the jam gallery and the matching ZeroHub app.
 The gallery reveal lifts the jam's discovery hold on existing ZeroHub listings.
-Entry in a jam is separate from publishing an app to ZeroHub.
+When automatic Game Jam listings are enabled, ZeroHub lists the current
+verified desktop submission under its owner's account after both the gallery
+opening and final submission deadline have passed.
+The game takes the sole slot on a one-game account, including when the previous
+listing was protected. On accounts with more slots, the regular listing queue
+and protection rules apply. The owner can publish another game or remove the
+Jam game from Projects. A background pass checks for eligible entries, so
+appearance in Projects can follow the Jam action by a scheduled interval.
+Deleting a Game Jam removes its directory page, gallery, awards and listings it
+created, and lifts its own discovery holds. Separately published Projects and
+the participants' GitHub repositories and Pages sites remain available.
 
 The owner authorized a 100-participant limit per jam, including departed
 registrations. New Pro jams are automatically approved; maintainers can moderate them. This source limit changes
@@ -251,6 +365,8 @@ arrow opens **Publish app** for connected, ready projects. Stop the app before
 publishing; the arrow is unavailable while running or stopping.
 
 Current unreleased source replaces that menu item with **Publish & open app**.
+The name, cover and public publishing decision share a single review. The
+review explains when Zero will commit and sync generated publishing files.
 It saves editor buffers and checks the clean uploaded main version, exact retained
 browser inputs/tooling, account/destination and verified public version marker.
 A current publication opens without compiling or uploading. Otherwise the existing
@@ -311,11 +427,11 @@ acceptance is listed below. Each published download keeps its bundled behavior.
 See [the identity plan](ZERO-IDENTITY-PLAN.md) for the rollout and permissions.
 
 Current local source opens a native **Zero Start Page** for onboarding and project
-selection. **Zero Docs** opens the latest lessons without sign-in. Separate GitHub
-sign-in and **Project ▾ → New / Clone / Open** support project work. Students start
+selection. Connect GitHub to enable **Zero Web** and **Project ▾ → New / Clone /
+Open**. Students start
 a tutorial project with **Project → New** and follow the lesson’s starting code;
-there is no tutorial scaffold button. Opening local work remains available without
-sign-in. Published downloads retain their bundled controls. An empty Zero window
+there is no tutorial scaffold button. Published downloads retain their bundled
+controls. An empty Zero window
 opens the Start Page automatically; existing editors stay untouched. **Zero: Start
 Page** and **⋯ → Start Page** reopen it.
 The approved November 7 milestone governs the current local student Git workflow.
@@ -351,8 +467,10 @@ Merge keeps the feature branch locally and on GitHub. On clean main, choose
 **Delete merged local branch…** from the branch menu to remove a local branch
 whose commits are already in main. History names the current branch and
 shows its commit line, including shared starting commits. A merge appears as
-one entry. Files shows change indicators and opens supported changes in the native
-diff. On macOS and Linux, **Discard All Changes…** in Files clears saved edits,
+one entry. Files shows change indicators and opens the current file in the
+regular editor. Right-click a modified file and choose **Compare with Last
+Commit** to review supported changes in the native diff. On macOS and Linux,
+**Discard All Changes…** in Files clears saved edits,
 staged changes, and new untracked files after confirmation. Right-click a file
 with an unstaged modification to choose **Discard File Changes…**. Both actions
 require a trusted standalone repository with a first commit. Zero retains exact
@@ -366,18 +484,19 @@ owning unsaved-work handling. Mac0.5.43 includes this window-opening behavior.
 Mac0.5.43 also keeps an open Zero Start Page tab available when switching
 projects, alongside the destination's code and tutorial tabs.
 
-The Start Page provides separate **Sign in to GitHub** and **Zero Docs** actions.
+The Start Page provides separate **Sign in to Zero** and **Zero Web** actions.
 GitHub setup may also require **Install Zero for GitHub** before project creation.
-Current local source calls its own `zero-github` provider directly. **Sign in to
-GitHub** starts browser authorization and completes the editor session after the
-browser return, without entering a code. Zero Docs remains available while signed
-out. Browser sign-in failures offer retry guidance; existing device-issued sessions keep
-their renewal path. GitHub may still require account
-selection, passkey or two-factor authentication. Published downloads retain
-their bundled flow. The provider remains registered for the Accounts menu and
-other extensions, whose host consent checks still apply.
-It stores expiring user/refresh tokens in VS Code SecretStorage; GitHub handles
-sign-in and consent, and Zero has no separate password or account.
+The student uses a GitHub account to sign in to Zero. **Sign in to Zero** opens
+WorkOS in the default browser. The local managed editor uses the GitHub grant
+from that browser trip. If Zero has a saved sign-in without a GitHub session,
+the Start Page shows **Connect to GitHub**. After connecting, it shows a
+profile icon and GitHub handle directly below the title. The **Zero Web** icon
+sits beside the title. The public
+documentation remains available in a browser without signing in.
+GitHub may still require account selection, passkey or two-factor authentication.
+Expiring GitHub credentials are kept in VS Code SecretStorage. Zero has no
+separate password. Published downloads retain their bundled flow, and existing
+GitHub sessions keep their renewal path.
 Signing in runs a read-only check for repository creation and contents writing
 and stops at the next Start Page step. If access is missing, **Install Zero for
 GitHub** opens the pinned App page after a read-only recheck; **Check again** is
@@ -396,7 +515,12 @@ lesson IDs and project markers are unchanged; display numbers are separate.
 Code blocks in tutorials, docs, source views and ZeroHub copy their exact text when
 clicked, with a keyboard-accessible Copy button and success/failure feedback.
 Dragging to select text keeps manual copying available.
-`/downloads` is the separate platform download page.
+The `/downloads` page lists the regular platform downloads and the portable
+Windows school pilot. Offer both the complete ZIP, with VSCodium and the
+tools already included, and the small setup ZIP, which downloads tools during
+staging. Show each version and measured download size. The complete ZIP's
+student path is **Extract All → Zero Portable → Zero.exe**. School application
+policy and the first Java dependency download still apply.
 The top menu contains Tutorials, Docs and ZeroHub. The Zero logo returns to Home,
 where platform download options are available; platform buttons do not appear below tutorials.
 Docs opens the complete searchable Zero API directly; method names stay visible
@@ -412,13 +536,13 @@ The Zero editor also offers **Browse tutorial practice** in **Libraries and
 games**. The ZeroHub sidebar shows the section buttons and expands options
 under the selected section. Search, results, forms and guides appear in the
 content pane. On narrow screens the navigation sits above the pane.
-**Projects** includes **Share a game**. **Libraries** includes **Share a
-library** and **Requests and results**.
+**Projects** includes **Publish an app**; Share a game is no longer offered.
+**Libraries** includes **Share a library** and **Requests and results**.
 **My Projects** sits under **Projects** and shows the signed-in user's app
 listings. **My Libraries** sits under **Libraries** and shows the libraries
 available in the main catalog under that GitHub account.
-The sidebar keeps the “Play. Share. Learn.” tagline. Account actions stay in
-the header.
+The sidebar shows a small ZeroHub link and the current section title; the
+selected tab is filled. Account actions stay in the header.
 Drawing Pad is a
 maintained Codepet project backed by `codepetca/zero-drawing-pad`, shown alongside
 community projects with a tiny description, square screenshot and GitHub source.
@@ -438,8 +562,9 @@ same circle. The purple initial circle stays visible while the image loads
 or if it fails. The accessible name retains the full
 GitHub username. Images load directly from GitHub’s avatar CDN using the already
 verified account ID, without another API lookup, credentials or referrer.
-Signed-out users can Sign in to GitHub; connected users see their username and
-Sign out without a duplicate sign-in action. Connection failures retain Retry.
+The managed account action is **Sign in to Zero** and identifies GitHub as the
+provider. Connected users see their username and **Sign out**. Connection
+failures retain a retry action.
 The dropdown also switches light/dark mode. The OS preference is the initial
 default; a chosen mode persists.
 These pages fill the viewport width and at least its height; longer lessons scroll.
@@ -468,8 +593,13 @@ closes with its close button, an outside tap or Escape; keyboard focus stays
 visible. Full titles remain available in the details and to assistive technology.
 Unconfirmed or unreachable
 previews are muted until the existing page-reachability check succeeds; this does
-not verify gameplay. The screenshot opens the hosted game in a new tab. Older
+not verify gameplay. In Browse Projects and the Jam gallery, Play opens the
+hosted game in the same tab. Browser Back returns to the gallery. Older
 playable releases without screenshots use a Play tile. Withdrawn images remain static.
+Projects display public card information while availability checks are pending.
+Each card updates as its own check finishes. For Browse Projects and the Jam
+gallery, guarded Play checks run before the browser receives a redirect to the
+game. If the check fails, ZeroHub shows a retry and a link back to the gallery.
 Library cards retain their text layout and usage disclosure.
 The version opens the GitHub repository;
 unversioned maintained projects link through the author instead. There is no
@@ -487,22 +617,39 @@ as the main heading and the lesson title below it. Docs and ZeroHub retain their
 section heading and muted topic subtitle.
 Purple eyebrow labels and back controls are removed; top navigation, reader
 sidebars and Next lesson remain available. Hub browsing/downloads remain public.
-An optional GitHub connection lets users star and unstar repositories directly
-on ZeroHub, with one star per GitHub account per repository. The browser uses the
+An optional GitHub connection lets users star and unstar library repositories
+directly on ZeroHub, with one star per GitHub account per repository. The browser uses the
 same App with a separate credential family and an eight-hour reconnect policy.
 Its ordinary user token can carry the App/user intersection of installed
 repository permissions; the current star routes do not make that token star-only.
 Desktop and browser sessions do not pair or transfer credentials automatically.
 Short-lived browser sessions require reconnection after expiry. Public counts may lag; no separate vote store
 is created. Site checks show cached page reachability, not verified gameplay.
+Browse Projects can render cards from recently verified database records. ZeroHub
+checks current Jam holds and listing membership before showing the cards. It
+refreshes repository and catalog checks in the background. Play availability and
+play counts arrive separately. A card can disappear once a refresh finds that
+it is no longer eligible or its verification expires. A cold directory shows
+loading while ZeroHub checks the requested page.
+On desktop, Projects uses a compact grid of square cards. The grid uses
+roomier cards when the sidebar stacks above the content pane.
+Projects shows up to 24 cards at a time across maintained games, shared games
+and published app listings. The gallery and search results are sorted newest
+first across all three sources. Published apps use the latest verified Pages run
+date. Maintained and shared games use recorded publication dates, with undated
+entries last. Search covers the full catalog. **Next page** and
+**Previous page** load the requested page and its current public results.
 Report a problem opens a prefilled GitHub issue for the user to review and submit.
-Project details show a green circled check for reachable sites and a yellow
-warning for unavailable or unknown checks, followed by a local check time such
+Select a project title to open its details. A confirmed unreachable game has a
+muted preview and its Play link is disabled. Details show a green circled check
+for reachable sites and a yellow warning for unavailable or unknown checks,
+followed by a local check time such
 as **Oct 20 · 12:56 PM** when known. Reporting uses a flag icon inside the details.
-Stars show a borderless star icon and count, filled when starred. Accessible
+Library stars show a borderless star icon and count, filled when starred. Accessible
 labels describe each control and status; unavailable star counts use an em dash.
 See [ZeroHub feedback](ZEROHUB-FEEDBACK.md) for setup and limits.
-ZeroHub displays aggregate Play-link activations as opens and library adoption
+ZeroHub displays aggregate Play-link activations as opens, including for
+auto-published listings, and library adoption
 from declared dependencies in shared game snapshots. Opens include
 repeat activations; adoption counts repositories, with incomplete older coverage
 explicitly labelled. Neither measures unique people or runtime usefulness.
@@ -648,7 +795,7 @@ updates. Develop local library and Use published version are distinct modes.
 Check library supplies local compilation/API/behavior/two-consumer feedback;
 local feedback is not public acceptance. Trusted checking and a separate publisher
 are the intended automatic publication path, without routine maintainer approval,
-but the unresolved library checker acceptance gate remains binding.
+and current-format library publication requires the reviewed hosted policy rollout.
 
 The replacement uses a Git CAS registry ledger and immutable public Blob artifacts
 with generated catalog snapshots. Optional website star sessions are separate from publication and cannot change the registry. Accepted versions
@@ -713,8 +860,8 @@ See [browser export](WEB-EXPORT.md) for the tested profile and limits.
   actions and a visible compact current-branch selector. Commit & push remains
   a direct action; Merge and History are available in Project. Simulation
   remains visibly labeled. ZeroHub offers Browse (Projects on
-  the website, or native library browsing) and signed-in Share project for original
-  work. Tutorial repositories use GitHub normally; copied tutorial work is not an original
+  the website, or native library browsing). Games reach ZeroHub through Publish
+  app; the editor no longer offers Share project. Tutorial repositories use GitHub normally; copied tutorial work is not an original
   community contribution. The reserved CreditsBadge has a separate practice-sharing
   path from the Coin repository. Tutorials and Setup help live in the native view
   overflow; Copy repository link lives in the repository menu. **New ▾** in Files opens a dropdown with **New class…**, **New file…**,
@@ -723,12 +870,14 @@ See [browser export](WEB-EXPORT.md) for the tested profile and limits.
   Resources or Project files using native prompts. Routine text inputs show one short
   label with no explanatory or confirm/cancel footer; validation errors appear as needed. Relative names can create
   subfolders. Existing entries are preserved, cancellation makes no changes, and
-  the native Explorer notices created files. Clicking a new, untracked file in
-  Files opens it in the editor. Put files the app reads under **resources** and
+  the native Explorer notices created files. Clicking an existing file in
+  Files opens it in the regular editor. Put files the app reads under **resources** and
   project notes under **Other project files**. Drag an ordinary project file onto
-  a folder in Files to move it. Java source moves within **java**. Use **Show all
-  project files** for folder moves in the full Explorer. Files uses native diff
-  for supported changes and Source Control for other changes. Files offers
+  a folder in Files to move it. Java source moves within **java**. In the Files
+  three-dot menu, choose **Show All Project Files** for folder moves in the
+  full Explorer. **Compare with Last Commit** opens the native diff for
+  supported changes. Source Control handles
+  other comparisons and deleted files. Files offers
   **Discard All Changes…** and **Discard File Changes…** where supported.
   There is no separate tools row. Supported VS Code
   user controls can still move/hide views. There is no team/PR mode.
@@ -746,7 +895,7 @@ See [browser export](WEB-EXPORT.md) for the tested profile and limits.
   the website in VS Code's integrated browser when available; older hosts or
   failed browser commands fall back to the regular browser. Internet access is
   required for the current lessons. Older-kit Markdown guides remain supported
-  for automatic first-open. Zero Docs is available on the Start Page; Clone from GitHub is in the project menu. Neither lesson navigation nor opening
+  for automatic first-open. **Zero Web** is available on the Start Page and Clone from GitHub is in the project menu. Neither lesson navigation nor opening
   a browser writes student Java, signs in, pushes or publishes anything.
 - A run that exits with an error offers Show Problems for source navigation;
   successful exits and explicit Stop do not show an error. Missing local tools
@@ -879,8 +1028,10 @@ submitting the message proceeds directly.
 It validates and stages the captured changes, commits when needed and pushes the
 captured destination/SHA,
 then checks the remote branch before reporting success. A failed push can leave
-a local commit. Ordinary per-repository Git name/email identity is configured
-manually; signing in does not configure commit identity. Optional explicit
+a local commit. After GitHub sign-in, Zero fills missing Git name and email
+settings in the open trusted Zero repository using the signed-in username and
+GitHub `noreply` email. Existing settings are preserved. This also applies when
+a new or existing project is opened after sign-in. Optional explicit
 `simulation` remains available for maintainer/teacher testing: Commit & push,
 New branch, Update from main, Merge to main and Publish simulate without saving files or performing
 Git/network actions.
@@ -1049,10 +1200,11 @@ Multiple component libraries can coexist. Related classes share a library and
 exact version; individual classes remain discoverable. Verified numeric GitHub
 repository IDs and permanent slugs determine stable identities: repository 12345
 and `health-bar` yield `lib-r12345-health-bar`, imports such as
-`zero.contrib.r12345.health_bar.HealthBar` and Maven coordinate
+`zero.lib.r12345.health_bar.HealthBar` for a new library and Maven coordinate
 `ca.codepet.zero.contrib.r12345:health-bar:0.1.0`. Account/repository renames do not
 change packages or coordinates. Contributor credit follows verified GitHub identity.
-No automatic updates, package renames or merging of alternatives.
+Previously published `zero.contrib` imports remain valid for their exact releases.
+Libraries update only when the user chooses a version.
 
 Preferred choices and promotion into core remain deliberate future decisions
 based on usefulness, API stability and maintenance. They do not change installed

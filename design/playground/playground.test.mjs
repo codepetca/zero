@@ -24,7 +24,7 @@ test('review endpoints use source data and published fallback without exposing d
     const homeHtml = await (await fetch(`${origin}/web?theme=dark&screen=home`)).text();
     assert.match(homeHtml, /<h1>Learn to Build<\/h1>/);
     assert.match(homeHtml, /Starting from zero/);
-    assert.match(homeHtml, /practice GitHub workflows, learn to read documentation, and publish your work/);
+    assert.ok(homeHtml.includes('Build Java apps and games. Practice GitHub workflows. Learn to use the API. Publish your work to the web.'));
     const downloadHtml = await (await fetch(`${origin}/web?theme=dark&screen=downloads`)).text();
     assert.match(downloadHtml, /Download Zero/);
     assert.doesNotMatch(downloadHtml, /Learn to Build|id="lessons"/);
@@ -79,6 +79,7 @@ test('actual sidebar renderer retains local Run while signed out and useful Erro
   assert.match(ready,/id="files-menu-button"[^>]*>New[\s\S]*?<\/button>/);
   assert.doesNotMatch(ready,/data-command="zero.recovery"/);
   assert.match(ready,/<div id="file-actions" class="file-actions">[\s\S]*id="files-menu-button"/);
+  assert.doesNotMatch(ready, /data-command="zero.reportProblem"/);
   assert.doesNotMatch(ready,/data-command="zero.copyImportedAssetPaths"/);
   const empty = sidebarSource('empty');
   assert.doesNotMatch(empty,/id="files-menu-button"|data-command="zero.recovery"/);
@@ -87,6 +88,14 @@ test('actual sidebar renderer retains local Run while signed out and useful Erro
   const error = sidebarSource('error');
   assert.match(error,/Main.java, line 8: add a semicolon/);
   assert.match(error,/zero.showProblems/);
+  assert.doesNotMatch(error, /data-command="zero\.(?:reportProblem|showOutput)"/);
+  assert.doesNotMatch(sidebarSource('merge-error'), /data-command="zero.reportProblem"/);
+  assert.doesNotMatch(sidebarSource('merge-error'), /data-command="zero\.(?:showProblems|showOutput)"/);
+  assert.doesNotMatch(sidebarSource('reported-error'), /data-command="zero\.(?:reportProblem|showProblems|showOutput)"/);
+  const repair = sidebarSource('repair');
+  assert.match(repair,/Some browser tools are missing\./);
+  assert.match(repair,/data-repair-token="fixture-repair">Repair and continue<\/button>/);
+  assert.doesNotMatch(repair,/data-command="zero.reportProblem"|data-command="zero.showProblems"/);
   const practice = sidebarSource('practice');
   assert.match(practice,/zero.browseZeroHub/);
   assert.match(practice,/id="files-menu-button"/);
@@ -94,6 +103,13 @@ test('actual sidebar renderer retains local Run while signed out and useful Erro
   assert.match(practice,/>GitHub setup<\/button>/);
   assert.doesNotMatch(practice,/data-command="zero.chooseRepository"/);
   assert.doesNotMatch(practice,/data-command="zero\.(?:uploadToGitHub)"/);
+});
+
+test('actual sidebar renderer offers lock recovery only for the locked project',()=>{
+  const locked = sidebarSource('project-lock',{connected:true});
+  assert.match(locked,/This project has a Zero operation lock/);
+  assert.match(locked,/data-command="zero.recoverProjectLock">Recover project lock<\/button>/);
+  assert.doesNotMatch(sidebarSource('ready',{connected:true}),/data-command="zero.recoverProjectLock"/);
 });
 
 test('sidebar review fixture renders branch, unsaved and unavailable states',()=>{
@@ -128,17 +144,22 @@ test('Start Page fixture renders the production panel and its actual phase snaps
   const {startPageSource, startPageView, componentStates} = await import('./start-page-source.mjs');
   for (const state of componentStates) {
     const {html, snapshot} = await startPageSource(state);
-    assert.match(html, /Learn to Build/);
-    assert.match(html, /Starting from zero/);
-    assert.match(html, /data-action="tutorials" disabled>Zero Docs/);
+    assert.match(html, /<h1 id="start-title"[^>]*><svg[^>]*class="zero-mark"[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span>Zero<\/span><\/h1>/);
+    assert.doesNotMatch(html, /Learn to Build|Starting from zero/);
+    assert.match(html, /<\/h1>\s*<button[^>]*data-action="tutorials" aria-label="Zero Web"[^>]*><svg[^>]*lucide-external-link[^>]*>.*<\/svg><\/button>\s*<\/div>\s*<p class="muted start-version">\s*<span>[\d.]+<\/span>\s*<button[^>]*id="check-for-updates"[^>]*>Check for updates<\/button>\s*<\/p>\s*<div id="github-profile"/);
     assert.doesNotMatch(html, /aria-controls="tutorial-menu"/);
     assert.match(html, /aria-controls="project-menu"/);
     assert.match(html, /script-src 'nonce-/);
     assert.match(html, /connect-src 'none'/);
-    assert.equal(snapshot.state.phase, state === 'busy' || state.startsWith('publish') ? 'ready' : state);
+    assert.equal(snapshot.state.phase, state === 'first-launch' ? 'signed-out' : ['busy','jam-review'].includes(state) || state.startsWith('publish') ? 'ready' : state);
+    assert.equal(snapshot.state.firstLaunch, state === 'first-launch');
+    assert.equal(snapshot.state.canCheckForUpdates, true);
+    assert.equal(snapshot.state.jams[0]?.title,'Toast to the Moon');
+    assert.equal(snapshot.state.jamReview?.title,state==='jam-review'?'Toast to the Moon':undefined);
     assert.equal(snapshot.state.busy, state === 'busy' || Boolean(snapshot.state.publishProgress)||state==='published-busy');
-    assert.equal(snapshot.state.accountId, state === 'signed-out' ? undefined : '123456');
-    assert.equal(snapshot.state.recent.length, state === 'signed-out' ? 0 : 2);
+    const disconnected = ['first-launch','signed-out','connect'].includes(state);
+    assert.equal(snapshot.state.accountId, disconnected ? undefined : '123456');
+    assert.equal(snapshot.state.recent.length, disconnected ? 0 : 2);
     const fixture = await startPageView('hc', state);
     assert.match(fixture, /class="vscode-high-contrast"/);
     assert.match(fixture, /style-src 'self' 'nonce-/);
@@ -146,7 +167,9 @@ test('Start Page fixture renders the production panel and its actual phase snaps
     assert.doesNotMatch(fixture, /script-src[^;]*unsafe-inline/);
     assert.match(fixture, /Fixture only:/);
     assert.match(fixture, /Nothing ran, signed in or changed/);
-    assert.doesNotMatch(fixture, /fetch\(|executeCommand\(|https:\/\//);
+    assert.doesNotMatch(fixture, /fetch\(|executeCommand\(/);
+    assert.deepEqual([...fixture.matchAll(/https:\/\/[^"]+/g)].map(([url]) => url),
+      ['https://zero.codepet.ca/terms','https://zero.codepet.ca/privacy']);
   }
 });
 

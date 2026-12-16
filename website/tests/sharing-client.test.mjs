@@ -77,7 +77,16 @@ test('Play uses a stable external page independently of the immutable source sna
 });
 test('discovery offers Play and linked versions without separate GitHub actions',async()=>{
   const {readFile}=await import('node:fs/promises'),discovery=await readFile(new URL('../components/HubDiscovery.tsx',import.meta.url),'utf8'),source=await readFile(new URL('../components/HubProjectCard.tsx',import.meta.url),'utf8');
-  assert.match(discovery,/practiceOnly\?'\/api\/hub\/discovery\?practice=1':'\/api\/hub\/discovery'/);assert.match(source,/target="_blank" rel="noopener noreferrer" aria-label=\{`Play \$\{title\}/);
+  assert.match(discovery,/practiceOnly\?'\/api\/hub\/discovery\?practice=1':'\/api\/hub\/discovery'/);
+  const playLinks=source.match(/<a [^\n]*href=\{destination\}[^\n]*aria-label=\{playLabel\}/g)??[];
+  assert.equal(playLinks.length,2);
+  for (const link of playLinks) {
+    assert.match(link,/target=\{playTarget\}/);
+    assert.match(link,/rel="noopener noreferrer"/);
+  }
+  assert.match(source,/const playTarget = playInSameTab \? undefined : '_blank'/);
+  assert.match(source,/playTarget \? ' \(opens in a new tab\)' : ''/);
+  assert.match(source,/playHref \? 'Play' : 'Check availability and play'/);
   assert.match(source,/<h3>\{title\}<\/h3>/);assert.match(source,/href=\{repositoryHref\} aria-label=/);
   assert.doesNotMatch(source,/>GitHub(?:<|\{)/);
   assert.doesNotMatch(source,/Play latest|Controls:|Student-hosted live app|Download source project|Download sources|Release details/);
@@ -136,7 +145,11 @@ test('practice discovery stays accessible outside the main catalog navigation',a
   const prepare=await readFile(new URL('../components/HubPrepare.tsx',import.meta.url),'utf8');
   const navigation=await readFile(new URL('../components/HubNavigation.tsx',import.meta.url),'utf8');
   assert.match(discovery,/Tutorial practice/);assert.match(discovery,/Add library → Apply/);
-  assert.match(discovery,/Libraries and games →/);assert.match(discovery,/Browse tutorial practice/);
+  assert.match(discovery,/Zero: Libraries and Games/);assert.match(discovery,/Browse tutorial practice/);assert.match(discovery,/Browse libraries/);
   assert.doesNotMatch(navigation,/kind=practice/);
-  assert.match(prepare,/publication, including practice, remains paused/);assert.match(prepare,/local passing check does not publish a library/);
+  assert.match(prepare,/href="\/hub\/share\?view=requests">Requests and results/);
+  assert.match(prepare,/View exact release/);
+  assert.match(prepare,/<code>zero\.lib<\/code>/);
+  assert.match(prepare,/same hosted checks/);
+  assert.doesNotMatch(prepare,/publication.*remains paused/);
 });

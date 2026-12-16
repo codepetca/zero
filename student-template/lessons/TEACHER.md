@@ -26,19 +26,31 @@ require a connection.
 | 1–3 Greeting | A label, button and name field work; another name changes the greeting. |
 | 4–5 Coin | Held arrows move the player within the edges; each coin scores once; all three win and Restart restores the game. |
 | 6–9 Pet | The bird displays, flaps, moves and chimes; extracting `Pet` preserves its behavior. A welcome screen has Start and Back. |
+| 14 Original game | Students build and test a game with their own rule, then publish it and play from its ZeroHub listing where available. |
 
 In the project lessons, have students save and run at each checkpoint, explain one change, and investigate a compiler error. For games, click the canvas before using keys. Compare the Pet's behavior before and after extracting its class: Main handles input and sound, while the pet owns its position and animation and is updated once per frame. Reference checkpoints are for comparison after trying the work, not completed starters.
 
 ## Optional paths
 
-- **Coin game revisited, 10–11:** continue the Coin project. Check PlayerInput extraction against movement, opposing keys, edges, focus loss and Restart. Lesson 11's copied CreditsBadge belongs only in the labelled Tutorial practice area from the Coin repository. Local extraction and checks can continue when hosted acceptance is paused; do not promise a listing. An original contribution proposal is optional.
+- **Coin game revisited, lessons 10–11.** Continue the Coin project. Check PlayerInput
+  extraction against movement, opposing keys, edges, focus loss and Restart.
+  Share the copied CreditsBadge through **Tutorial practice** from the Coin
+  repository. Have students show their local Check result, then use **Requests
+  and results** to follow a submitted version where school policy permits.
+  The optional Collision Helper exercise uses a separate project and a Zero
+  build that offers 0.2.0 under **Browse libraries**. An original contribution
+  proposal remains optional.
 - **Coin artwork and sound, 12:** use the supplied assets as an open-ended challenge, drawing on the Pet lessons. Check scoring, Restart, browser behavior and an understandable experience without sound.
 
 ## Save, share and recover
 
-- **Greeting and Coin:** review the changed files, run the project and choose
+- **Greeting:** review the changed files, run the project and choose
   **Commit** with a message that describes the checkpoint. Choose **Sync** and
   verify that GitHub **main** shows the commit.
+- **Coin, lesson 5:** commit and sync the working one-coin game on **main**.
+  On `coin-score`, test and commit the score and Restart controls, then test
+  and commit three coins and winning. Sync both commits, merge into **main**,
+  and run the merged game before publishing.
 - **Pet, lesson 7:** commit and sync a working **main** with the two assets.
   **Lesson 8:** choose **New branch…** from the branch name menu and confirm
   that `pet-refactor` is selected. Keep the backwards-movement experiment as
@@ -51,6 +63,14 @@ In the project lessons, have students save and run at each checkpoint, explain o
   **main**. Run the merged game and check GitHub **main**. The feature branch
   stays available. If newer changes or conflicts appear, help the student
   preserve and resolve their work, run again and retry the merge.
+- **Coin game revisited, lessons 10–13:** commit the tested PlayerInput and
+  ScoreDisplay extractions separately on `coin-refactor`. Finish and merge
+  that branch in lesson 11, then commit the local badge and the checked library
+  separately on `coin-badge`. In lesson 12, commit artwork and sound separately
+  on `coin-media`. In lesson 13, commit the working Player and Coin
+  conversions separately on `actor-refactor`. Each time, have students sync the
+  finished branch, merge it into **main**, and run the merged game before
+  sharing or publishing.
 
 The Pet recovery exercise is guarded: first verify merged main on GitHub has all source and assets, and verify the published app when available. Check for uncommitted, untracked, unpushed and ignored files; save anything needed separately and verify the backup opens. Only then close the project and move its folder to Trash without emptying it. Clone the student's own repository into a different empty location and run it. If the clone or test fails, restore the original or backup without overwriting either copy. GitHub cannot restore files that were never uploaded; automatic Trash emptying is a risk. Keep source and finished web output, since future rebuilding may depend on tools and dependency hosts.
 

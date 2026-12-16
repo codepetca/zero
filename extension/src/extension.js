@@ -1,4 +1,5 @@
 'use strict';
+const {BrowserToolingDecision} = require('./browser-tooling-decision');
 const editor = require('vscode');
 const {minimalPrompts} = require('./prompts');
 const {createWorkOSFirstUse} = require('./workos-first-use');
@@ -14,11 +15,13 @@ const {guardedRunner} = require('./git-filter-guard');
 const {readStudentFileStatus} = require('./student-file-status');
 const {nativeBuildIdentity,createNativeRuntimeExecution} = require('./native-runtime-task');
 const {verifyManagedJava} = require('./managed-java');
+const {registerJavaRun} = require('./java-run');
 const {createNativeCompilerDiagnostics} = require('./native-compiler-diagnostics');
 const lessonProjects = require('./lesson-projects');
 const github = require('./github');
 const {commitLocally} = require('./student-commit');
 const commitProvenance = require('./commit-provenance');
+const {recoverWindowsProjectLock} = require('./windows-project-lock-recovery');
 const {createPendingSyncLedger,matchesConfirmed} = require('./pending-sync-ledger');
 const {createRepositoryReminderStorage} = require('./repository-reminder-storage');
 const {serializeRepositoryReminders} = require('./repository-reminder-queue');
@@ -36,6 +39,7 @@ const reftableUpdateInspection = require('./reftable-update-inspection');
 const reftableUpdateResolution = require('./reftable-update-resolution');
 const {updateRemoteTracking} = require('./git-tracking');
 const {createAuthentication,ownedProviderApi} = require('./authentication');
+const {configureGitIdentity} = require('./project-git-identity');
 const {createNativeGitAuthentication} = require('./native-git-authentication');
 const {githubAppConfiguration} = require('./github-app/config');
 const {createGitHubAppProvider} = require('./github-app/provider');
@@ -46,6 +50,9 @@ const {createProjectFolders} = require('./project-folders');
 const {createProjectWindow} = require('./project-window');
 const {createRecentProjects} = require('./recent-projects');
 const {createProjectPicker} = require('./project-picker');
+const {createGameJamJoin,gameJamLinkId} = require('./game-jam-join');
+const {createGameJamProjectOpener} = require('./game-jam-project');
+const {createGameJamPublish} = require('./game-jam-publish');
 const {createGitHubReadiness} = require('./github-app/readiness');
 const {createGitHubSetup} = require('./github-app/setup-ui');
 const {selectUploadAuthentication} = require('./web-publish-upload-auth');
@@ -62,16 +69,20 @@ const {createSetupHelp} = require('./setup');
 const {isSetupProject,findSetupProject} = require('./setup-project');
 const {createNativeUpdateCommands} = require('./native-updates');
 const {createNativeUpdateReload} = require('./native-update-reload');
+const {createUpdateReminder} = require('./update-reminder');
 const {createWebExportCommands} = require('./web-export-ui');
-const {createProjectBuilder,readSavedBuilder,browserToolingUpdateRequired} = require('./project-builder');
+const {createProjectBuilder,readSavedBuilder,browserCacheRoot,browserToolingUpdateRequired} = require('./project-builder');
 const {createBrowserRunCommands,sourceDiagnostics} = require('./web-run-ui');
 const {createSavedSourceStatus}=require('./saved-source-status');
 const {createSavedSourceHost}=require('./saved-source-host');
 const {runtimeDiagnostics}=require('./runtime-session');
 const {openTutorialDocs,openZeroDocs} = require('./tutorial-browser');
 const {createStartPage} = require('./start-page');
+const {createProblemReporter} = require('./problem-reporting');
 const {createWebPublishCommands} = require('./web-publish-ui');
-const {createHubPublishListing} = require('./hub-publish-listing');
+const {suggestedTitle} = require('./project-publish-details');
+const {readPublishDetails,publishDetailsChanges,writePublishDetails,assertRetainedPublishDetails,assertPublishDetailsTree} = require('./publish-details-files');
+const {createHubPublishListing,readSavedHubTitle} = require('./hub-publish-listing');
 const {createAssetCommands} = require('./assets');
 const {createFileCommands} = require('./file-actions');
 const {createRenameCommands} = require('./file-rename');
@@ -168,13 +179,23 @@ async function verifiedUnbornBranch(root,branch) {
 function activate(context, services = {}) {
   const vscode = minimalPrompts(editor);
   const env = services.env || process.env;
+  const problemReporter = createProblemReporter(vscode, context, {env,getProject:()=>projectRoot});
+  context.subscriptions.push(problemReporter);
   const launchedForZero = path.isAbsolute(env.ZERO_KIT_DIR || '');
   for (const [id, action] of Object.entries(createNativeUpdateCommands(vscode))) {
     context.subscriptions.push(vscode.commands.registerCommand(id, action));
   }
-  const firstUse = createWorkOSFirstUse({vscode, context, ...resolveWorkOSFirstUseConfiguration({
+  const workOSConfiguration = resolveWorkOSFirstUseConfiguration({
     development: context.extensionMode === (editor.ExtensionMode?.Development ?? 2), env,
-  })});
+  });
+  const sharedGitHubGrant = workOSConfiguration.required && workOSConfiguration.clientId &&
+    workOSConfiguration.clientId === resolveWorkOSFirstUseConfiguration().clientId;
+  let appProvider;
+  const trackSignIn = cancel => startPage?.trackSignIn(cancel);
+  const firstUse = createWorkOSFirstUse({vscode, context, ...workOSConfiguration, trackSignIn,
+    ...(sharedGitHubGrant ? {connectGitHub:(authenticate, signal, reportProgress) =>
+      appProvider?.connectWithWorkOS ? appProvider.connectWithWorkOS(authenticate, signal, reportProgress) : authenticate(signal)} : {}),
+  });
   context.subscriptions.push(firstUse);
   const output = vscode.window.createOutputChannel('Zero');
   const sidebarShortcut = vscode.window.createStatusBarItem?.('zero.backToSidebar',vscode.StatusBarAlignment?.Left,1000);
@@ -213,7 +234,7 @@ function activate(context, services = {}) {
   let browserBusy = false;
   let browserActive = false;
   let publishingWeb = false, publishProgress;
-  let exportReadyRoot;
+  let exportReadyRoot, pendingBrowserRepair;
   let branch = '';
   let branchHead,mainLocalHead,branchRemoteStatus,branchAuthHint,branchAuthEpoch=0,branchCheckRunning=false,branchCheckPending=false,branchCheckNextAt=0;
   const branchCheckWaiters=new Set();
@@ -272,7 +293,7 @@ function activate(context, services = {}) {
   let startPage;
   const uploadMode = (root = projectRoot) => root ? vscode.workspace.getConfiguration('zero', vscode.Uri.file(root)).get('uploadMode', 'live') : 'live';
   let runQueue = Promise.resolve();
-  let state = '';
+  let state = '', errorAction, lockRecoveryRoot;
   let gitFeedback,blockedSync;
   let authFeedback;
   let buildFailed = false;
@@ -291,7 +312,7 @@ function activate(context, services = {}) {
     const original = !practice && !await lessonProjects.tutorialMarker(root);
     if(savedBuilderInspectedRoot!==root){savedBuilderInspectedRoot=root;try{await readSavedBuilder(root,{metadataOnly:true});}catch(error){output.appendLine(error.message);}}
     if(!sameWorkspace())throw new Error('The project changed. Try again in the current workspace.');
-    if(savedChecksRoot&&savedChecksRoot!==root){savedChecks.dispose();savedChecks=undefined;savedChecksRoot=undefined;savedChecksState=undefined;}
+    if(savedChecksRoot&&savedChecksRoot!==root){savedChecks?.dispose();savedChecks=undefined;savedChecksRoot=undefined;savedChecksState=undefined;}
     if(projectRoot!==root){projectDirty=undefined;projectDirtyError=undefined;projectDirtyGeneration++;}
     projectRoot = root; localPractice = practice; originalWork = original;
     return root;
@@ -370,40 +391,109 @@ function activate(context, services = {}) {
     return true;
   }
 
-  async function introduceProject({revealSidebar = true, addedFolders} = {}) {
-    const folders = vscode.workspace.workspaceFolders || [];
-    if (!folders.length && hasOpenEditors() && !launchedForZero) return;
-    const root = folders.length ? await project() : undefined;
+  async function introduceProject(root) {
+    if (!(vscode.workspace.workspaceFolders || []).length && hasOpenEditors() && !launchedForZero) return;
     if (!root) {
       if (!hasOpenEditors() && !startPage.isOpen()) await startPage.show({preserveFocus:false});
       return;
     }
-    if (vscode.workspace.getConfiguration('chat').get('disableAIFeatures', false)) await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar');
-    if (revealSidebar && (!addedFolders || await core.resolveProject(addedFolders.map(folder => folder.uri.fsPath)).catch(() => undefined) === root)) {
-      await actions['zero.showSidebar']();
-      await context.workspaceState.update('zero.explorerShown', true);
-      await context.workspaceState.update('zero.sidebarShown', true);
-    }
-    if (!root || isSetupProject(root)) return;
+    if (isSetupProject(root)) return;
     const key = `zero.firstLessonShown:${root}`;
     // Preserve text editors and non-text tabs, including other lesson previews.
     if (!context.workspaceState.get(key) && !hasOpenEditors() && await openFirstLesson(root, true)) await context.workspaceState.update(key, true);
   }
-  let githubReadiness,projectPicker,nativeGitAuthentication;
+  let githubReadiness,projectPicker,nativeGitAuthentication,gameJam;
+  let jamLookupKey,jamLookupController;
+  function refreshJamDestination(force=false) {
+    if (!gameJam) return;
+    const root=projectRoot,remote=repository,account=auth.accountId;
+    const eligible=!disposed && root && account && vscode.workspace.isTrusted===true &&
+      uploadMode(root)==='live' && remote?.startsWith('https://github.com/');
+    const key=eligible ? JSON.stringify([root,remote,account,auth.revision]) : undefined;
+    if (!force && key===jamLookupKey) return;
+    jamLookupController?.abort();jamLookupKey=key;
+    if (!eligible) return;
+    const controller=jamLookupController=new AbortController();
+    const beforeSend=()=>{
+      controller.signal.throwIfAborted();
+      assertGitProjectNow(root);
+      if (auth.accountId!==account || repository!==remote) throw Error('The project connection changed.');
+    };
+    void gameJam.resolve(root,{beforeSend,signal:controller.signal}).catch(()=>{ /* Publish always checks again before sending any project files. */ });
+  }
+  function jamPublishLabel() {
+    return gameJam?.hasKnownLink(auth.accountId,repository) ? 'Publish to Jam' : 'Publish & open app';
+  }
+  context.subscriptions.push({dispose:()=>jamLookupController?.abort()});
+  let gitIdentityAccount, gitIdentityGeneration = 0, gitIdentityRequest;
   const appConfiguration = githubAppConfiguration();
-  const appProvider = services.provider || (appConfiguration ? createGitHubAppProvider({vscode,context,configuration:appConfiguration,...(firstUse.enabled?{assertBinding:firstUse.assertBinding}:{}),onDiagnostic:message=>output.appendLine(message)}) : null);
+  appProvider = services.provider || (appConfiguration ? createGitHubAppProvider({
+    vscode, context, configuration:appConfiguration, trackSignIn,
+    ...(firstUse.enabled ? {assertBinding:firstUse.assertBinding} : {}),
+    ...(sharedGitHubGrant ? {requestWorkOSGrant:firstUse.requestGitHubGrant,disconnectWorkOS:firstUse.disconnectUnderLock} : {}),
+    onDiagnostic:message=>output.appendLine(message),
+    onConnectionLockRepair:()=>problemReporter.lockFailure('ZERO_CONNECTION_LOCK_REPAIR_REQUIRED'),
+  }) : null);
   const auth = createAuthentication(ownedProviderApi(appProvider,firstUse.enabled?firstUse:undefined), () => {
     // Clear only feedback owned by authentication. Native runtime updates may
     // have replaced it while browser sign-in was pending.
     if (state.startsWith('Signed in as ') || (auth.signedIn && state === authFeedback)) {state='';authFeedback=undefined;}
-    githubReadiness?.sync();projectPicker?.sessionChanged();
+    githubReadiness?.sync();projectPicker?.sessionChanged();refreshJamDestination();
     const hint=JSON.stringify([auth.sessionId,auth.accountId,auth.signedIn,auth.revision]);
     if(hint!==branchAuthHint){branchAuthHint=hint;branchAuthEpoch++;branchRemoteStatus=undefined;branchCheckNextAt=0;mainUpdateStatus=undefined;mainUpdateGeneration++;mainUpdateNextAt=0;void checkCurrentBranch();void checkForMainUpdates();}
+    const account = auth.signedIn ? JSON.stringify([auth.accountId, auth.accountLabel]) : undefined;
+    if (account !== gitIdentityAccount) {
+      gitIdentityAccount = account;
+      gitIdentityGeneration++;
+      if (account) void configureProjectGitIdentity();
+    }
     refresh();
     void nativeGitAuthentication?.refresh();
   }, undefined, undefined, undefined, firstUse.enabled?firstUse:undefined);
   context.subscriptions.push(auth);
-  if(firstUse.enabled && context.secrets?.onDidChange) context.subscriptions.push(context.secrets.onDidChange(event=>{if(event.key===WORKOS_RECEIPT_KEY)auth.invalidate();}));
+  function configureProjectGitIdentity() {
+    const {accountId, accountLabel:login} = auth;
+    const generation = gitIdentityGeneration;
+    const folders = () => (vscode.workspace.workspaceFolders || []).map(folder => folder.uri);
+    const workspace = folders();
+    if (disposed || !accountId || vscode.workspace.isTrusted !== true ||
+        !workspace.length || workspace.some(uri => uri.scheme !== 'file')) return;
+    const paths = workspace.map(uri => uri.fsPath);
+    const key = JSON.stringify([generation, paths]);
+    if (gitIdentityRequest?.key === key) return gitIdentityRequest.promise;
+
+    const promise = (async () => {
+      const root = await core.resolveProject(paths).catch(() => undefined);
+      if (!root || isSetupProject(root) || await lessonProjects.isLocalPractice(root)) return;
+      const isCurrent = () => !disposed && generation === gitIdentityGeneration &&
+        vscode.workspace.isTrusted === true && uploadMode(root) === 'live' &&
+        JSON.stringify(folders().map(uri => uri.scheme === 'file' ? uri.fsPath : null)) === JSON.stringify(paths);
+      if (await configureGitIdentity(root, {accountId, login}, isCurrent) && isCurrent()) {
+        output.appendLine('Set the missing Git commit identity for this project.');
+      }
+    })().catch(() => {
+      if (!disposed && generation === gitIdentityGeneration) {
+        output.appendLine('Could not set up the Git commit identity for this project. Reopen the project to try again, or configure it in Git.');
+      }
+    }).finally(() => {
+      if (gitIdentityRequest?.promise === promise) gitIdentityRequest = undefined;
+    });
+    gitIdentityRequest = {key, promise};
+    return promise;
+  }
+  let hasLocalZeroAccount = false, localZeroAccountRead = 0;
+  async function refreshLocalZeroAccount() {
+    const revision = ++localZeroAccountRead;
+    const connection = await firstUse.localConnection().catch(() => undefined);
+    if (disposed || revision !== localZeroAccountRead) return;
+    hasLocalZeroAccount = Boolean(connection);
+    startPage?.refresh();
+  }
+  if(firstUse.enabled && context.secrets?.onDidChange) context.subscriptions.push(context.secrets.onDidChange(event=>{
+    if (event.key !== WORKOS_RECEIPT_KEY) return;
+    auth.invalidate();
+    if (sharedGitHubGrant) void refreshLocalZeroAccount();
+  }));
   if (appProvider) {
     context.subscriptions.push(appProvider);
     context.subscriptions.push(vscode.authentication.registerAuthenticationProvider('zero-github','Zero GitHub',appProvider,{supportsMultipleAccounts:false}));
@@ -414,7 +504,17 @@ function activate(context, services = {}) {
   context.subscriptions.push(nativeGitAuthentication);
   void nativeGitAuthentication.refresh();
   const repositories = services.repositories || createGitHubAppRepositories({authentication:auth,configuration:appConfiguration});
-  githubReadiness = createGitHubReadiness({authentication:auth,repositories,installationUrl:appConfiguration && `https://github.com/apps/${appConfiguration.slug}/installations/new`,active:()=>!disposed,onChange:()=>{if (/^(?:Checking GitHub|GitHub sign-in|GitHub setup paused|GitHub is ready for your projects|Install Zero for GitHub\.)/.test(state)) state='';refresh();if(githubReadiness?.phase==='ready'&&Date.now()>=mainUpdateNextAt)void checkForMainUpdates();}});
+  const githubVerificationSuccess = 'GitHub connection verified. Review the operation again.';
+  githubReadiness = createGitHubReadiness({
+    authentication:auth,repositories,
+    installationUrl:appConfiguration && `https://github.com/apps/${appConfiguration.slug}/installations/new`,
+    active:()=>!disposed,
+    onChange:()=>{
+      if (state === githubVerificationSuccess || /^(?:Checking GitHub|GitHub sign-in|GitHub setup paused|GitHub is ready for your projects|Install Zero for GitHub\.)/.test(state)) state='';
+      refresh();
+      if (githubReadiness?.phase === 'ready' && Date.now() >= mainUpdateNextAt) void checkForMainUpdates();
+    },
+  });
   context.subscriptions.push(githubReadiness);
   const githubReady = () => auth.signedIn && githubReadiness.phase === 'ready';
   const cloneRepository = services.cloneRepository || createGitHubAppClone({authentication:auth,repositories});
@@ -439,13 +539,41 @@ function activate(context, services = {}) {
   }
   const projectWindow = createProjectWindow(vscode, {globalState:context.globalState, startPage:()=>startPage, active:()=>!disposed});
   const projectFolders = createProjectFolders(vscode, {globalState:context.globalState, active:() => !disposed, report:text => output.appendLine(text), cloneRepository,onOpened:rememberOpened,openFolder:projectWindow.open});
-  projectPicker=createProjectPicker(vscode,{authentication:auth,repositories,history:recentProjects,active:()=>!disposed,report:text=>output.appendLine(text)});
+  const isGameJamProject=(accountId,repositoryUrl)=>gameJam.hasKnownLink(accountId,repositoryUrl);
+  projectPicker=createProjectPicker(vscode,{authentication:auth,repositories,history:recentProjects,isGameJamProject,active:()=>!disposed,report:text=>output.appendLine(text)});
   const githubProjects = createGitHubProjectCommands({vscode,authentication:auth,repositories,folders:projectFolders,prepare:prepareGitHub,extensionPath:context.extensionPath || path.resolve(__dirname,'..'),project,active:()=>!disposed,onProgress:text=>report(text),onRecovery:record=>context.globalState?.update('zero.repositoryCreationRecovery',record)});
+  gameJam=createGameJamPublish({authentication:auth,repositories,globalState:context.globalState,onChange:refresh,request:services.gameJamRequest});
+  const {openGameJamProject}=createGameJamProjectOpener({vscode,authentication:auth,repositories,project,recentProjects,projectFolders,active:()=>!disposed});
+  const joinGameJam = createGameJamJoin({vscode,authentication:auth,projects:githubProjects,projectPicker,repositories,
+    openGameJamProject,globalState:context.globalState,active:()=>!disposed,report,request:services.gameJamRequest,
+    onLeft:()=>{
+      startPage?.refresh({jams:true});
+      refreshJamDestination(true);refresh();
+    },
+    onJoined:async({account,repository:joinedRepository,repositoryId,id})=>{
+      await gameJam.rememberJoined(account,joinedRepository,id,repositoryId);
+      startPage?.refresh({recent:true,jams:true});
+      if (auth.accountId===account && repository.toLowerCase()===joinedRepository.toLowerCase()) {
+        refreshJamDestination(true);refresh();
+      }
+    }});
   context.subscriptions.push(projectFolders,githubProjects,projectPicker);
+  // Only this host-owned object requests inline reporting from registered
+  // commands; it is never sent to the webview or accepted as a command name.
+  const startPageInvocation=Object.freeze({});
   startPage=createStartPage(vscode,{
     onDidChangeOpen:refreshSidebarShortcut,
-    getState:()=>({phase:githubReady()?'ready':auth.signedIn?githubReadiness.phase:'signed-out',accountId:auth.accountId,accountLabel:auth.accountLabel,busy:disposed||isBusy(),status:state,publishProgress:publishProgress?.root===projectRoot?publishProgress:undefined}),
+    needsFirstRunChoice:problemReporter.needsFirstRunChoice,
+    saveFirstRunChoice:problemReporter.saveFirstRunChoice,
+    executeAction:command=>vscode.commands.executeCommand(command,startPageInvocation),
+    getState:()=>({phase:auth.signedIn ? githubReadiness.phase : auth.verificationUnavailable ? 'verification-unavailable' : hasLocalZeroAccount ? 'connect' : 'signed-out',accountId:auth.accountId,accountLabel:auth.accountLabel,busy:disposed||isBusy(),status:state,jamReview:joinGameJam.reviewDetails(auth.accountId),publishProgress:publishProgress?.root===projectRoot?publishProgress:undefined}),
     listRecent:accountId=>recentProjects.list(accountId),
+    listOpenJams:joinGameJam.listOpenJams,
+    readLinkedJam:joinGameJam.readLinkedJam,
+    dismissGameJamReview:joinGameJam.dismissReview,
+    openGameJam:(id,accountId)=>vscode.commands.executeCommand('zero.joinGameJam',startPageInvocation,{source:startPageInvocation,id,accountId}),
+    continueLinkedJam:(linked,accountId)=>vscode.commands.executeCommand('zero.continueGameJamJoin',startPageInvocation,{source:startPageInvocation,linked,accountId}),
+    isGameJamProject,
     openRecent:async(item,accountId)=>{
       const generation=runGeneration;
       if(disposed||isBusy()||auth.accountId!==accountId || !await firstUse.ensure() || generation!==runGeneration)return;
@@ -456,9 +584,15 @@ function activate(context, services = {}) {
         await assertCurrent();
         await projectFolders.openLocal({projectPath:item.path,assertCurrent});
       } finally {connecting=false;if(!disposed)refresh();}
-    },report:(message,detail)=>report(message,detail)
+    },report:(message,detail)=>output.appendLine(detail || message)
   });
   context.subscriptions.push(startPage);
+  if (vscode.window.registerUriHandler) context.subscriptions.push(vscode.window.registerUriHandler({
+    handleUri(uri) {
+      const id=gameJamLinkId(uri);
+      if (id && !disposed) return startPage.showLinkedJam(id);
+    }
+  }));
   const githubSetup = createGitHubSetup({vscode, authentication:auth, repositories,
     installationUrl:appConfiguration && `https://github.com/apps/${appConfiguration.slug}/installations/new`,
     active:() => !disposed, report});
@@ -477,20 +611,56 @@ function activate(context, services = {}) {
     if (!disposed && !ready) {report('GitHub setup paused');void githubReadiness.refresh();}
     return !disposed && ready ? ticket : false;
   }
-  async function signIn(changeAccount = auth.signedIn) {
-    if (disposed || isBusy()) return;
-    signingIn = true; refresh();
+  async function runGameJamJoin(action,accountId) {
+    if (disposed || isBusy() || (accountId && auth.accountId!==accountId)) return;
+    startingTutorial=true;refresh();
     try {
+      if (uploadMode()!=='live') return simulation('Join a Game Jam');
+      const ticket=await prepareGitHub();
+      if (ticket && (!accountId || ticket.session.accountId===accountId)) await action(ticket);
+    } finally {startingTutorial=false;if(!disposed)refresh();}
+  }
+  async function signIn(changeAccount = false) {
+    if (disposed || isBusy()) return;
+    signingIn = true;
+    const showPreflight = trackSignIn();
+    try {
+      showPreflight?.('Checking your saved GitHub connection…');
+      refresh();
       if (disposed) return;
       if (!appProvider) throw new Error('The Codepet GitHub App is not configured in this Zero release. Local running still works.');
       if (changeAccount && auth.sessionId) {await appProvider.removeSession(auth.sessionId);await auth.refresh();}
-      await actions['zero.startPage']();
+      if (sharedGitHubGrant) startPage.show();
+      else await actions['zero.startPage']();
       await auth.refresh();
+      if (disposed) return;
       if (!auth.signedIn) await auth.signIn(false);
+      showPreflight?.();
+      await configureProjectGitIdentity();
       if (!disposed) {await githubReadiness.refresh();output.appendLine(auth.status);try {await rememberOpened({projectPath:await project()});}catch{}}
     } catch (error) {
       if (!disposed) throw error;
-    } finally { signingIn = false; if (!disposed) refresh(); }
+    } finally {
+      signingIn = false;
+      showPreflight?.();
+      if (!disposed) refresh();
+    }
+  }
+  async function recheckGitHubConnection() {
+    if (disposed || isBusy() || !auth.verificationUnavailable) return;
+    signingIn = true;
+    refresh();
+    try {
+      const ticket = await auth.capture();
+      if (disposed) return;
+      await githubReadiness.refresh();
+      if (disposed || !githubReady()) return;
+      auth.assertCurrentNow(ticket);
+      report(githubVerificationSuccess);
+    } finally {
+      signingIn = false;
+      if (!disposed) refresh();
+    }
   }
   let localBranchMenu;
   async function repositoryStatus({forceBranchCheck=false,suppressRemoteChecks=false,localCommit,confirmedBranch}={}) {
@@ -554,6 +724,7 @@ function activate(context, services = {}) {
     if (disposed || generation !== statusGeneration) return;
     scheduleProjectDirty({reset:nextBranch!==branch||nextHead!==branchHead});
     repository=nextRepository;branch=nextBranch;localBranchMenu=nextBranchMenu;
+    refreshJamDestination();
     branchHead=nextHead;mainLocalHead=nextMainHead;branchDetached=nextDetached;branchError=nextBranchError;
     updateRecovery=nextRecovery;updateRecoveryError=nextRecoveryError;pendingUpload=nextPending;pendingLocalCommit=nextLocal;
     if([mainUpdateStatus,mainUpdateScope].filter(Boolean).some(value=>!currentMainObservation(value))){
@@ -592,13 +763,13 @@ function activate(context, services = {}) {
     let timer;
     try {await Promise.race([ending, new Promise((_, reject) => {timer = setTimeout(() => reject(new Error('The app task has not stopped. Close its terminal before restarting.')), 10000);})]);}
     finally {clearTimeout(timer);}
-    if (!execution) {state = buildFailed ? 'App ended with an error. Open Problems or check the task terminal.' : 'App stopped'; refresh();}
+    if (!execution) {state = buildFailed ? 'App ended with an error.' : 'App stopped'; refresh();}
   }
   async function stopRequested() {
     runGeneration++;
     if (pendingLaunch) await pendingLaunch.catch(() => {});
     await stop();
-    state = buildFailed ? 'App ended with an error. Open Problems or check the task terminal.' : 'App stopped'; refresh();
+    state = buildFailed ? 'App ended with an error.' : 'App stopped'; refresh();
   }
   const nativeTaskStates = new WeakMap();
   // Configured tasks are reconstructed by VS Code; their CustomExecution is
@@ -616,6 +787,7 @@ function activate(context, services = {}) {
       diagnostic.source='Zero native runtime';if(!grouped.has(item.file))grouped.set(item.file,[]);grouped.get(item.file).push(diagnostic);
     }
     for(const [file,items]of grouped)nativeProblems.set(vscode.Uri.file(file),items);
+    return grouped.size > 0;
   }
   function nativeRuntimeState(task, event) {
     const metadata = nativeTaskState(task);
@@ -625,13 +797,21 @@ function activate(context, services = {}) {
     if (disposed || metadata.generation !== runGeneration || nativeTaskState(execution?.task) !== metadata || stoppedTasks.has(execution)) return;
     if (event.type === 'ui-ready') state = 'App UI ready';
     else if (event.type === 'first-frame') state = 'App running · first game frame ready';
-    else if (event.type === 'fatal') {buildFailed = true;state = `App failed (${event.stage}/${event.code}). Check Problems or the task terminal.`;publishRuntimeProblems(metadata,event);}
+    else if (event.type === 'fatal') {
+      problemReporter.recordManual('run-native',event.stage,event.code,metadata.root);
+      buildFailed = true;
+      metadata.runtimeProblems = publishRuntimeProblems(metadata,event);
+      errorAction = metadata.runtimeProblems ? 'problems' : undefined;
+      state = `App failed (${event.stage}/${event.code}).`;
+    }
     else if (event.type === 'stopped') state = 'App stopped';
     if (event.diagnostic) output.appendLine(`[Native ${event.stage}/${event.code}] ${event.diagnostic}`);
     refresh();
   }
   function publishCompilerProblems(metadata, owner = execution) {
-    if(!compilerProblems || disposed || metadata.generation !== runGeneration || nativeTaskState(owner?.task) !== metadata || stoppedTasks.has(owner))return;
+    if(disposed || metadata.generation !== runGeneration || nativeTaskState(owner?.task) !== metadata || stoppedTasks.has(owner))return;
+    if(metadata.compilerItems?.length && !metadata.failed)problemReporter.recordManual('run-native','native-compile','MANUAL_REPORT',metadata.root);
+    if(!compilerProblems)return;
     const grouped=new Map();
     for(const item of metadata.compilerItems||[]){
       const point=new vscode.Position(item.line-1,item.column-1);
@@ -641,6 +821,24 @@ function activate(context, services = {}) {
       grouped.get(item.file).push(diagnostic);
     }
     for(const [file,diagnostics]of grouped)compilerProblems.set(vscode.Uri.file(file),diagnostics);
+  }
+  function recordNativeTaskFailure(metadata) {
+    const compileError = Boolean(metadata.compilerItems?.length);
+    problemReporter.recordManual('run-native', compileError ? 'native-compile' : 'unknown',
+      compileError ? 'MANUAL_REPORT' : 'ZERO_NATIVE_PROCESS_FAILED', metadata.root);
+  }
+  function finishNativeTask(metadata, active) {
+    const exitCode = metadata?.exitCode ?? taskExitCodes.get(active);
+    buildFailed = Boolean(metadata?.failed || typeof exitCode === 'number' && exitCode !== 0 && (metadata?.custom || !stoppedTasks.has(active)));
+    errorAction = undefined;
+    if (buildFailed) {
+      if (metadata && !metadata.fatal && !stoppedTasks.has(active)) recordNativeTaskFailure(metadata);
+      // The fallback task has VS Code's Java problem matcher instead of the
+      // diagnostics collection maintained by CustomExecution.
+      if (metadata?.compilerItems?.length || metadata?.runtimeProblems || metadata?.custom === false) errorAction = 'problems';
+    }
+    state = buildFailed ? 'App ended with an error.' : 'App stopped';
+    refresh();
   }
   async function makeTask(root, definition = {type:'zero',task:'run',instanceId:crypto.randomUUID()}, scope = vscode.TaskScope.Workspace) {
     if (vscode.workspace.isTrusted === false) throw new Error('Trust your own project before running its Java code.');
@@ -699,15 +897,16 @@ function activate(context, services = {}) {
       metadata.reconciled = true;
       compilerProblems?.clear();nativeProblems?.clear();
       publishCompilerProblems(metadata,active);
-      if (metadata.fatal) publishRuntimeProblems(metadata,metadata.fatal);
-      const exitCode = metadata.exitCode ?? taskExitCodes.get(active);
-      buildFailed = Boolean(metadata.failed || typeof exitCode === 'number' && exitCode !== 0 && (metadata.custom || !stoppedTasks.has(active)));
-      state = buildFailed ? 'App ended with an error. Open Problems or check the task terminal.' : 'App stopped';
-      refresh();return;
+      if (metadata.fatal) {
+        problemReporter.recordManual('run-native',metadata.fatal.stage,metadata.fatal.code,metadata.root);
+        metadata.runtimeProblems = publishRuntimeProblems(metadata,metadata.fatal);
+      }
+      finishNativeTask(metadata,active);return;
     }
     if (execution && execution !== active) {stoppedTasks.add(execution); execution.terminate();}
     execution = active;
     buildFailed = false;
+    errorAction = undefined;
     ending = new Promise(resolve => taskFinishes.set(active, resolve));
     compilerProblems?.clear();nativeProblems?.clear();
     if(metadata)publishCompilerProblems(metadata);
@@ -726,10 +925,7 @@ function activate(context, services = {}) {
     taskFinishes.delete(event.execution); finish();
     if (execution === event.execution) {
       execution = undefined;
-      const exitCode = metadata?.exitCode ?? taskExitCodes.get(event.execution);
-      buildFailed = Boolean(metadata?.failed || typeof exitCode === 'number' && exitCode !== 0 && (metadata?.custom || !stoppedTasks.has(event.execution)));
-      state = buildFailed ? 'App ended with an error. Open Problems or check the task terminal.' : 'App stopped';
-      refresh();
+      finishNativeTask(metadata,event.execution);
     }
   }), vscode.tasks.onDidEndTaskProcess(event => {
     taskExitCodes.set(event.execution, event.exitCode);
@@ -743,6 +939,7 @@ function activate(context, services = {}) {
       if (typeof vscode.CustomExecution !== 'function') return undefined;
       const taskExecution = new vscode.CustomExecution(async () => {
         const generation = runGeneration;
+        let selectedRoot;
         const fail = message => {
           output.appendLine(`Run App: ${message}`);
           void vscode.window.showErrorMessage(`Zero: ${message}`).then(undefined,()=>{});
@@ -751,13 +948,16 @@ function activate(context, services = {}) {
         if (disposed || stopPromise || isBusy() || nativeStarting) return fail('Finish the current action before running the app.');
         try {
           if (!await firstUse.ensure() || disposed || generation !== runGeneration) return finishedTaskPty('Run cancelled.',0);
-          const root=await project();
+          const root=await project();selectedRoot=root;
           if (disposed || generation !== runGeneration) return finishedTaskPty('Run cancelled.',0);
           if (stopPromise || isBusy() || nativeStarting) return fail('Finish the current action before running the app.');
           const active=await queuedRun(root);
           if (disposed || generation !== runGeneration || !active) return finishedTaskPty('Run cancelled.',0);
           return finishedTaskPty('',0);
-        } catch (error) {return fail(error.message || 'Cannot prepare Run App.');}
+        } catch (error) {
+          problemReporter.recordManual('run-native','preparing',error?.code,selectedRoot || projectRoot);
+          return fail(error.message || 'Cannot prepare Run App.');
+        }
       });
       const task = new vscode.Task(configured.definition, configured.scope, 'Run App', 'Zero', taskExecution, []);
       task.presentationOptions = {reveal: vscode.TaskRevealKind.Never, panel: vscode.TaskPanelKind.Dedicated, clear: true, focus: false};
@@ -1204,7 +1404,7 @@ function activate(context, services = {}) {
         report(correction?`${correction.label} locally`:`${action} ${created.branch} locally`,`${correction?correction.detail+' ':''}Use Sync to publish the branch to GitHub.`);
         return false;
       }
-      if(!auth.signedIn)throw Object.assign(new Error('Sign in to GitHub.'),{kind:'auth'});
+      if(!auth.signedIn)throw Object.assign(new Error('Sign in to Zero.'),{kind:'auth'});
       if(expectedAccount!==undefined && auth.accountId!==expectedAccount)throw Object.assign(new Error('The GitHub account changed. Review the sync before retrying.'),{kind:'auth'});
       let ownPushAttempt;
       const guard=async tx=>{await assertGitProject(root);if(expectedSession!==undefined&&(auth.sessionId||null)!==expectedSession||expectedRevision!==undefined&&auth.revision!==expectedRevision)throw Object.assign(new Error('The GitHub sign-in changed. Review the branch before syncing.'),{kind:'changed'});if(extraGuard)await extraGuard(tx,ownPushAttempt);},plan=await github.prepareUpload(root,inspectSyncGit);
@@ -1355,10 +1555,10 @@ function activate(context, services = {}) {
     await repositoryStatus();
     reportGit(record.operation==='merge'?'Signed in · retry Merge to main':'Signed in · use Sync');
   }
-  const assertUpdateClean=async (root,action='updating')=>{
+  const assertUpdateClean=async (root,action='updating',run=core.git)=>{
     await assertGitProject(root);
     if((await dirtyProjectDocuments(vscode,root)).length)throw new Error(`Save or undo your project editor changes before ${action}. Then commit or discard any saved changes.`);
-    if(await guardedRunner(core.git)(root,['-c','core.fsmonitor=false','status','--porcelain=v1','-z','--untracked-files=all'],{env:{...process.env,GIT_OPTIONAL_LOCKS:'0'}}))throw new Error(`Commit or discard your project changes before ${action}. Use Discard All Changes in Files or open Source Control.`);
+    if(await guardedRunner(run)(root,['-c','core.fsmonitor=false','status','--porcelain=v1','-z','--untracked-files=all'],{env:{...process.env,GIT_OPTIONAL_LOCKS:'0'}}))throw new Error(`Commit or discard your project changes before ${action}. Use Discard All Changes in Files or open Source Control.`);
     await assertGitProject(root);
     if((await dirtyProjectDocuments(vscode,root)).length)throw new Error(`Save or undo your project editor changes before ${action}. Then commit or discard any saved changes.`);
   };
@@ -1369,10 +1569,16 @@ function activate(context, services = {}) {
       if (isBusy()) return;
     }
     const missing=kind==='sync'?observedMissing(projectRoot):undefined;
-    changing = true; refresh();
+    changing = true; errorAction = undefined; refresh();
     let reviewedAccountId,confirmedBranch;
+    const reportOperation = kind === 'finish' ? 'merge' : kind === 'start' ? 'branch-create' : undefined;
+    let reportStage = kind === 'finish' ? 'checking' : 'git', operationRoot;
+    if (reportOperation) {
+      problemReporter.breadcrumb(reportOperation, reportStage, 'started');
+    }
     try {
       const root = await project();
+      operationRoot = root;
       await lessonProjects.assertShareable(root);
       if (uploadMode(root) !== 'live') {simulation(kind === 'start' ? 'New branch' : kind === 'sync' || kind === 'updateBranch' ? 'Update from GitHub' : 'Merge to main',{quiet:quiet||kind==='start'});return;}
       let name;
@@ -1442,12 +1648,14 @@ function activate(context, services = {}) {
           return;
         }
         const updating=kind==='sync'||kind==='updateBranch';
-        await assertUpdateClean(root,updating?'updating':'merging');
+        const localGit = updating ? core.git : workflow.mergeGitRunner(core.git);
+        const assertClean = () => assertUpdateClean(root,updating?'updating':'merging',localGit);
+        await assertClean();
         reportProgress('Checking GitHub access…');
         const ticket = await auth.capture();
         reviewedAccountId=ticket.session.accountId;
         const reviewedSyncSession=auth.sessionId||null,reviewedSyncRevision=auth.revision;
-        const destination = core.parseRepositoryUrl(await core.git(root,['remote','get-url','origin']));
+        const destination = core.parseRepositoryUrl(await localGit(root,['remote','get-url','origin']));
         const assertProject = () => assertGitProject(root);
         const allowedMergeReminders=[];
         const mergeReminderSnapshot=repositoryLedger?await allReminderRecords(root):pendingLedger.enumerable?compatibilityAll(root,branch):undefined;
@@ -1459,7 +1667,7 @@ function activate(context, services = {}) {
         const assertWorkspaceCurrent=reviewed=>{if(!reviewed||JSON.stringify(reviewed.workspace)!==JSON.stringify(workspaceNow())||!sameDirty(reviewed.dirty,dirtyNow()))throw new Error('The workspace or open files changed. Review this step again; your edits are kept.');};
         let authority;
         const beforeNetwork = async () => {
-          const workspace=workspaceNow(),dirty=dirtyNow();await assertProject();await assertUpdateClean(root,updating?'updating':'merging');await auth.assertCurrent(ticket);
+          const workspace=workspaceNow(),dirty=dirtyNow();await assertProject();await assertClean();await auth.assertCurrent(ticket);
           if(JSON.stringify(workspace)!==JSON.stringify(workspaceNow())||!sameDirty(dirty,dirtyNow()))throw new Error('The workspace or open files changed. Review this step again; your edits are kept.');
           authority={workspace,dirty};
         };
@@ -1477,6 +1685,8 @@ function activate(context, services = {}) {
           if (result.needsPush) {
             const choice=await vscode.window.showWarningMessage('Retry the earlier merge?',{modal:true,detail:`Push commit ${result.candidate} to refs/heads/main in ${result.page}. Your newer branch commits stay on this branch. The final GitHub check and non-force push are not atomic: if main is deleted or rewound in between, the push may recreate or fast-forward it.`},'Merge');
             if (choice!=='Merge') return;
+            reportStage = 'merging';
+            problemReporter.breadcrumb('merge', reportStage, 'started');
             await beforeNetwork();
             result=await workflowLocalPhase(root,{...options,allowPush:true},phase=>workflow.recoverPendingFinish(recoveryPlan,phase));
           }
@@ -1502,7 +1712,19 @@ function activate(context, services = {}) {
         if(!updating)selectMergeReminders(plan);
         if(!updating){
           if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(plan.remoteMainHead||''))throw new Error('GitHub main could not be reviewed. Check the connection before merging.');
-          if(await vscode.window.showWarningMessage(`Merge ${plan.branch} into main?`,{modal:true},'Merge')!=='Merge'){state='Merge cancelled';return;}
+          if (plan.alreadyMerged) {
+            const detail = `GitHub main in ${plan.page} already includes ${plan.branch}. Update local main to the reviewed commit and switch to it. Your feature branch stays available.`;
+            if (await vscode.window.showWarningMessage('Switch to updated main?', {modal:true, detail}, 'Switch to main') !== 'Switch to main') return;
+          } else if(await vscode.window.showWarningMessage(`Merge ${plan.branch} into main?`,{modal:true},'Merge')!=='Merge'){state='Merge cancelled';return;}
+          reportStage = 'merging';
+          problemReporter.breadcrumb('merge', reportStage, 'started');
+        }
+        if (updating && plan.cleanMerge) {
+          if (quiet) throw Object.assign(new Error('Review the merge from the branch menu.'), {nativeUpdateHandoff:true});
+          const {changedPaths} = plan.cleanMerge;
+          const files = `${changedPaths} project file${changedPaths === 1 ? '' : 's'} will change`;
+          const detail = `Merge GitHub main from ${plan.page} into ${plan.branch}. ${files}. Zero will try to sync the updated feature to GitHub. Run your app before merging to main.`;
+          if (await vscode.window.showWarningMessage('Update from main?', {modal:true, detail}, 'Update') !== 'Update') return;
         }
         if(updating&&plan.refStorage==='reftable'&&plan.reftableArchived){const sample=Array.isArray(plan.preview.fileNames)?plan.preview.fileNames.map(name=>`• ${name}`).join('\n'):'',remaining=plan.preview.paths-(plan.preview.fileNames?.length||0);const detail=`GitHub main at review: ${plan.remoteMainHead}. Switch from ${plan.branch} to main and update ${plan.preview.paths} project file(s).${sample?`\n\n${sample}${remaining>0?`\n… and ${remaining} more`:''}\n`:''}\nThe local feature branch and recovery copies are kept. External editors and Git processes can still change files during the update; this operation is not atomic with those writers.`;if(await vscode.window.showWarningMessage('Update and switch to main?',{modal:true,detail},'Update')!=='Update')return;}
         if(updating&&plan.reftableRefOnly){const detail=`Advance ${plan.branch} from ${plan.head} to the reviewed GitHub ${plan.remoteBranch} commit ${plan.remoteMainHead}. The saved files do not change.${plan.branch==='main'?'':` Zero will check and try to sync this branch to ${plan.page}. If GitHub reports the branch missing, review branch creation first. The check and non-force push are not atomic, so a branch deleted between them could be recreated.`}`;if(await vscode.window.showWarningMessage('Update this branch?',{modal:true,detail},'Update')!=='Update')return;}
@@ -1531,9 +1753,14 @@ function activate(context, services = {}) {
           if (!tracking&&!quiet) void vscode.window.showWarningMessage('Updated from GitHub · Source Control tracking needs refresh; see Zero Output.');
           return;
         }
-        if(result.finished)await resolveConfirmedMerge(root,mergeReminderSnapshot,{branch:result.finishedBranch||plan.branch,head:result.head,remote:result.remote||plan.remote,accountId:ticket.session.accountId});
+        if(result.finished)await resolveConfirmedMerge(root,mergeReminderSnapshot,{branch:result.finishedBranch||plan.branch,head:result.confirmedMerge?.head||result.head,remote:result.remote||plan.remote,accountId:ticket.session.accountId});
         const tracking = await updateTracking(root,result.remote || plan.remote,'main',result.head);
         void refreshNativeGit(root);
+        if (result.alreadyMerged) {
+          report(tracking?'Switched to updated main':'Switched to main · tracking needs refresh',`GitHub main already included ${result.finishedBranch}. Local main now matches the reviewed GitHub commit. Your local feature branch was kept.`);
+          if(!tracking)void vscode.window.showWarningMessage('Switched to main · tracking needs refresh');
+          return;
+        }
         const message=tracking?'Merged to main':'Merged to main · tracking needs refresh';
         report(message,`Merged ${result.finishedBranch} to main and confirmed ${result.head} on GitHub. The local feature branch was kept.`);
         if(!tracking)void vscode.window.showWarningMessage(message);
@@ -1541,7 +1768,23 @@ function activate(context, services = {}) {
       const title = kind === 'start' ? `Creating branch ${name}` : kind === 'sync' ? 'Updating from main' : kind==='updateBranch'?'Updating branch from GitHub':'Merging to main';
       if (!quiet&&kind!=='start'&&vscode.window.withProgress) return await vscode.window.withProgress({location:vscode.ProgressLocation.Notification,title,cancellable:false},execute);
       return await execute();
-    } catch(error) {if(error.workflowRecovery)await rememberPush(error.workflowRecovery,reviewedAccountId);if (error.conflict&&!quiet) await conflictHelp();else if(error.nativeUpdateHandoff){if(quiet){reportGit('Open Source Control to sync this branch.',error.message);return;}await nativeUpdateHelp(error);return;}throw error;}
+    } catch(error) {
+      if (reportOperation) {
+        problemReporter.recordManual(reportOperation, reportStage, error?.code, operationRoot || projectRoot);
+      }
+      if (error.workflowRecovery) await rememberPush(error.workflowRecovery,reviewedAccountId);
+      if (error.conflict&&!quiet) await conflictHelp();
+      else if (error.nativeUpdateHandoff) {
+        if (quiet) {
+          problemReporter.recordManual('sync','git',error.code,operationRoot || projectRoot);
+          reportGit('Open Source Control to sync this branch.',error.message);
+          return;
+        }
+        await nativeUpdateHelp(error);
+        return;
+      }
+      throw error;
+    }
     finally {mainUpdateStatus=undefined;mainUpdateGeneration++;mainUpdateNextAt=0;changing=false;await repositoryStatus({confirmedBranch});refresh();void checkForMainUpdates();}
   }
   async function refreshNativeGit(root) {
@@ -1553,7 +1796,7 @@ function activate(context, services = {}) {
       if(native && await fs.realpath(native.rootUri.fsPath)===root)await native.status();
     } catch(error) {output.appendLine(`Source Control refresh: ${error.message}`);}
   }
-  async function uploadProject(uploadAuth = auth, {forPublish=false,expectedRoot,expectedPlan,assertPublishCurrent=async()=>{},assertPublishCurrentNow=()=>{}} = {}) {
+  async function uploadProject(uploadAuth = auth, {forPublish=false,expectedRoot,expectedPlan,expectedAccount,expectedPublishTarget,assertPublishCurrent=async()=>{},assertPublishCurrentNow=()=>{},commitMessage,assertCommitTree} = {}) {
       if (isBusy()) return;
       await settleBranchCheck();if(isBusy())return;
       const missing=observedMissing(projectRoot);
@@ -1571,17 +1814,21 @@ function activate(context, services = {}) {
           return;
         }
         const requireSavedUpload=async()=>{if((await dirtyProjectDocuments(vscode,root)).length)throw new Error('Save or undo your project editor changes before uploading. Your edits are kept.');};
-        if(!forPublish)await requireSavedUpload();
+        if(!forPublish || assertCommitTree)await requireSavedUpload();
         const initialTicket = await uploadAuth.capture();
-        if (forPublish && !(await vscode.workspace.saveAll(false))) throw new Error('Save your files before reviewing the upload.');
+        const publishTargetChanged=()=>Error(`The GitHub account or repository changed. Choose ${expectedPublishTarget.label} again.`);
+        if(expectedPublishTarget && String(initialTicket.session.accountId)!==expectedPublishTarget.account)throw publishTargetChanged();
+        if(forPublish && (!expectedPlan || initialTicket.session.accountId!==expectedAccount))throw new Error('The publishing files or GitHub account changed. Choose Publish & open app again to review them.');
+        if (forPublish && !assertCommitTree && !(await vscode.workspace.saveAll(false))) throw new Error('Save your files before reviewing the upload.');
         const assertCurrentProject=async()=>{
           await assertPublishCurrent();
           if(await project()!==root)throw new Error('The student project changed. Review the upload again.');
           if(uploadMode(root)!=='live')throw new Error('Live uploads were disabled. Review the upload again.');
-          if(!forPublish)await requireSavedUpload();
+          if(!forPublish || assertCommitTree)await requireSavedUpload();
         };
         await assertCurrentProject();
         const plan = await github.prepareUpload(root);
+        if(expectedPublishTarget && plan.page?.toLowerCase()!==expectedPublishTarget.repository.toLowerCase())throw publishTargetChanged();
         if(missing){
           assertMissingPlan(missing,plan);
           if(initialTicket.session.accountId!==missing.account||initialTicket.session.id!==missing.session)throw new Error('The GitHub account or session changed. Check branch creation again; your edits are kept.');
@@ -1590,12 +1837,15 @@ function activate(context, services = {}) {
         }
         const reminderSnapshot=repositoryLedger?await allReminderRecords(root):compatibilityAll(root,plan.branch);
         if(forPublish && plan.branch!=='main')throw new Error('Finish your change with Merge to main before publishing the app.');
-        if(expectedPlan && ['root','remote','branch','head','status','fingerprint'].some(key=>plan[key]!==expectedPlan[key]))throw new Error('The project changed before upload. Choose Publish app again.');
+        if(expectedPlan && ['root','remote','branch','head','status','fingerprint','repositoryIdentity'].some(key=>plan[key]!==expectedPlan[key]))throw new Error('The project changed before upload. Review your changes, then choose Publish & open app again.');
         selectedAuth=await selectUploadAuthentication({root,authentication:uploadAuth,initialTicket,repositories,repositoryUrl:plan.page,assertCurrentProject});
         const ticket=selectedAuth.ticket, activeAuth=selectedAuth.authentication;
+        if(expectedPublishTarget && (String(ticket.session.accountId)!==expectedPublishTarget.account ||
+           String(selectedAuth.identity.repositoryId)!==expectedPublishTarget.repositoryId))throw publishTargetChanged();
         uploadAccount=ticket.session.accountId;
+        if(forPublish && uploadAccount!==expectedAccount)throw new Error('The GitHub account changed. Choose Publish & open app again to review it.');
         uploadProgress = ''; refresh();
-        const message = !plan.changes.length ? (forPublish?'Publish app':'Push saved commits') : await vscode.window.showInputBox({title:'Commit Message', validateInput:value => value.trim() && !value.includes('\0') ? undefined : 'Describe your changes in a short message.'});
+        const message = commitMessage ?? (!plan.changes.length ? (forPublish?'Publish app':'Push saved commits') : await vscode.window.showInputBox({title:'Commit Message', validateInput:value => value.trim() && !value.includes('\0') ? undefined : 'Describe your changes in a short message.'}));
         if (!message) return;
         uploadProgress = 'Committing & pushing…'; refresh();
         if (await project() !== root) throw new Error('The student project changed. Review the upload again.');
@@ -1603,7 +1853,7 @@ function activate(context, services = {}) {
         const assertProjectNow = () => {assertGitProjectNow(root);assertPublishCurrentNow();};
         const beforeUpload = async () => {await assertProject();await commitProvenance.assertFileRestoreClear(root);return activeAuth.assertCurrent(ticket);};
         const networkRun = await operationTransport(plan.remote,{root,authentication:activeAuth,ticket,permissions:selectedAuth.permissions,identity:selectedAuth.identity,reminderSnapshot,assertProject,assertProjectNow});
-        const result = await github.uploadPrepared(plan,message,{beforeUpload,networkRun,withLocalMutation:commitProvenance.withLocalMutation,onProgress:text=>{state=text;refresh();}});
+        const result = await github.uploadPrepared(plan,message,{beforeUpload,networkRun,withLocalMutation:commitProvenance.withLocalMutation,onProgress:text=>{state=text;refresh();},assertCommitTree});
         confirmed=true;
         await resolveConfirmedSync(root,result.branch,plan.remote,result.head,uploadAccount,'branch',reminderSnapshot);
         const tracking = await updateTracking(root,plan.remote,result.branch,result.head);
@@ -1690,6 +1940,7 @@ function activate(context, services = {}) {
   async function syncBranch(expectedScope) {
     if(isBusy())return;
     if(typeof expectedScope==='string'&&expectedScope!==syncScope())throw new Error('The branch or account changed. Try Sync again.');
+    if (auth.verificationUnavailable && uploadMode() === 'live') return recheckGitHubConnection();
     const selection={root:projectRoot,branch,head:branchHead,remote:`${repository}.git`,account:auth.accountId,session:auth.sessionId,authEpoch:branchAuthEpoch};
     changing=true;blockedSync=undefined;
     state='Syncing with GitHub…';refresh();
@@ -1764,15 +2015,17 @@ function activate(context, services = {}) {
       }
       if(!update){
         storeConfirmedBranch(selection);
-        await updateTracking(root,plan.remote,plan.branch,plan.head);await refreshNativeGit(root);
+        await updateTracking(root,plan.remote,plan.branch,plan.head);
         reportGit(checked.confirmed?'Up to date with GitHub':'Synced to GitHub',`GitHub confirmed ${plan.head} on ${plan.branch} in ${plan.page}.`);
+        void refreshNativeGit(root);
       }
     }catch(error){
       if(error.uploadRecovery)await rememberPush(error.uploadRecovery,ticket?.session.accountId);
       const ordinaryPushRecord=error.uploadRecovery&&error.recoveryPath===path.join(error.uploadRecovery.root,'.git','zero-pending-sync');
       const summary=(!error.recoveryPath||ordinaryPushRecord)&&gitRecoveryPanel.syncMessage(error.uploadRecovery||error);
-      if(summary)reportGit(summary,recoveryMessage(error.message,error.recoveryPath));
-      else throw error;
+      if(!summary)throw error;
+      problemReporter.failure(error,'sync','git',selection.root);
+      reportGit(summary,recoveryMessage(error.message,error.recoveryPath));
     }finally{
       changing=false;
       if(!update)await repositoryStatus();
@@ -1804,15 +2057,22 @@ function activate(context, services = {}) {
     'zero.startPage': () => startPage.show(),
     'zero.githubAccount': async () => {
       if (isBusy()) return;
-      if (!auth.signedIn) return actions['zero.signInToGitHub']();
+      const connection = sharedGitHubGrant ? await firstUse.localConnection() : undefined;
+      if (disposed || isBusy()) return;
+      if (!auth.signedIn && !connection) return actions['zero.signInToGitHub']();
+      const sessionId = auth.sessionId;
       const choice = await quickPick([
-        {label:'Change GitHub account…', action:'change'},
+        {label:sharedGitHubGrant ? 'Reconnect GitHub…' : 'Change GitHub account…', action:'change'},
         {label:'Sign out', description:'Disconnect Zero on this computer', action:'signOut'}
-      ], {title:`GitHub: ${auth.accountLabel}`});
+      ], {title:auth.accountLabel ? `Zero · @${auth.accountLabel}` : 'Zero account'});
       if (isBusy()) return;
-      if (choice?.action === 'change') await actions['zero.signInToGitHub']();
+      if (choice?.action === 'change') {
+        if (auth.sessionId !== sessionId) throw new Error('Your Zero account changed. Open the account menu and try again.');
+        await actions['zero.signInToGitHub'](true);
+      }
       if (choice?.action === 'signOut') {
-        if (appProvider && auth.sessionId) await appProvider.removeSession(auth.sessionId);
+        if (connection && appProvider?.disconnectAccount) await appProvider.disconnectAccount(connection);
+        else if (appProvider && sessionId) await appProvider.removeSession(sessionId);
         await auth.refresh();authFeedback='Signed out of Zero';report(authFeedback);
       }
     },
@@ -1830,7 +2090,7 @@ function activate(context, services = {}) {
       const items = connected ? [
         {label:'Open on GitHub', action:'open'},
         {label:'Copy repository link', description:'Submit the link separately in Pika', action:'copy'},
-        ...(auth.signedIn ? [{label:'Publish & open app', action:'publish'}] : []),
+        ...(auth.signedIn ? [{label:jamPublishLabel(), action:'publish'}] : []),
         ...(guidedRecovery ? [{label:'Cancel update',action:'cancelUpdate'}] : []),
         ...(!tutorial && auth.signedIn ? [{label:'Connect to GitHub…', action:'connect'}] : [])
       ] : [
@@ -1844,22 +2104,27 @@ function activate(context, services = {}) {
       const projectChoices = [...(recoveryUrl?[{label:'Resume created project…',description:recoveryUrl,action:'recover'}]:[])];
       if (connected) items.push(...projectChoices);else items.unshift(...projectChoices);
       if (root) items.push({label:'Review or restore changes…', action:'recovery'},{label:'Inspect recovery copies…',description:'Find files retained after an interrupted Git operation',action:'inspectRecoveryCopies'});
+      if (root && process.platform==='win32' &&
+          await fs.lstat(path.join(root,'.git',commitProvenance.lockName)).then(()=>true,()=>false)) {
+        items.push({label:'Recover project lock…',action:'recoverLock'});
+      }
       if(pendingLocalCommit?.operation)items.push({label:'Inspect interrupted correction…',action:'inspectCorrection'});
       const interruptedSync=interruptedBranchSync(root);
       if(interruptedSync)items.push({label:'Inspect interrupted sync…',action:'inspectSync'});
-      items.push({label:'GitHub account…', action:'account'});
+      items.push({label:'Zero account…', action:'account'});
       const choice = await quickPick(items, {title:connected ? repository : root ? path.basename(root) : 'Project'});
       if (isBusy() || !choice) return;
       await repositoryStatus();
       if (isBusy() || projectRoot !== root || repository !== currentRepository || branch !== currentBranch) return;
       if (choice?.action === 'recover') {
         connecting=true;refresh();
-        try{if(uploadMode()!=='live')return simulation('Resume created project');await githubProjects.resumeCreated(recovery);}
+        try{if(uploadMode()!=='live')return simulation('Resume created project');if(await githubProjects.resumeCreated(recovery)&&recovery.projectRoot)await configureProjectGitIdentity();}
         finally{connecting=false;refresh();}
       }
       if (choice?.action === 'account') await actions['zero.githubAccount']();
       if (choice?.action === 'recovery') await actions['zero.recovery']();
       if (choice?.action === 'inspectRecoveryCopies') await actions['zero.inspectRecoveryCopies']();
+      if (choice?.action === 'recoverLock') await actions['zero.recoverProjectLock']();
       if (choice?.action === 'inspectCorrection') await actions['zero.reviewLocalCommit']();
       if (choice?.action === 'inspectSync') await actions['zero.reviewPendingSync'](interruptedSync?.id);
       if (choice?.action === 'updateProject') await actions['zero.updateProject']();
@@ -1875,6 +2140,7 @@ function activate(context, services = {}) {
       }
     },
     'zero.signInToGitHub': signIn,
+    'zero.recheckGitHubConnection': recheckGitHubConnection,
     'zero.setupGitHub': async () => {
       if (disposed || isBusy()) return;
       signingIn = true;refresh();
@@ -1884,7 +2150,12 @@ function activate(context, services = {}) {
     'zero.createRepository': async () => {
       if (disposed || isBusy()) return;
       connecting=true;refresh();
-      try {if(uploadMode()!=='live')return simulation('Create repository');return await githubProjects.createRepository();}
+      try {
+        if(uploadMode()!=='live')return simulation('Create repository');
+        const result = await githubProjects.createRepository();
+        if (result) await configureProjectGitIdentity();
+        return result;
+      }
       finally {connecting=false;await repositoryStatus();refresh();}
     },
     'zero.newProject': async () => {
@@ -1893,6 +2164,12 @@ function activate(context, services = {}) {
       try {if(uploadMode()!=='live')return simulation('New project');return await githubProjects.newProject();}
       finally {startingTutorial=false;if(!disposed)refresh();}
     },
+    'zero.joinGameJam': selection => selection?.source===startPageInvocation
+      ? runGameJamJoin(ticket=>joinGameJam.selectJam(ticket,selection.id),selection.accountId)
+      : runGameJamJoin(joinGameJam.chooseJam),
+    'zero.continueGameJamJoin': selection => selection?.source===startPageInvocation
+      ? runGameJamJoin(ticket=>joinGameJam.continueLinkedJam(ticket,selection.linked),selection.accountId)
+      : runGameJamJoin(joinGameJam.continueJoining),
     'zero.chooseBranch': async () => {
       if (isBusy()) return;
       await repositoryStatus();
@@ -1936,6 +2213,38 @@ function activate(context, services = {}) {
     },
     'zero.reconnectGitHub': reconnectPush,
     'zero.openGitSourceControl': () => vscode.commands.executeCommand('workbench.view.scm'),
+    'zero.recoverProjectLock': async () => {
+      if (process.platform!=='win32' || isBusy()) return;
+      const root=await project();
+      if (isBusy()) return;
+      await assertGitProject(root);
+      if (isBusy()) return;
+      maintenanceBusy=true;
+      refresh();
+      try {
+        const choice=await vscode.window.showWarningMessage('Recover the project lock?',{
+          modal:true,
+          detail:`Zero will check whether the lock in ${path.basename(root)} was left before your last Windows restart. It will keep the old lock and leave your project files alone.`
+        },'Recover project lock');
+        if (choice!=='Recover project lock') return;
+        const status=await recoverWindowsProjectLock(root,()=>assertGitProject(root));
+        await assertGitProject(root);
+        if (status==='recovered') problemReporter.lockFailure('ZERO_PROJECT_LOCK_RECOVERY_REQUIRED');
+        const messages={
+          absent:'The project is already unlocked. Try your action again.',
+          recovered:'Project unlocked. Try your action again.',
+          restart:'Restart Windows, reopen this project, then choose Recover project lock.',
+          busy:'The lock is still in use. Close other Zero windows and try again.',
+          interrupted:'A Git operation needs attention. Open Source Control before recovering the lock.',
+          unsupported:'Zero could not safely recover this project lock. Open Source Control or ask your teacher for help.'
+        };
+        if (status==='recovered'||status==='absent') lockRecoveryRoot=undefined;
+        report(messages[status]);
+      } finally {
+        maintenanceBusy=false;
+        refresh();
+      }
+    },
     'zero.inspectRecoveryCopies': async () => {
       if(isBusy())return;const root=await recoveryProject();await assertRetainedRecoveryCurrent(root);
       const choices=[{label:'Conflict choices',command:'zero.inspectRetainedConflictCopies'},{label:'Project restore',command:'zero.inspectProjectRestoreCopies'},{label:'Finished-change inverse',command:'zero.inspectInverseRecovery'},{label:'Update cancellation',command:'zero.inspectCancelRecoveryCopies'},{label:'Discarded changes',command:'zero.inspectDiscardRecoveryCopies'},{label:'File restoration and initial project discard',command:'zero.inspectFileRestoreRecovery'},{label:'Untracked-file removal',command:'zero.inspectUntrackedRemovalRecovery'},{label:'Staged-file removal',command:'zero.inspectStagedRemovalRecovery'},{label:'Reftable switch',command:'zero.inspectReftableSwitchRecovery'},{label:'Reftable update',command:'zero.inspectReftableUpdateRecovery'},{label:'Commit undo',command:'zero.inspectCommitUndoRecovery'}];
@@ -2351,6 +2660,7 @@ function activate(context, services = {}) {
         if(choice.action==='recent')await projectFolders.openLocal({projectPath:choice.projectPath,assertCurrent});
         else await projectFolders.clone({repositoryUrl:choice.repositoryUrl,assertCurrent});
       } catch (error) {
+        if (['git-prerequisite','git-setup-retry','clone-folder-unavailable'].includes(error?.code)) throw error;
         if (error?.name !== 'Canceled' && error?.name !== 'CancellationError') {output.appendLine(error.message);throw new Error(`Could not clone this repository. ${error.message} Check Zero’s GitHub access, then try Clone from GitHub again.`);}
       } finally {connecting = false; if (!disposed) refresh();}
     },
@@ -2367,21 +2677,18 @@ function activate(context, services = {}) {
       const root = projectRoot;
       const choice = await quickPick([
         {label:'Projects', description:'Browse shared games', action:'projects'},
-        {label:'Libraries', description:'Inspect libraries and exact versions', action:'libraries'},
-        ...(githubReady() && originalWork ? [{label:'Share project', action:'share'}] : [])
+        {label:'Libraries', description:'Inspect libraries and exact versions', action:'libraries'}
       ], {title:'ZeroHub'});
       if (isBusy()) return;
       if (choice?.action === 'projects' && !(await vscode.env.openExternal(vscode.Uri.parse('https://zero.codepet.ca/hub?kind=game')))) {
         throw new Error('Could not open ZeroHub. Open https://zero.codepet.ca/hub in your browser.');
       }
+      // Games reach ZeroHub through Publish app; Share game is not offered.
       if (choice?.action === 'libraries') await actions['zero.browseHub']();
-      if (choice?.action === 'share') {
-        await repositoryStatus();
-        if (isBusy() || projectRoot !== root || !auth.signedIn || !originalWork) return;
-        await actions['zero.shareGame']();
-      }
     },
     'zero.showOutput': () => output.show(true),
+    'zero.reportProblem': () => problemReporter.manual(),
+    'zero.configureProblemReports': () => vscode.commands.executeCommand('workbench.action.openSettings','zero.automaticPublicProblemReports'),
     'zero.showProblems': () => vscode.commands.executeCommand('workbench.actions.view.problems'),
     'zero.showSidebar': async () => {
       const preview=studentExplorer?.isPreview();
@@ -2656,7 +2963,11 @@ function activate(context, services = {}) {
         const result = marker&&!remotes.includes('origin')
           ? await core.reconnectTutorialRepository(root,value,async page=>{const choice=await vscode.window.showWarningMessage(`Connect this project to ${page}?`,{modal:true,detail:'Confirm this is your repository. This only reconnects the project; it does not upload files.'},'Connect');if(await project()!==root)throw new Error('The student project changed. Connect the repository again.');return choice==='Connect';})
           : await core.connectRepository(root, value, async () => (await vscode.window.showWarningMessage('Replace this student project’s existing origin remote with the repository you entered?', {modal:true}, 'Replace origin')) === 'Replace origin');
-        if (result) {connected=true;report('Repository connected', 'Repository connected locally. No files uploaded.'); }
+        if (result) {
+          connected=true;
+          await configureProjectGitIdentity();
+          report('Repository connected', 'Repository connected locally. No files uploaded.');
+        }
       } finally {connecting = false;await repositoryStatus({forceBranchCheck:connected});refresh();}
     },
     'zero.copyRepositoryLink': async () => {
@@ -2669,7 +2980,7 @@ function activate(context, services = {}) {
     },
     'zero.showSetup': createSetupHelp(vscode,{project,output,run:root => actions['zero.runApp'](root),testInstallation:async()=>{const root=await findSetupProject();await vscode.commands.executeCommand('vscode.openFolder',vscode.Uri.file(root),{forceNewWindow:true});},uploadMode})
   };
-  const webCacheRoot=context.globalStorageUri ? path.join(context.globalStorageUri.fsPath,'web-compiler') : undefined;
+  const webCacheRoot=browserCacheRoot(context.globalStorageUri?.fsPath);
   const savedBuilder=createProjectBuilder({isTrusted:()=>vscode.workspace.isTrusted===true,extensionPath:context.extensionPath||path.resolve(__dirname,'..')});
   function projectUpdateGuard(root,signal) {
     return async()=>{
@@ -2699,17 +3010,22 @@ function activate(context, services = {}) {
       await guard();result=await execute(guard);completed=true;return result;
     });}catch(error){if(completed)error.message+=` The project operation may have completed; inspect the project before retrying.${result?.recoveryPath?` Recovery copies: ${result.recoveryPath}.`:''}`;throw error;}
   }
-  async function updateProject(root,{signal,required=false}={}) {
+  async function assertBrowserRecoveryClear(root) {
+    const recoveries=await require('./project-update').listRecoveries({projectRoot:root});
+    if(recoveries.some(item=>item.status==='incomplete'))throw new Error('An incomplete project update must be recovered before browser actions. Keep its recovery copies.');
+  }
+  async function updateProject(root,{signal,required=false,automaticRepair=false,restart,canContinue}={}) {
     const current=projectUpdateGuard(root,signal);
     await current();
     const upgrade=require('./project-update');
+    if(required) {
+      await assertBrowserRecoveryClear(root);
+      await current();
+      return updateBrowserTooling(root,{signal,automaticRepair,restart,canContinue});
+    }
     const plan=await upgrade.planUpdate({projectRoot:root,extensionPath:context.extensionPath||path.resolve(__dirname,'..')});
     await current();
     if(!plan.changed)return false;
-    // Browser actions can use a verified current builder without changing an
-    // older core. The saved builder independently verifies itself before use.
-    if(required&&plan.builderChanged===false)return false;
-    if(required)throw browserToolingUpdateRequired();
     throw new Error('Project update and recovery are temporarily unavailable. Your project and recovery copies are kept. '+browserToolingUpdateRequired().message);
     const version=require('../package.json').version;
     const detail='This may cause your project to stop working. The updated Zero files include their license in .zero-build/src/web-export/notices; your existing project LICENSE stays unchanged.';
@@ -2724,8 +3040,105 @@ function activate(context, services = {}) {
     report('Project updated · test and commit',`Project updated. ${result.backupPath?`Previous files saved at ${result.backupPath}. `:''}Test the app and browser build, review local library requirements, and commit the changed project files.`);
     return true;
   }
-  async function withCurrentBrowserTooling(operation,options) {
-    await updateProject(options.projectRoot,{signal:options.signal,required:true});
+  async function updateBrowserTooling(root,{signal,automaticRepair,restart,canContinue}) {
+    const current=projectUpdateGuard(root,signal);
+    const generation=runGeneration;
+    await current();
+    const upgrade=require('./project-builder-upgrade');
+    const identity=await fs.lstat(root);
+    const plan=await upgrade.planUpgrade({projectRoot:root,extensionPath:context.extensionPath||path.resolve(__dirname,'..')});
+    await current();
+    if(!plan.changed)return false;
+    if(automaticRepair && (plan.repairing || plan.oldProfileHash===null)){
+      const guard=browserRepairGuard(root,{identity,signal,generation});
+      await guard();
+      report('Repairing browser tools…');
+      await applyBrowserTooling(plan,guard);
+      return true;
+    }
+    if(plan.repairing){
+      throw new BrowserToolingDecision({plan,identity,signal,generation,restart,canContinue,token:crypto.randomUUID()});
+    }
+    const updateChoice={title:'Update Browser Tools'};
+    const detail='Replace this project’s .zero-build folder with the browser tools included in your installed Zero. Your Java, assets and framework files stay unchanged. The previous browser tools are kept in a local backup. This may affect browser builds; review and commit the changed files after testing.';
+    const choice=await vscode.window.showWarningMessage(`Update browser tools for ${path.basename(root)}?`,{modal:true,detail},updateChoice,{title:'Cancel',isCloseAffordance:true});
+    await current();
+    if(choice!==updateChoice)throw new BrowserToolingDecision();
+    await applyBrowserTooling(plan,current);
+    return true;
+  }
+  async function applyBrowserTooling(plan,current) {
+    const root=plan.projectRoot,upgrade=require('./project-builder-upgrade');
+    const result=await withProjectUpdateMutation(root,current,guard=>upgrade.applyUpgrade(plan,{assertCurrent:guard}));
+    if(result.backupPath)output.appendLine(`Previous browser tools: ${result.backupPath}`);
+    if(result.cleanupWarning)output.appendLine(result.cleanupWarning);
+    await current();
+    const completed = plan.repairing || plan.oldProfileHash===null ? 'Browser tools repaired' : 'Browser tools updated';
+    report(completed,`${completed}. ${result.backupPath?`Previous tools saved at ${result.backupPath}. `:''}Test the app and review the changed .zero-build files before committing.`);
+  }
+  function clearBrowserRepair() {
+    if(!pendingBrowserRepair)return;
+    pendingBrowserRepair.signal?.removeEventListener('abort',clearBrowserRepair);
+    pendingBrowserRepair=undefined;
+    if(!disposed)refresh();
+  }
+  async function offerBrowserRepair(request) {
+    clearBrowserRepair();
+    if(disposed || request.signal?.aborted || request.canContinue?.()===false || request.generation!==runGeneration || projectRoot!==request.plan.projectRoot)return;
+    pendingBrowserRepair=request;
+    state='';
+    request.signal?.addEventListener('abort',clearBrowserRepair,{once:true});
+    // Commands also run from editor menus when the controls view is hidden.
+    if(![...controlViews].some(view=>view.visible)) {
+      try {
+        const view=studentExplorer?.isPreview()?'zero.studentControls':'zero.controls';
+        await vscode.commands.executeCommand(view+'.focus');
+      }
+      catch(error){
+        if(pendingBrowserRepair!==request)return;
+        clearBrowserRepair();
+        const message='Open the Zero sidebar and try the browser action again.';
+        report(message,error.message);void vscode.window.showErrorMessage(message);return;
+      }
+    }
+    refresh();
+  }
+  async function handleBrowserToolingDecision(error) {
+    if(error.repair)await offerBrowserRepair(error.repair);else report(error.message);
+  }
+  function browserRepairGuard(root,{identity,signal,generation,canContinue}) {
+    const guard=projectUpdateGuard(root,signal);
+    return async()=>{
+      await guard();
+      await assertBrowserRecoveryClear(root);
+      const selected=await fs.lstat(root);
+      if(disposed || signal?.aborted || canContinue?.()===false || vscode.workspace.isTrusted!==true || generation!==runGeneration || selected.dev!==identity.dev || selected.ino!==identity.ino)throw Error('The project changed or the action was cancelled. Choose the browser action again.');
+    };
+  }
+  actions['zero.repairBrowserTools']=async token=>{
+    const request=pendingBrowserRepair;
+    if(!request || token!==request.token || isBusy())return;
+    clearBrowserRepair();
+    const {plan,generation}=request,root=plan.projectRoot;
+    const current=browserRepairGuard(root,request);
+    maintenanceBusy=true;
+    report('Repairing browser tools…');
+    try {
+      await current();
+      await applyBrowserTooling(plan,current);
+      await current();
+    } catch(error) {
+      const detail=`${error.message} Review .zero-build and restore missing tools from a backup or Git history if needed.`;
+      if(!disposed && generation===runGeneration && projectRoot===root){
+        report('Browser repair stopped. See Zero Output for recovery steps.',detail);
+        output.show(true);
+      }else output.appendLine(detail);
+      return;
+    } finally {maintenanceBusy=false;if(!disposed)refresh();}
+    await request.restart(root);
+  };
+  async function withCurrentBrowserTooling(operation,options,toolingOptions) {
+    await updateProject(options.projectRoot,{signal:options.signal,required:true,...toolingOptions});
     return operation({...options,explicitAction:true});
   }
   const savedProblems=vscode.languages?.createDiagnosticCollection('zero-browser-compatibility');
@@ -2756,18 +3169,18 @@ function activate(context, services = {}) {
   const sourceWatcher=vscode.workspace.createFileSystemWatcher('**/*');
   for(const method of ['onDidCreate','onDidChange','onDidDelete'])sourceWatcher[method]?.(projectFilesChanged,undefined,context.subscriptions);
   context.subscriptions.push(sourceWatcher,{dispose(){savedChecksEnableGeneration++;savedPreparation?.abort();savedChecks?.dispose();savedProblems?.dispose();}});
-  actions['zero.enableBrowserChecks']=async()=>{
+  actions['zero.enableBrowserChecks']=async expectedRoot=>{
     if(isBusy())return;
     const attempt=++savedChecksEnableGeneration,controller=new AbortController();savedPreparation=controller;maintenanceBusy=true;refresh();
     const current=()=>!disposed&&attempt===savedChecksEnableGeneration&&!controller.signal.aborted;
     try{
-      const root=await runnableProject();if(!current())return;
+      const root=await runnableProject();if(!current() || typeof expectedRoot==='string' && root!==expectedRoot)return;
       if(vscode.workspace.isTrusted!==true)throw Error('Trust your own project before enabling its saved browser tooling.');
       if(!await vscode.workspace.saveAll(false))throw Error('Save your files before preparing browser checks.');
       if(!current())return;
       savedChecks?.dispose();savedChecks=undefined;savedChecksRoot=root;savedChecksState={status:'unavailable',message:'Preparing verified dependencies for browser checks.'};savedProblems?.clear();refresh();
       const work=async(progress,token)=>{const listener=token?.onCancellationRequested(()=>controller.abort());
-        try{await withCurrentBrowserTooling(savedBuilder.prepareBrowserChecks,{projectRoot:root,cacheRoot:webCacheRoot,signal:controller.signal,onProgress:message=>{if(!current())return;output.appendLine(message);progress?.report({message:String(message)});}});}finally{listener?.dispose();}};
+        try{await withCurrentBrowserTooling(savedBuilder.prepareBrowserChecks,{projectRoot:root,cacheRoot:webCacheRoot,signal:controller.signal,onProgress:message=>{if(!current())return;output.appendLine(message);progress?.report({message:String(message)});}},{restart:expected=>current() && vscode.commands.executeCommand('zero.enableBrowserChecks',expected),canContinue:current});}finally{listener?.dispose();}};
       if(vscode.window.withProgress)await vscode.window.withProgress({location:vscode.ProgressLocation.Notification,title:'Prepare browser checks for this project',cancellable:true},work);else await work();
       if(!current())return;const selected=await project();if(!current()||selected!==root)return;
       const host=createSavedSourceHost({projectRoot:root,cacheRoot:webCacheRoot,builder:savedBuilder});
@@ -2784,7 +3197,12 @@ function activate(context, services = {}) {
       }});
       savedChecks=checks;await checks.enable({explicitAction:true});if(!current()){checks.dispose();return;}
       checks.changed({dirty:hasDirtySource(),reason:'Saved source ready for checking.'});await checks.flush();
-    }catch(error){if(current()&&error.name!=='AbortError')throw error;}
+    }catch(error){
+      if(current()&&error.name!=='AbortError'){
+        if(error instanceof BrowserToolingDecision)savedChecksState=undefined;
+        throw error;
+      }
+    }
     finally{if(savedPreparation===controller)savedPreparation=undefined;maintenanceBusy=false;refresh();}
   };
   actions['zero.disableBrowserChecks']=()=>{
@@ -2792,10 +3210,10 @@ function activate(context, services = {}) {
     if(!savedChecks)savedChecksState={status:'unavailable',message:'Browser checks are disabled.'};refresh();
   };
 
-  const buildWithSavedProject=options=>withCurrentBrowserTooling(savedBuilder.ensureValidatedExport,options);
+  const buildWithSavedProject=options=>withCurrentBrowserTooling(savedBuilder.ensureValidatedExport,options,{automaticRepair:true});
   const validateWithSavedProject=options=>savedBuilder.validateExport({...options,explicitAction:true});
   const runnableProject=async()=>{const root=await project();await core.assertTutorialRepository(root);return root;};
-  const browserRun=createBrowserRunCommands(vscode,{project:runnableProject,output,ensureValidatedExport:buildWithSavedProject,validateExport:validateWithSavedProject,validateRetainedExport:savedBuilder.validateRetainedExport,isBusy,setBusy:value=>{browserBusy=value;refresh();},setActive:value=>{browserActive=value;refresh();},setFailed:value=>{buildFailed=value;refresh();},setState:text=>{state=text;refresh();},cacheRoot:webCacheRoot,beforeRun:stopRequested});
+  const browserRun=createBrowserRunCommands(vscode,{onReportManual:(stage,code,root)=>problemReporter.recordManual('run-browser',stage,code,root),onReportFailure:(error,stage,root)=>problemReporter.failure(error,'run-browser',stage,root),project:runnableProject,output,ensureValidatedExport:buildWithSavedProject,validateExport:validateWithSavedProject,validateRetainedExport:savedBuilder.validateRetainedExport,isBusy,setBusy:value=>{browserBusy=value;refresh();},setActive:value=>{browserActive=value;refresh();},setFailed:(failed,hasProblems)=>{buildFailed=failed;errorAction=failed&&hasProblems?'problems':undefined;refresh();},setState:text=>{state=text;refresh();},cacheRoot:webCacheRoot,beforeRun:stopRequested});
   Object.assign(actions,browserRun.commands);
   actions['zero.runApp']=expectedRoot=>{
     if (stopPromise) return stopPromise;
@@ -2816,7 +3234,97 @@ function activate(context, services = {}) {
     if (!isBusy()) return actions['zero.runApp']();
   };
   context.subscriptions.push(...browserRun.disposables);
-  const webPublish=createWebPublishCommands(vscode,{project,assertProjectNow:assertGitProjectNow,connectedRepository:()=>repository,authentication:auth,repositories,isSimulation:root=>uploadMode(root)!=='live',isBusy,setBusy:value=>{publishingWeb=value;refresh();},setState:text=>{state=text;refresh();},setProgress:value=>{publishProgress=value;refresh();},output,listPublication:createHubPublishListing(auth),workspaceState:context.workspaceState,cacheRoot:webCacheRoot,localBuild:options=>savedBuilder.ensureValidatedExport({...options,explicitAction:true}),validateExport:validateWithSavedProject,beforeBuildReview:(root,{signal})=>updateProject(root,{signal,required:true}),assertBuildInputsAtCommit:savedBuilder.assertBuildInputsAtCommit,uploadChanges:(uploadAuth,options)=>uploadProject(uploadAuth,options)});
+  async function reviewPublishDetails(root,{jam,webOnly,target,signal,assertCurrent,previewPublication,confirmPublication,upload}) {
+    const changed = () => new Error('The project changed after reviewing its publish details. Choose Publish again.');
+    const plan = await github.prepareUpload(root);
+    if (plan.branch !== 'main') throw new Error('Finish your change with Merge to main before publishing the app.');
+    const repoName = plan.page.slice('https://github.com/'.length);
+    const generatedTitle = suggestedTitle(repoName);
+    const ticket = await auth.capture();
+    const check = async () => {
+      await assertCurrent();
+      auth.assertCurrentNow(ticket);
+      if (target && (target.account !== String(ticket.session.accountId) || target.repository.toLowerCase() !== plan.page.toLowerCase())) throw changed();
+    };
+    await check();
+    if (plan.changes.length && plan.changes.every(change=>change.path.startsWith('.zero-build/'))) {
+      const tooling=await require('./project-builder-upgrade').planUpgrade({
+        projectRoot:root,extensionPath:context.extensionPath||path.resolve(__dirname,'..')
+      });
+      await check();
+      if(tooling.repairing)await updateProject(root,{signal,required:true,
+        restart:expected=>actions['zero.publishAndOpenWeb'](expected)});
+    }
+    const preview = await previewPublication(plan.status ? undefined : plan.head);
+    if (!preview) return false;
+    if (preview.review.sha !== plan.head || preview.review.repository !== plan.page ||
+        preview.review.account !== ticket.session.accountId) throw changed();
+    const details = await readPublishDetails(root);
+    const savedTitle = !webOnly
+      ? (jam ? jam.projectTitle : await readSavedHubTitle({authentication:auth,ticket,repositoryId:target?.repositoryId,signal,request:services.hubListingRequest}))
+      : undefined;
+    await check();
+    const title = details.title === undefined ? (savedTitle ?? generatedTitle) : (details.title ?? generatedTitle);
+    const selected = await require('./publish-details-ui').showPublishDetails(vscode,
+      {repository:repoName, title, generatedTitle, currentTitle:savedTitle, thumbnail:details.thumbnail,
+        jam, webOnly, publication:preview.publication, signal});
+    if (!selected) return false;
+    await check();
+    const changes = publishDetailsChanges(details,selected,{title,generatedTitle});
+    const identity = ['root','remote','branch','head','repositoryIdentity'];
+    const matches = (other,keys) => keys.every(key => plan[key] === other[key]);
+    const assertReview = async () => {
+      await check();
+      if (!matches(await github.prepareUpload(root),[...identity,'status','fingerprint'])) throw changed();
+    };
+    const assertWriteTarget = async () => {
+      await core.assertRepositoryRoot(root);
+      await github.assertNoUrlRewrites(root,core.git);
+      const [branch, head, fetchUrl, pushUrl] = await Promise.all([
+        core.currentBranch(root,core.git),core.git(root,['rev-parse','--verify','HEAD']),
+        core.git(root,['remote','get-url','--all','origin']),core.git(root,['remote','get-url','--push','--all','origin'])
+      ]);
+      if (branch !== plan.branch || head !== plan.head || core.parseRepositoryUrl(fetchUrl).remote !== plan.remote ||
+          core.parseRepositoryUrl(pushUrl).remote !== plan.remote) throw changed();
+      await check();
+    };
+    await assertReview();
+    await assertRetainedPublishDetails(root,plan.head,details,changes,core.git);
+    if (!changes.length) {
+      await confirmPublication(preview.review,{metadataChanged:false});
+      await assertReview();
+      return {sha:plan.head};
+    }
+    if (plan.status && preview.review.setup)
+      throw new Error('Choose Publish again with the saved name and cover to finish publishing setup. You can change them after publishing.');
+    if (plan.status || (await dirtyProjectDocuments(vscode,root)).length)
+      throw new Error('Commit and sync your project changes on main first, then choose Publish to save the name or cover.');
+    const paths = changes.map(change => change.path);
+    const ignored = await core.git(root,['check-ignore','--no-index','--',...paths]).catch(error => {
+      if (error.code === 1) return '';
+      throw error;
+    });
+    if (ignored) throw new Error('Allow Git to track your zerohub publish files before choosing Publish again.');
+    const review = await confirmPublication(preview.review,{metadataChanged:true});
+    await assertReview();
+    if ((await dirtyProjectDocuments(vscode,root)).length) throw changed();
+    await commitProvenance.withLocalMutation(root,binding=>writePublishDetails(root,changes,assertWriteTarget,()=>{
+      signal.throwIfAborted();
+      assertGitProjectNow(root);
+      auth.assertCurrentNow(ticket);
+      binding.assertCurrentNow();
+    }));
+    const next = await github.prepareUpload(root);
+    if (!matches(next,identity) || next.changes.length !== paths.length ||
+        paths.some(filename => !next.changes.some(change => change.path === filename))) throw changed();
+    const result = await upload(review,next,{commitMessage:'Update publish details',
+      assertCommitTree:tree=>assertPublishDetailsTree(root,tree,plan.head,changes,core.git)});
+    if (!result?.uploaded) return false;
+    if (result.localChanged) throw changed();
+    return {sha:result.head};
+  }
+  let reportPublishStage='unknown';
+  const webPublish=createWebPublishCommands(vscode,{gameJam,reviewPublishDetails,onToolingDecision:handleBrowserToolingDecision,onReportStage:stage=>{reportPublishStage=stage;problemReporter.breadcrumb('publish',stage,'started');},onReportFailure:(error,root)=>problemReporter.failure(error,'publish',reportPublishStage,root),onReportSuccess:(root,stage)=>{void problemReporter.success('publish',root,stage).catch(()=>{});},project,assertProjectNow:assertGitProjectNow,connectedRepository:()=>repository,connectedAccount:()=>auth.accountId,authentication:auth,repositories,isSimulation:root=>uploadMode(root)!=='live',isBusy,setBusy:value=>{publishingWeb=value;refresh();},setState:text=>{state=text;refresh();},setProgress:value=>{publishProgress=value;refresh();},output,listPublication:createHubPublishListing(auth,services.hubListingRequest),workspaceState:context.workspaceState,cacheRoot:webCacheRoot,localBuild:options=>savedBuilder.ensureValidatedExport({...options,explicitAction:true}),validateExport:validateWithSavedProject,beforeBuildReview:(root,{signal})=>updateProject(root,{signal,required:true,automaticRepair:true}),assertBuildInputsAtCommit:savedBuilder.assertBuildInputsAtCommit,uploadChanges:(uploadAuth,options)=>uploadProject(uploadAuth,options)});
   Object.assign(actions,webPublish.commands);
   context.subscriptions.push(...webPublish.disposables);
   const sharingHandoff=async(root,action)=>{
@@ -3261,7 +3769,9 @@ function activate(context, services = {}) {
   context.subscriptions.push(...sharing.disposables);
   // Old test/minimal hosts can omit TreeView; supported VS Code hosts provide it.
   if(vscode.window.createTreeView) {
-    studentExplorer=createStudentExplorer(vscode,{project,isBusy,output,report,moveFile:fileRename.move,experimentalStaged:async()=>{if(!ENABLE_STAGED_ADDED_REMOVAL||process.platform!=='darwin')return false;try{return (await core.git(await project(),['-c','core.fsmonitor=false','rev-parse','--show-ref-format'])).trim()==='files';}catch{return false;}},experimentalUntracked:async()=>{if(process.platform!=='darwin')return false;try{if(ENABLE_DEV_UNTRACKED_REMOVAL&&context.extensionMode===2&&process.env.ZERO_DEV_EXPERIMENTAL_NATIVE_HELPER==='1')await require('./added-removal-dev-helper').verifiedAddedRemovalDevHelper(context);else if(context.extensionMode===1&&ENABLE_PACKAGED_UNTRACKED_REMOVAL)await require('./added-removal-packaged-helper').verifiedAddedRemovalPackagedHelper(context);else return false;return true;}catch{return false;}},workspaceState:context.workspaceState,execute:async(id,arg)=>{
+    studentExplorer=createStudentExplorer(vscode,{project,isBusy,output,report,
+      setFileActionBusy:value=>{maintenanceBusy=value;refresh();},
+      moveFile:fileRename.move,experimentalStaged:async()=>{if(!ENABLE_STAGED_ADDED_REMOVAL||process.platform!=='darwin')return false;try{return (await core.git(await project(),['-c','core.fsmonitor=false','rev-parse','--show-ref-format'])).trim()==='files';}catch{return false;}},experimentalUntracked:async()=>{if(process.platform!=='darwin')return false;try{if(ENABLE_DEV_UNTRACKED_REMOVAL&&context.extensionMode===2&&process.env.ZERO_DEV_EXPERIMENTAL_NATIVE_HELPER==='1')await require('./added-removal-dev-helper').verifiedAddedRemovalDevHelper(context);else if(context.extensionMode===1&&ENABLE_PACKAGED_UNTRACKED_REMOVAL)await require('./added-removal-packaged-helper').verifiedAddedRemovalPackagedHelper(context);else return false;return true;}catch{return false;}},workspaceState:context.workspaceState,execute:async(id,arg)=>{
       const result=await actions[id](arg);refresh();return result;
     }});
     Object.assign(actions,studentExplorer.commands);context.subscriptions.push(studentExplorer);
@@ -3270,37 +3780,117 @@ function activate(context, services = {}) {
   Object.assign(actions,webExport.commands);
   context.subscriptions.push(...webExport.disposables);
   if (firstUse.enabled) {
-    const alwaysAvailable = new Set(['zero.stopApp', 'zero.openDocs', 'zero.showSetup']);
+    const alwaysAvailable = new Set(['zero.stopApp', 'zero.openDocs', 'zero.showSetup', 'zero.showSidebar', 'zero.startPage', 'zero.getStarted', 'zero.reportProblem', 'zero.configureProblemReports']);
+    if (sharedGitHubGrant) {
+      alwaysAvailable.add('zero.signInToGitHub');
+      alwaysAvailable.add('zero.githubAccount');
+    }
     for (const [id, action] of Object.entries(actions)) actions[id] = async (...args) => {
       if (alwaysAvailable.has(id) || (id === 'zero.toggleApp' && (execution || pendingLaunch || nativeStarting || browserActive || browserBusy))) return action(...args);
       const generation = runGeneration;
       if (await firstUse.ensure() && !disposed && generation === runGeneration) return action(...args);
     };
   }
+  const reportOperation = id => ({
+    'zero.runApp':'run-native',
+    'zero.runNativeApp':'run-native',
+    'zero.toggleApp':'run-native',
+    'zero.exportWeb':'run-browser',
+    'zero.previewWebExport':'run-browser',
+    'zero.publishWeb':'publish',
+    'zero.publishAndOpenWeb':'publish',
+    'zero.syncBranch':'sync',
+    'zero.syncSavedCommits':'sync',
+    'zero.syncLocalCommit':'sync',
+    'zero.retryBranchSync':'sync',
+    'zero.commitChanges':'commit',
+    'zero.newProject':'project-create',
+    'zero.cloneRepository':'project-clone',
+    'zero.openLocalProject':'project-open',
+    'zero.signInToGitHub':'sign-in'
+  })[id];
   for (const [id, action] of Object.entries(actions)) context.subscriptions.push(vscode.commands.registerCommand(id, async (...args) => {
+    if(pendingBrowserRepair && !['zero.repairBrowserTools','zero.showSidebar','zero.showOutput'].includes(id))clearBrowserRepair();
+    const operation=reportOperation(id);
+    const stage = { 'run-native':'preparing', sync:'git' }[operation] || 'unknown';
+    const syncRoot = operation === 'sync' ? projectRoot : undefined;
+    if (operation) {
+      if (errorAction && (operation !== 'sync' || id === 'zero.syncBranch')) {errorAction = undefined;refresh();}
+      problemReporter.breadcrumb(operation,stage,'started');
+    }
+    const inline=args[0]===startPageInvocation;
+    if(inline)args.shift();
     try {await action(...args);} catch(error) {
+      if(error instanceof BrowserToolingDecision)return handleBrowserToolingDecision(error);
+      const starterMismatch = ['zero.newProject','zero.continueGameJamJoin'].includes(id) && error.code==='ZERO_STARTER_INCOMPATIBLE';
+      if(starterMismatch && state==='Checking the GitHub starter…')state='';
+      if(operation && operation!=='publish')problemReporter.failure(error,operation,stage,operation==='sync'?syncRoot:projectRoot);
+      else problemReporter.projectLockCleanup(error);
+      if(!inline && starterMismatch && startPage.showStarterMismatch()){
+        output.appendLine(error.message);
+        return;
+      }
+      if (process.platform==='win32' && projectRoot &&
+          (['ZERO_PROJECT_LOCKED','ZERO_PROJECT_LOCK_CLEANUP'].includes(error.code) || error.projectLockCleanupError)) {
+        const detail=error.projectLockCleanupError||error.cause||error;
+        const lock=detail.recoveryPath||error.recoveryPath;
+        if (lock===path.join(projectRoot,'.git',commitProvenance.lockName)) {
+          lockRecoveryRoot=projectRoot;
+          if(detail!==error)output.appendLine(error.message);
+          const message=error.localCommitRecovery
+            ? 'Commit saved locally. Recover the project lock to continue.'
+            : 'This project has a Zero operation lock.';
+          report(message,`${detail.message} Lock: ${lock}`);
+          if (![...controlViews].some(view=>view.visible)) {
+            const root=projectRoot;
+            const choice=await vscode.window.showErrorMessage(message,'Recover project lock');
+            if (choice==='Recover project lock' && !disposed && projectRoot===root) {
+              await vscode.commands.executeCommand('zero.recoverProjectLock');
+            }
+          }
+          return;
+        }
+      }
       const message = error.zeroRunMessage || error.message;
-      const display = recoveryMessage(/^GitHub sign-in was cancelled or unavailable\./.test(message) ? 'GitHub sign-in cancelled or unavailable. Try again.' : message,error.recoveryPath);
+      const signInUnavailable = /^Zero sign-in was cancelled or unavailable\./.test(message);
+      const installUrl=appConfiguration&&`https://github.com/apps/${appConfiguration.slug}/installations/new`;
+      // Special recovery flows retain their existing notification and recovery
+      // records. Ordinary Start Page errors have one owner: its inline retry.
+      const special=error.code==='git-prerequisite' || installUrl&&error.actionUrl===installUrl || signInUnavailable&&['zero.signInToGitHub','zero.githubAccount'].includes(id) || error.code==='creation-uncertain'&&typeof error.repositoryUrl==='string' || Boolean(error.recoveryPath);
+      if(inline&&!special)throw error;
+      const display = recoveryMessage(signInUnavailable ? 'Zero sign-in cancelled or unavailable. Try again.' : message,error.recoveryPath);
+      const mergeDetail = error.mergeGitDetail;
       const sidebarGit=['zero.syncBranch','zero.commitChanges','zero.startChange'].includes(id);
       if(sidebarGit)reportGit(display,error.message);
       else {
         if (!(execution && ['zero.runApp','zero.runNativeApp','zero.toggleApp'].includes(id))) state = display;
         if (id === 'zero.signInToGitHub') authFeedback = display;
         refresh();output.appendLine(error.message);
+        if (error.projectLockDiagnostic) output.appendLine(error.projectLockDiagnostic);
+        if (mergeDetail) output.appendLine(mergeDetail);
       }
-      const installUrl=appConfiguration&&`https://github.com/apps/${appConfiguration.slug}/installations/new`;
-      if(installUrl && error.actionUrl===installUrl){
+      if(error.code==='git-prerequisite'){
+        const gitUrl=process.platform==='win32'?'https://git-scm.com/install/win':'https://git-scm.com/downloads/';
+        const choice=await vscode.window.showErrorMessage(`Zero: ${display}`,'Get Git');
+        if(choice==='Get Git'&&!disposed)await vscode.env.openExternal(vscode.Uri.parse(gitUrl));
+      }else if(installUrl && error.actionUrl===installUrl){
         void githubReadiness.refresh();
         const choice=await vscode.window.showErrorMessage(`Zero: ${display}`,'Open GitHub');
         if(choice==='Open GitHub'&&!disposed)await vscode.env.openExternal(vscode.Uri.parse(installUrl));
+      }else if(signInUnavailable && ['zero.signInToGitHub','zero.githubAccount'].includes(id)){
+        output.appendLine('If GitHub says “Sudo authentication failed” after you enter the emailed code, try another verification method on GitHub’s Confirm access page if offered. If the code keeps failing, try resetting your GitHub password at https://github.com/password_reset, then reconnect the same account in Zero.');
+        void Promise.resolve(vscode.window.showErrorMessage(`Zero: ${display}`, 'Show Details')).then(choice => {
+          if (choice === 'Show Details' && !disposed) output.show(true);
+        }).catch(() => {});
       }else if(error.code==='creation-uncertain'&&typeof error.repositoryUrl==='string'){
         const destination=core.parseRepositoryUrl(error.repositoryUrl);
         const prior=context.globalState?.get('zero.repositoryCreationRecovery');
         await context.globalState?.update('zero.repositoryCreationRecovery',{...(prior?.repositoryUrl===destination.page?prior:{}),repositoryUrl:destination.page,at:Date.now()});
         vscode.window.showErrorMessage(`Zero: ${display} Use Zero: Repository Actions → Resume created project to continue.`);
-      }else if(!sidebarGit)vscode.window.showErrorMessage(`Zero: ${display}`);
+      }else if(!sidebarGit)vscode.window.showErrorMessage(`Zero: ${mergeDetail ? `${mergeDetail} ` : ''}${display}`);
     }
   }));
+  if (vscode.debug?.registerDebugConfigurationProvider) context.subscriptions.push(registerJavaRun(vscode));
   function render(webview, studentView = false) {
     const nonce = crypto.randomBytes(16).toString('hex');
     const disabled = isBusy() ? 'disabled' : '';
@@ -3335,17 +3925,18 @@ function activate(context, services = {}) {
     const browserAction = browserActive && !stopPromise && browserRun.canOpenInBrowser ? `<button class="secondary browser-open" data-command="zero.openRunningAppInBrowser" title="Open in browser" aria-label="Open in browser" ${disabled}>${icon('ExternalLink')}</button>` : '';
     const showRepository = projectRoot && (ready || phase==='unavailable' || connected || branch || branchDetached || branchError);
     const observed=branchRemoteStatus&&currentBranchObservation(branchRemoteStatus)?branchRemoteStatus:undefined;
-    const connectionState=uploadMode()!=='live'?'simulation':!connected?(repository==='No repository connected'?'local':'unknown'):!auth.signedIn?'auth':observed?.checkedAt&&Date.now()-observed.checkedAt>=120000?'stale':observed?.state||'unknown';
-    const canSync=connected&&auth.signedIn&&Boolean(branchHead)&&uploadMode()==='live';
+    const connectionState=uploadMode()!=='live'?'simulation':!connected?(repository==='No repository connected'?'local':'unknown'):auth.verificationUnavailable?'offline':!auth.signedIn?'auth':observed?.checkedAt&&Date.now()-observed.checkedAt>=120000?'stale':observed?.state||'unknown';
+    const canSync=connected&&(auth.signedIn||auth.verificationUnavailable)&&Boolean(branchHead)&&uploadMode()==='live';
     const currentCounts=observed?.state===connectionState?observed:undefined;
     const outgoing=currentCounts?.outgoing,incoming=currentCounts?.incoming;
     const upToDate=outgoing===0&&incoming===0&&currentCounts.remoteHead===branchHead&&!pendingUpload&&!pendingLocalCommit;
     const syncDisabled=gitDisabled||branchError||!canSync||upToDate?'disabled':'';
     const showSyncCounts=Number.isSafeInteger(outgoing)&&Number.isSafeInteger(incoming);
-    const syncLabel=showSyncCounts?`Sync with GitHub. ${upToDate?'Up to date. ':''}Outgoing commits: ${outgoing}. Incoming commits: ${incoming}.`:'Sync with GitHub';
+    const retryVerification=canSync&&auth.verificationUnavailable;
+    const syncLabel=retryVerification?'Retry GitHub verification':showSyncCounts?`Sync with GitHub. ${upToDate?'Up to date. ':''}Outgoing commits: ${outgoing}. Incoming commits: ${incoming}.`:'Sync with GitHub';
     const syncCounts=showSyncCounts?` <span aria-hidden="true">↑ ${outgoing}</span><span aria-hidden="true">↓ ${incoming}</span>`:'';
     const branchConnection=branch?`<div class="branch-connection" data-branch-state="${escape(connectionState)}">
-      <button id="branch-sync" class="secondary branch-sync" data-command="zero.syncBranch" data-sync-scope="${syncScope()}" title="${escape(syncLabel)}" aria-label="${escape(syncLabel)}" ${syncDisabled}>Sync${syncCounts}</button>
+      <button id="branch-sync" class="secondary branch-sync" data-command="zero.syncBranch" data-sync-scope="${syncScope()}" title="${escape(syncLabel)}" aria-label="${escape(syncLabel)}" ${syncDisabled}>${retryVerification?'Retry connection':`Sync${syncCounts}`}</button>
     </div>`:'';
     const gitHint=branchError||(branchHead===null?'Make your first commit.':'')||
       (connectionState==='unknown'&&!connected&&repository!=='No repository connected'?repository:'')||
@@ -3359,31 +3950,53 @@ function activate(context, services = {}) {
     const feedback=staleGitFeedback?'':state;
     const commitFeedback=feedback==='Committed locally'&&connectionState==='auth'
       ? `${feedback}. ${branchStatusMessage(connectionState)}` : feedback;
-    const status=uploadProgress||commitFeedback||(showRepository&&!localPractice&&!updateRecovery&&!updateRecoveryError?(gitHint||''):'');
+    const repair=projectRoot && pendingBrowserRepair?.plan.projectRoot===projectRoot ? pendingBrowserRepair : undefined;
+    let recoveryAction;
+    if (repair) recoveryAction = {command:'zero.repairBrowserTools',label:'Repair and continue',repairToken:repair.token};
+    else if (errorAction === 'problems') recoveryAction = {command:'zero.showProblems',label:'Show Problems'};
+    else if (projectRoot && projectRoot===lockRecoveryRoot && !isBusy()) {
+      recoveryAction = {command:'zero.recoverProjectLock',label:'Recover project lock'};
+    }
+    const status=repair?'Some browser tools are missing.':uploadProgress||commitFeedback||(showRepository&&!localPractice&&!updateRecovery&&!updateRecoveryError?(gitHint||''):'');
     const githubPanel = !showRepository ? '' : `<div class="context-row">${repoControl}</div>${localPractice ? '<p class="muted">Local practice · no GitHub sharing</p>' : `${branchControl}${githubActions}${branchConnection}${gitRecoveryActions}`}`;
     const fileActions=projectRoot && !studentView ? `<h2 id="files-heading"><button id="files-menu-button" class="link files-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="files-menu" ${disabled}>New${icon('ChevronDown')}</button></h2><div id="files-menu" class="files-dropdown" role="menu" aria-labelledby="files-menu-button" hidden>${[['zero.newClass','New class…'],['zero.newPackage','New package…'],['zero.newFile','New file…'],['zero.newFolder','New folder…'],['zero.importAssets','New asset…'],...(assets.canCopyPaths() ? [['zero.copyImportedAssetPaths','Copy asset paths']] : [])].map(([command,label])=>`<button role="menuitem" tabindex="-1" data-command="${command}" ${disabled}>${label}</button>`).join('')}</div>` : '';
     const activeRun = execution || pendingLaunch || nativeStarting || browserActive || browserBusy;
     const setupCheck = projectRoot && isSetupProject(projectRoot);
+    if (!recoveryAction && !activeRun && !isBusy() && ready && connected)
+      recoveryAction = webPublish.recoveryAction?.({root:projectRoot,repository,account:auth.accountId});
     const runLabel = stopPromise ? 'Stopping…' : activeRun ? 'Stop' : setupCheck ? 'Run test' : 'Run';
     const runDisabled = stopPromise ? 'aria-disabled="true"' : !activeRun && (isBusy()||updateRecovery||updateRecoveryError) ? 'disabled' : '';
-    const publishMenu = !setupCheck && ready && auth.signedIn && connected ? `<button id="run-menu-button" class="run-menu-button" aria-label="Run options" title="Run options" aria-haspopup="menu" aria-expanded="false" aria-controls="run-menu" ${isBusy() || activeRun ? 'disabled' : ''}>${icon('ChevronDown')}</button><div id="run-menu" class="files-dropdown run-dropdown" role="menu" aria-labelledby="run-menu-button" hidden><button role="menuitem" tabindex="-1" data-command="zero.publishAndOpenWeb" ${isBusy() || activeRun ? 'disabled' : ''}>Publish &amp; open app</button>${webPublish.hasPublishedApp({root:projectRoot,repository,account:auth.accountId}) ? `<button role="menuitem" tabindex="-1" data-command="zero.viewPublishedWeb" ${isBusy() || activeRun ? 'disabled' : ''}>View published app</button>` : ''}</div>` : '';
+    const publishMenu = !setupCheck && ready && auth.signedIn && connected ? `<button id="run-menu-button" class="run-menu-button" aria-label="Run options" title="Run options" aria-haspopup="menu" aria-expanded="false" aria-controls="run-menu" ${isBusy() || activeRun ? 'disabled' : ''}>${icon('ChevronDown')}</button><div id="run-menu" class="files-dropdown run-dropdown" role="menu" aria-labelledby="run-menu-button" hidden><button role="menuitem" tabindex="-1" data-command="zero.publishAndOpenWeb" ${isBusy() || activeRun ? 'disabled' : ''}>${escape(jamPublishLabel())}</button>${webPublish.hasPublishedApp({root:projectRoot,repository,account:auth.accountId}) ? `<button role="menuitem" tabindex="-1" data-command="zero.viewPublishedWeb" ${isBusy() || activeRun ? 'disabled' : ''}>View published app</button>` : ''}</div>` : '';
     const runControl = `<div class="run-split"><button class="${ready ? 'run' : 'secondary'}" data-command="zero.toggleApp" ${runDisabled}>${icon(activeRun || stopPromise ? 'Square' : 'Play')}${runLabel}</button>${publishMenu}</div>`;
     const controls = !projectRoot ? `<button class="link" data-command="zero.startPage" ${disabled}>Open Start Page</button>` : `${setupCheck ? '<p class="muted">Installation test · Hello World</p>' : ''}${!ready ? `<button class="link" data-command="zero.startPage" ${disabled}>GitHub setup</button>` : ''}<div class="main-controls"><div class="run-controls">${runControl}${browserAction}</div>${exportActions}${browserCheckStatus}</div>${showRepository ? `<section class="repository">${githubPanel}</section>` : ''}${studentView ? '' : `<section class="hub-actions"><button class="link hub" data-command="zero.browseZeroHub" aria-haspopup="dialog" ${disabled}>ZeroHub</button></section>`}`;
     const publishingProgress=publishProgressHtml(publishProgress?.root===projectRoot?publishProgress:undefined);
     // Keep the controls document alive across progress updates; VS Code owns the file tree.
     if (renderedWebviews.has(webview) && webview.postMessage) {
-      void webview.postMessage({type:'sidebar.update',controls,fileActions,status,failed:buildFailed,publishingProgress}); return;
+      void webview.postMessage({type:'sidebar.update',controls,fileActions,status,recoveryAction,publishingProgress}); return;
     }
     renderedWebviews.add(webview);
-    webview.html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';"><style nonce="${nonce}">${sidebarStyles()}</style></head><body><div id="controls">${controls}</div><div class="feedback"><p id="run-status" tabindex="-1" class="muted status" role="status" aria-live="polite">${escape(status)}</p><div id="publishing-progress">${publishingProgress}</div><div id="recovery" ${buildFailed ? '' : 'hidden'}>${buildFailed ? '<button class="link" data-command="zero.showProblems">Show Problems</button><button class="link" data-command="zero.showOutput">Show Output</button>' : ''}</div></div><div id="file-actions" class="file-actions">${fileActions}</div><script nonce="${nonce}">${sidebarScript()}</script></body></html>`;
+    const recoveryActions = [recoveryAction,recoveryAction?.secondary].filter(Boolean);
+    const recoveryMode = recoveryActions.map(action=>`${action.command}:${action.repairToken || action.publishToken || ''}`).join('|');
+    const recoveryButton = recoveryActions.map(action=>`<button class="link" data-command="${action.command}"${action.repairToken ? ` data-repair-token="${escape(action.repairToken)}"` : ''}${action.publishToken ? ` data-publish-token="${escape(action.publishToken)}"` : ''}>${escape(action.label)}</button>`).join('');
+    webview.html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';"><style nonce="${nonce}">${sidebarStyles()}</style></head><body><div id="controls">${controls}</div><div class="feedback"><p id="run-status" tabindex="-1" class="muted status" role="status" aria-live="polite">${escape(status)}</p><div id="publishing-progress">${publishingProgress}</div><div id="recovery" data-mode="${escape(recoveryMode)}" ${recoveryAction ? '' : 'hidden'}>${recoveryButton}</div></div><div id="file-actions" class="file-actions">${fileActions}</div><script nonce="${nonce}">${sidebarScript()}</script></body></html>`;
   }
   const controlsProvider={resolveWebviewView(candidate) {
     controlViews.add(candidate); candidate.webview.options = {enableScripts:true, localResourceRoots:[]};
     candidate.webview.onDidReceiveMessage(message => {
       if (!message || typeof message !== 'object' || disposed) return;
       if (message.type === 'sidebar.ready') {refresh();return;}
+      if(message.command==='zero.repairBrowserTools'){
+        if(typeof message.repairToken==='string')vscode.commands.executeCommand(message.command,message.repairToken);
+        return;
+      }
       if(message.command==='zero.switchStudentBranch'){
         if(typeof message.branchChoice==='string')vscode.commands.executeCommand(message.command,message.branchChoice);
+        return;
+      }
+      if(typeof message.publishToken==='string'){
+        const current=webPublish.recoveryAction?.({root:projectRoot,repository,account:auth.accountId});
+        if([current,current?.secondary].some(action=>action?.command===message.command && action.publishToken===message.publishToken))
+          vscode.commands.executeCommand(message.command,message.publishToken);
         return;
       }
       if(message.command==='zero.syncBranch'&&typeof message.syncScope!=='string')return;
@@ -3397,6 +4010,11 @@ function activate(context, services = {}) {
   for(const method of ['onDidCreate','onDidChange','onDidDelete']) watcher[method](uri=>{if(path.basename(uri.fsPath)==='zero.json'){browserRun.stop();studentExplorer?.invalidate();}},undefined,context.subscriptions);
   let metadataRefreshTimer;
   const metadataWatcher = vscode.workspace.createFileSystemWatcher('**/.git/{HEAD,config,index,MERGE_HEAD,packed-refs,zero-update-recovery.json,zero-pending-sync/*.json,refs/heads/**}');
+  metadataWatcher.onDidCreate(uri => {
+    if (projectRoot && path.resolve(uri.fsPath) === path.join(projectRoot, '.git', 'config')) {
+      void configureProjectGitIdentity();
+    }
+  }, undefined, context.subscriptions);
   for (const method of ['onDidCreate','onDidChange','onDidDelete']) metadataWatcher[method](uri => {
     if (!projectRoot) return;
     const filename = path.resolve(uri.fsPath);
@@ -3406,8 +4024,19 @@ function activate(context, services = {}) {
     scheduleProjectDirty();clearTimeout(metadataRefreshTimer);
     metadataRefreshTimer=setTimeout(()=>{if(!disposed&&!isBusy())void repositoryStatus();},60);
   }, undefined, context.subscriptions);
-  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => {if (event.affectsConfiguration('zero.uploadMode')) refresh();}));
-  if(vscode.workspace.onDidGrantWorkspaceTrust)context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(()=>scheduleProjectDirty()));
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => {
+    if (event.affectsConfiguration('zero.automaticPublicProblemReports')) void startPage.refresh();
+    if (event.affectsConfiguration('zero.uploadMode')) {
+      refreshJamDestination();
+      refresh();
+      void configureProjectGitIdentity();
+    }
+  }));
+  if(vscode.workspace.onDidGrantWorkspaceTrust)context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(()=>{
+    scheduleProjectDirty();
+    refreshJamDestination();
+    void configureProjectGitIdentity();
+  }));
   // Linked worktrees keep HEAD and shared config outside the workspace watcher.
   // Refresh local state first so remote checks never use the previous branch.
   let backgroundStatusRunning=false,backgroundStatusPending=false;
@@ -3425,30 +4054,62 @@ function activate(context, services = {}) {
   context.subscriptions.push({dispose(){clearInterval(mainUpdateTimer);mainUpdateGeneration++;}});
   if(vscode.window.onDidChangeWindowState)context.subscriptions.push(vscode.window.onDidChangeWindowState(event=>{if(event.focused)void refreshBackgroundStatus(true);}));
   // The Start Page owns onboarding; authentication remains explicit and local work stays available.
-  const startup = auth.refresh().catch(error => {
+  const startup = Promise.all([auth.refresh(), sharedGitHubGrant && refreshLocalZeroAccount()])
+    .then(() => gitIdentityRequest?.promise).catch(error => {
     if (!disposed) output.appendLine(`Getting started: ${error.message}`);
   });
-  if (!firstUse.enabled && !(vscode.workspace.workspaceFolders || []).length) void introduceProject().catch(error=>output.appendLine(`Start Page: ${error.message}`));
-  const introduceAfterConnection = (options) => {
+  const emptyWindow = !(vscode.workspace.workspaceFolders || []).length;
+  const showFirstLaunch = emptyWindow && !hasOpenEditors() && problemReporter.needsFirstRunChoice();
+  if (emptyWindow && (showFirstLaunch || !firstUse.enabled)) {
+    void introduceProject().catch(error=>output.appendLine(`Start Page: ${error.message}`));
+  }
+  const introduceWorkspace = async ({revealSidebar = true, addedFolders} = {}) => {
     const generation = runGeneration;
-    return startup.then(async() => {
-      if (disposed || !await firstUse.ensure() || disposed || generation !== runGeneration) return;
-      try {await rememberOpened({projectPath:await project()});}catch{}
-      if (disposed || generation !== runGeneration) return;
+    const current = () => !disposed && generation === runGeneration;
+    try {
+      const root = (vscode.workspace.workspaceFolders || []).length ? await project() : undefined;
+      if (!current()) return;
+      // Navigation must be available while the account check or browser sign-in is pending.
+      if (root) {
+        const reveal = revealSidebar && (!addedFolders ||
+          await core.resolveProject(addedFolders.map(folder => folder.uri.fsPath)).catch(() => undefined) === root);
+        if (!current()) return;
+        if (reveal) {
+          await actions['zero.showSidebar']();
+          if (!current()) return;
+          await context.workspaceState.update('zero.explorerShown', true);
+          await context.workspaceState.update('zero.sidebarShown', true);
+        } else if (vscode.workspace.getConfiguration('chat').get('disableAIFeatures', false)) {
+          await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar');
+        }
+      }
+      await startup;
+      if (!current() || !await firstUse.ensure() || !current()) return;
+      if (sharedGitHubGrant && !auth.signedIn) await auth.refresh();
+      if (!current()) return;
+      if (root) {
+        try {await rememberOpened({projectPath:root});}catch{}
+      }
+      if (!current()) return;
       await projectWindow.restore();
-      if (!disposed && generation === runGeneration) await introduceProject(options);
-    }).catch(error => output.appendLine(`Getting started: ${error.message}`));
+      if (current()) await introduceProject(root);
+    } catch(error) {
+      if (current()) output.appendLine(`Getting started: ${error.message}`);
+    }
   };
   context.subscriptions.push(watcher, metadataWatcher,{dispose:()=>clearTimeout(metadataRefreshTimer)}, vscode.workspace.onDidChangeWorkspaceFolders(event => {
-    runGeneration++;
+    clearBrowserRepair();runGeneration++;
     if (execution || pendingLaunch || nativeStarting) void actions['zero.stopApp']().catch(error => output.appendLine(error.message));
     savedChecksEnableGeneration++;savedPreparation?.abort();savedChecks?.dispose();savedChecks=undefined;savedChecksRoot=undefined;savedChecksState=undefined;savedProblems?.clear();
-    state='';projectRoot = undefined;projectDirty=undefined;projectDirtyError=undefined;projectDirtyGeneration++;clearTimeout(projectDirtyTimer);clearDirtyMetadataWatch();mainUpdateStatus=undefined;mainUpdateGeneration++;mainUpdateNextAt=0; repositoryStatus(); void introduceAfterConnection({revealSidebar:Boolean(event?.added?.length), addedFolders:event?.added});
+    state='';errorAction=undefined;lockRecoveryRoot=undefined;projectRoot = undefined;projectDirty=undefined;projectDirtyError=undefined;projectDirtyGeneration++;clearTimeout(projectDirtyTimer);clearDirtyMetadataWatch();mainUpdateStatus=undefined;mainUpdateGeneration++;mainUpdateNextAt=0; repositoryStatus(); void introduceWorkspace({revealSidebar:Boolean(event?.added?.length), addedFolders:event?.added});
+    void configureProjectGitIdentity();
   }));
-  context.subscriptions.push({dispose:() => {runGeneration++;if (execution) execution.terminate();}});
-  context.subscriptions.push(createNativeUpdateReload(vscode, {context,
-    isBusy:()=>disposed || isBusy() || auth.busy || Boolean(appProvider?.busy || execution || pendingLaunch || nativeStarting || browserActive),
-    log:message=>output.appendLine(message)}));
-  void introduceAfterConnection();
+  context.subscriptions.push({dispose:() => {clearBrowserRepair();runGeneration++;if (execution) execution.terminate();}});
+  const updateBusy = () => disposed || isBusy() || auth.busy || Boolean(appProvider?.busy || execution || pendingLaunch || nativeStarting || browserActive);
+  context.subscriptions.push(
+    createNativeUpdateReload(vscode, {context, isBusy:updateBusy, log:message=>output.appendLine(message)}),
+    createUpdateReminder(vscode, {context, isBusy:updateBusy, environment:env})
+  );
+  if (!showFirstLaunch) void introduceWorkspace();
 }
 module.exports = {activate,dirtyProjectDocuments};

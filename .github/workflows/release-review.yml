@@ -27,7 +27,7 @@ jobs:
   review:
     needs: scope
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 20 }}
     # Xvfb has no physical GPU. Avoid Mesa/LLVM driver crashes while preserving
     # all JavaFX behavior assertions, native toolkit startup and finite timeouts.
     env:
@@ -37,6 +37,26 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+      - name: Install native audio and window manager packages
+        if: needs.scope.outputs.native == 'true' || needs.scope.outputs.lessons == 'true'
+        run: |
+          # Keep Ubuntu's suites, components and signing key. Probe mirrors
+          # before apt retries each package against a host that cannot resolve.
+          sources="$RUNNER_TEMP/zero-native.sources"
+          apt_options=(-o Dir::Etc::sourcelist="$sources" -o Dir::Etc::sourceparts=-
+            -o Acquire::Retries=0 -o Acquire::ForceIPv4=true -o Acquire::https::Timeout=10)
+          packages=(pulseaudio libasound2-plugins openbox)
+          for mirror in https://archive.ubuntu.com/ubuntu https://ubuntu.osuosl.org/ubuntu https://security.ubuntu.com/ubuntu; do
+            curl -4fsS --max-time 6 -o /dev/null "$mirror/dists/noble/InRelease" || continue
+            sed "s|^URIs: .*|URIs: $mirror/|" /etc/apt/sources.list.d/ubuntu.sources > "$sources"
+            if sudo timeout 75s apt-get "${apt_options[@]}" update --error-on=any &&
+               sudo timeout 120s apt-get "${apt_options[@]}" install -y --download-only "${packages[@]}"; then
+              sudo apt-get "${apt_options[@]}" install -y --no-download "${packages[@]}"
+              exit 0
+            fi
+          done
+          echo "::error::Ubuntu mirrors could not provide native test dependencies."
+          exit 1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
@@ -62,17 +82,40 @@ jobs:
         run: npm ci --prefix website
       - name: CI selection, gate, browser provisioning and Dev contracts
         run: node --test scripts/ci-*.test.mjs scripts/zero-dev.test.mjs
+      - name: Report triage provenance, state and proposal safety gates
+        run: node --test triage/*.test.mjs
       - name: Require a new version for framework changes
         if: github.event_name == 'pull_request'
         env:
           ZERO_CORE_BASE: ${{ github.event.pull_request.base.sha }}
-        run: node scripts/check-core-version.mjs --base "$ZERO_CORE_BASE"
+        run: |
+          # The event's base can precede the current merge ref's first parent.
+          if ! git cat-file -e "$ZERO_CORE_BASE^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$ZERO_CORE_BASE"
+          fi
+          node scripts/check-core-version.mjs --base "$ZERO_CORE_BASE"
+      - name: Report project browser tool changes
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ -n "$PR_BASE" ]]; then
+            npm run check:browser-tools -- --base "$PR_BASE"
+          else
+            npm run check:browser-tools
+          fi
       - name: Check version and immutable release boundary
         id: release
         run: node scripts/release-review.mjs plan
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_VERSION: ${{ inputs.version }}
+      - name: Require the matching public Portable ZIP for a full release
+        if: github.event_name == 'pull_request'
+        env:
+          ZERO_RELEASE_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          node scripts/check-windows-portable-release.mjs "$ZERO_RELEASE_BASE"
+          node scripts/check-windows-portable-bundle.mjs "$ZERO_RELEASE_BASE"
       - name: Configuration and release guard tests
         run: |
           npm run check
@@ -94,8 +137,6 @@ jobs:
       - name: Configure native audio and window manager
         if: needs.scope.outputs.native == 'true' || needs.scope.outputs.lessons == 'true'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y pulseaudio libasound2-plugins openbox
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=zero_ci
           pactl set-default-sink zero_ci
@@ -138,7 +179,68 @@ jobs:
         run: |
           npm run package
           npm run verify:kit
-          node scripts/release-review.mjs seal
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Provision the Project → New browser
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          node scripts/ci-browser.mjs prepare-jdk
+          node scripts/ci-browser.mjs
+      - name: Verify Project → New with the public starter and packaged VSIX
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          ZERO_CANDIDATE_VSIX: ${{ steps.release.outputs.extension }}
+          ZERO_STARTER_API_TOKEN: ${{ github.token }}
+        run: |
+          xvfb-run -a node scripts/verify-project-new.mjs "dist/$ZERO_CANDIDATE_VSIX" dist/PROJECT-NEW.json
+      - name: Seal the reviewed artifacts
+        if: steps.release.outputs.status == 'local'
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+        run: node scripts/release-review.mjs seal
+      - name: Build the Portable staging ZIP from the sealed kit
+        if: steps.release.outputs.status == 'local'
+        env:
+          ZERO_RELEASE_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
+              git diff --quiet "$ZERO_RELEASE_BASE" HEAD -- .github/workflows/release-review.yml \
+                scripts/build-windows-portable.mjs scripts/windows-portable-package.mjs native-installer/windows; then
+            exit 0
+          fi
+          node scripts/build-windows-portable.mjs --public dist/windows-portable
+      - name: Retain measured Windows Portable candidate
+        if: github.event_name == 'workflow_dispatch' && steps.release.outputs.status == 'local'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: zero-${{ steps.release.outputs.version }}-portable-${{ github.run_id }}
+          if-no-files-found: error
+          retention-days: 14
+          path: dist/windows-portable/
+      - name: Build the complete Portable ZIP from the sealed kit
+        if: github.event_name == 'workflow_dispatch' && steps.release.outputs.status == 'local'
+        run: |
+          node scripts/download-windows-portable-tools.mjs .verification/portable-downloads
+          node scripts/build-windows-portable.mjs --bundled .verification/portable-downloads dist/portable-bundled
+      - name: Retain the matching complete Portable candidate
+        if: github.event_name == 'workflow_dispatch' && steps.release.outputs.status == 'local'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: zero-${{ steps.release.outputs.version }}-portable-bundled-${{ github.run_id }}
+          if-no-files-found: error
+          retention-days: 14
+          path: dist/portable-bundled/
+      - name: Upload the Project → New receipt for publication
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: zero-${{ steps.release.outputs.version }}-project-new-${{ github.run_id }}
+          if-no-files-found: error
+          retention-days: 14
+          path: dist/PROJECT-NEW.json
       - name: Upload exact public assets and review receipts
         if: steps.release.outputs.status == 'local'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

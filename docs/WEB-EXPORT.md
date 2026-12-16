@@ -9,7 +9,7 @@ compatibility checks and compilation.
 Students write ordinary Java and JavaFX in local VS Code and learn to share
 playable browser builds through GitHub Pages. Run App uses the project Maven wrapper to open a native desktop
 window. Browser compilation is deferred to Publish app or the explicit advanced
-Export for web action. Their computer performs the pinned WebFX/GWT compilation;
+Export for web action. The Command Palette also offers **Zero: Run in Browser** to build and play locally. Their computer performs the pinned WebFX/GWT compilation;
 GitHub owns source and Pages hosts static apps. Cloud development, hosted Java
 compilation and online playgrounds are outside scope.
 
@@ -43,14 +43,42 @@ compares all build inputs against the reviewed uploaded commit, including files
 Git status might hide as ignored. Standard CRLF/LF equivalence is allowed only
 for Java/known textual Maven inputs; resources must match the commit exactly.
 
+Current local browser tooling selects public concrete application classes from
+javac's resolved inheritance information. Qualified Zero superclasses and
+abstract intermediate base classes are supported. The existing POM
+`app.mainClass` selects the application when several are present; without it,
+exactly one eligible application is required. Selection does not execute student
+code or replace the resolved-API compatibility gate.
+
+The current local builder validates resource paths before writing browser output,
+including case and Unicode-normalization collisions with runtime files. Ordinary
+input capture is bounded to64MiB per file,256MiB total,4,096 files,16,384 directory
+entries and64 folder levels. Diagnostics ask students to reduce or move excessive
+inputs. Saved builder closures and owned libraries retain their stricter existing
+limits. Cancellation stops traversal and chunked reads. Compatibility and final
+identity checks stream resource bytes into the same exact-content digest without
+retaining duplicate asset buffers; compilation captures retain the bytes they
+need. These source changes do not update existing student projects' saved tooling.
+
+Publishing saves dirty build-input documents for the selected project. Unrelated
+workspace files, project notes and untitled editors are left alone. A new dirty
+build input still prevents opening a stale published app after final verification.
+
 Unreleased preservation implementation: newly assembled projects track their
 complete browser builder in `.zero-build`, alongside `zero-core.json`, Java
 source and Maven setup. A newer editor reads bounded metadata on open and leaves
 those files unchanged. An explicit browser action in a trusted workspace verifies
 the saved closure, runs a frozen copy with a separate Node/JDK process, withholds
 GitHub credentials, and checks its inputs and output before accepting the build.
-Missing tools or saved files produce a tooling-unavailable result; the editor
-does not silently use its latest compiler. Publish no longer upgrades helpers.
+**Run in Browser**, **Export for Web**, **Publish**, and **Publish to Jam**
+automatically restore missing project browser tools from the installed Zero
+bundle before building. This works when the whole `.zero-build` folder is
+absent or when its remaining files match the installed tools. The action
+continues after repair. For a partially missing folder, Zero Output lists the
+local backup. A complete toolset from a different version still shows the
+**Update Browser Tools** prompt. If an incomplete folder contains unfamiliar or
+modified files, Zero stops so the student can recover them from Git or a backup.
+Publishing uses its usual source upload and submission confirmations.
 Current runtime requirements and standalone commands live in that project's
 `.zero-build/README.md`; no central historical-kit database is required.
 
@@ -121,10 +149,19 @@ with the game loop. `ArrayList.isEmpty()` and `ArrayList.remove(Object)` work wi
 ordinary Java semantics: object removal deletes the first equal item and returns
 whether it found one; `remove(int)` still removes by index and returns the item.
 The declared receiver must be an `ArrayList`; approval does not extend to every
-`List` implementation. Number-row `KeyCode.DIGIT1`, `DIGIT2`, `DIGIT3` and
-`KeyCode.ESCAPE` are verified through real browser key events. `Color.rgb(int,
+`List` implementation. The browser profile supports `KeyCode` letters A–Z,
+number-row and keypad digits, keypad operators, common punctuation, arrows,
+editing and navigation keys, Space, Enter, Escape and standard modifiers.
+When the canvas has focus, games can query these keys with `keyPressed` and
+`keyDown`. Tab and Shift+Tab continue to move focus. Browsers and operating
+systems may intercept shortcuts and special keys. WebFX combines the left
+and right Shift, Control and Meta keys into one value each, so releasing
+either physical key can clear the shared held state. WebFX reports right Alt
+as `ALT_GRAPH`. On a US layout, Shift+1 reports `SHIFT` and `DIGIT1`.
+
+`Color.rgb(int,
 int, int)` accepts channels from 0 through 255 and creates an opaque color.
-Other overloads and neighboring key constants remain outside this verified subset.
+Other overloads and key members still need browser verification.
 The same math and collection assertion source runs on the native JDK and in the
 pinned browser build; browser checks also verify RGB pixels and invalid channels.
 Some unsupported signatures include concrete alternatives in Problems, such as
@@ -133,26 +170,26 @@ simple labels, and a timer advanced from `update(seconds)` instead of sleeping.
 
 ## Student flow
 
-Choose **Publish & open app** from the arrow beside Run after testing the app.
-Sign in and connect your repository to enable it. Publish saves open files, commits
-pending changes through the normal message input, pushes any unuploaded commits,
-and validates that the deployed source matches the uploaded commit. A clean,
-uploaded `main` skips the upload; already committed work needs no new message.
-A cancelled or failed upload stops deployment. A change branch gets guidance to
-finish with **Merge to main** first; Publish never merges or switches branches.
-First setup
-shows a short public-visibility warning and destination, prepares a small
-deployment-only publishing kit, asks VS Code for GitHub workflow permission,
-and uses the Commit & push message input. Zero validates the uploaded version
-and continues publishing without another confirmation.
+Choose **Commit**, then **Sync** to send your tested changes to GitHub **main**.
+From a change branch, finish with **Merge to main** first. Choose **Publish & open
+app** from the arrow beside **Run**. Zero checks that your saved source matches
+GitHub **main** before preparing the deployment. Sign in and connect your
+repository to enable publishing.
+
+First setup shows a short public-visibility warning and the destination. After
+approval, Zero prepares its deployment files, checks GitHub workflow permission,
+and commits and syncs the reviewed files as part of publishing. Zero checks the
+uploaded version before deploying. If setup stopped before the files were
+committed, choose **Publish & open app** again with the saved name and cover.
+Zero can continue when the complete generated files are unchanged and the rest
+of the project is synced.
 When an unchanged publishing kit from a recognized earlier Zero version needs
 an update, **Publish & open app** offers **Update publishing files**. The review lists
-the affected deployment files; the app source and public destination stay the
-same. The old files remain recoverable in project
-history. Zero then uses ordinary **Commit & push** and checks the exact uploaded
-version again before publishing. Cancelling the update decision leaves the old
-kit and live site untouched. Cancelling Commit & push after accepting the update
-keeps the updated files locally; finish the upload before retrying Publish app.
+the deployment files and the repository Zero will sync them to. Git history
+keeps the previous version. Zero asks for a commit message and verifies the
+uploaded version before publishing. If you cancel the commit message after
+accepting the update, the updated files stay local. Commit and sync them on
+**main**, then choose **Publish & open app** again.
 Edited, incomplete, unknown or symbolic-link setups are preserved and
 need review; Zero does not treat an ownership marker alone as permission to
 overwrite files. Managed-kit updates currently need an ordinary Git clone; a
@@ -171,7 +208,12 @@ Command Palette for retrieving a saved verified publication. Pika still receives
 tracks the exact GitHub workflow run and checks an unauthenticated public marker
 containing both source SHA and run ID before offering the link. A previous live
 page remains available when an update fails. Pending runs and the last verified
-link survive editor restarts.
+link survive editor restarts. If GitHub does not confirm that it started the
+deployment, choose **Open GitHub Actions** or **Recheck**. Zero keeps the uploaded
+bundle available for the original run and looks for that exact attempt. After
+checking Actions, **Dismiss saved attempt…** clears Zero's local tracking and
+leaves the run and upload on GitHub. Choose **Publish & open app** again when you
+are ready to start another attempt.
 
 A school policy, missing capability, account plan, protected environment or
 existing unknown Pages setup produces a specific next action and **Recheck**.
@@ -256,12 +298,13 @@ coverage. No canonical helper or student game source is rewritten.
 
 ## ZeroHub Play latest
 
-Share game automatically includes a playable link only when Zero can reverify a
-saved publication for the exact uploaded source commit. There is no extra URL or
+Share game requires a playable link: it includes one only when Zero can reverify
+a saved publication for the exact uploaded source commit, and otherwise asks the
+student to **Publish app** before the request form opens. There is no extra URL or
 descriptor field for students to enter. The trusted checker independently verifies
 the repository, successful owned workflow run, Pages destination and public
-SHA/run marker before accepting that receipt. Games without a matching verified
-publication still share source normally.
+SHA/run marker before accepting that receipt. Older gallery games accepted
+without a link remain listed with **Download source project** only.
 
 ZeroHub shows **Play latest** beside **Download source project**. Play opens the
 student-hosted live app, which can change on later publishes; source snapshots
@@ -270,18 +313,25 @@ not another compiled game. Existing versioned source-project ZIPs still use
 ZeroHub artifact storage and include the project assets. Withdrawn games have no
 Play action.
 
-New kits use `/api/sharing/catalog/web`; the original catalog endpoint validates
+New builders use `/api/sharing/catalog/v3` for both Java package formats.
+The v2 catalog continues to serve the releases understood by existing v2 tools.
+Released older kits can still use `/api/sharing/catalog/web` for schema 1
+releases and approved Play links. The original catalog endpoint validates
 the same data and projects out optional web receipts for older strict clients.
-Rollout requires coordinated website/checker policy deployment and a new kit;
-existing published kits and the inactive public publication policy remain unchanged.
+Install the compatible catalog before switching the checked publisher policy.
+An existing schema-2-capable editor can use the v2 catalog through its pilot
+profile setting. The updated editor selects v2 by default while saved browser builders retain
+their original catalog configuration.
 
 ## Storage and distribution
 
 Generated output replaces `.zero/web-export/{site,web-export.zip,manifest.json}` and
 stays ignored by Git. No JDK, Maven installation or compiler is shipped in the
-playable ZIP. The first local export downloads compiler dependencies into Zero's
-per-installation cache; later projects reuse them. These downloads are larger
-than a game's playable output and are developer/student machine cache space.
+playable ZIP. The first local export downloads compiler dependencies for later
+projects to reuse. Windows keeps that cache in the user's temporary directory
+so the Store editor profile does not lengthen compiler paths. If Windows clears
+the cache, the next build downloads the dependencies again. These downloads
+can be larger than a game's playable output.
 
 The measured full game export with controls was 8.2 MB uncompressed / 7.0 MB
 ZIP, including audio and required runtime notices/corresponding source archives.
@@ -305,9 +355,13 @@ image/audio format policy or automatic asset transformation. Uploads have a sepa
 
 Workflow finalization and client retries delete only the exact owned staging draft.
 A lost creation response retains its unique name and blocks further staging until
-bounded recovery identifies it safely. Drafts have no automatic expiry; an offline
-client, revoked access or unresolved creation can require repository draft cleanup.
-Recheck retries rather than silently accumulating uploads. Pages artifacts use
+bounded recovery identifies it safely. Zero records the exact draft, asset,
+source and destination before sending the dispatch. After a lost dispatch response,
+Zero uses the draft's unique tag in the workflow run title to identify the attempt
+before following it. If a restart restores an incomplete staging receipt, Zero
+keeps the bundle and directs the owner to check Actions manually. Drafts have no
+automatic expiry and can require repository cleanup after
+the owner confirms that no run needs them. Pages artifacts use
 one-day retention; the live site remains independently available. Normal GitHub
 run/deployment history and account limits still apply. Compiled app bytes never
 enter source Git history or ZeroHub storage.

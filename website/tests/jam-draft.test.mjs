@@ -45,12 +45,13 @@ test('hosted proposal validates the UTF-8 request envelope against the HTTP byte
   assert.equal(result.manifest,null);assert.match(result.errors.rules,/large/);
 });
 
-test('hosted defaults describe live Pages while legacy preparation retains exact source',async()=>{
+test('hosted default rules leave the submission instructions to each jam flow',async()=>{
   const {defaultHostedJamDraft}=await import('../lib/jam-draft.mjs');
   for (const type of ['game','app']) {
     const draft=defaultHostedJamDraft(type,'UTC');
     assert.equal(draft.type,type);assert.equal(draft.timezone,'UTC');assert.equal(draft.galleryRevealAt,'');
-    assert.match(draft.rules,/GitHub Pages URL/);assert.doesNotMatch(draft.rules,/exact commit/);
+    assert.match(draft.rules,/Submit your project before submissions close/);
+    assert.doesNotMatch(draft.rules,/GitHub Pages URL|exact commit/);
   }
   assert.match(defaultJamDraft().rules,/exact commit/);
 });
@@ -91,4 +92,33 @@ test('non-Toronto hosted drafts preserve local wall times and reject DST gaps an
   for(const [value,error]of [['2030-03-10T02:30',/does not exist/],['2030-11-03T01:30',/occurs twice/]]){
     const invalid=prepareHostedJamDraft({...draft,startsAt:value});assert.equal(invalid.manifest,null);assert.match(invalid.errors.startsAt,error);
   }
+});
+
+test('schedule edits retain untouched precision and convert only changed local dates',async()=>{
+  const {jamScheduleLocalValues,prepareJamScheduleEdit}=await import('../lib/jam-draft.mjs');
+  const schedule={registrationOpensAt:'2030-03-01T14:00:45.123Z',startsAt:'2030-03-15T13:00:00Z'};
+  const values=jamScheduleLocalValues(schedule,'America/Toronto');
+  assert.equal(values.registrationOpensAt,'2030-03-01T09:00');
+  assert.deepEqual(prepareJamScheduleEdit(schedule,'America/Toronto',values),{changes:{},errors:{}});
+  const result=prepareJamScheduleEdit(schedule,'America/Toronto',{...values,startsAt:'2030-03-16T09:30'});
+  assert.deepEqual(result,{changes:{startsAt:'2030-03-16T13:30:00.000Z'},errors:{}});
+  assert.match(prepareJamScheduleEdit(schedule,'America/Toronto',{...values,startsAt:'2030-03-10T02:30'}).errors.startsAt,/does not exist/);
+});
+
+test('switching a Game Jam draft to App Jam preserves the draft and omits its checkpoint',async()=>{
+  const {prepareHostedJamDraft}=await import('../lib/jam-draft.mjs');
+  const draft=valid({galleryRevealAt:'2030-03-18T09:00',testPublishDueAt:'2030-03-16T09:00'});
+  assert.ok(prepareHostedJamDraft(draft).manifest.schedule.testPublishDueAt);
+  const app=prepareHostedJamDraft({...draft,type:'app'});
+  assert.deepEqual(app.errors,{});
+  assert.equal(app.manifest.schedule.testPublishDueAt,undefined);
+});
+
+test('late submission edits use whole local hours and can be removed',async()=>{
+  const {prepareJamScheduleEdit}=await import('../lib/jam-draft.mjs');
+  const schedule={submissionsCloseAt:'2030-03-16T13:00:00.000Z',lateSubmissionsCloseAt:'2030-03-17T13:00:00.000Z'};
+  assert.deepEqual(prepareJamScheduleEdit(schedule,'America/Toronto',{lateSubmissionsCloseAt:''}).changes,{lateSubmissionsCloseAt:null});
+  assert.deepEqual(prepareJamScheduleEdit(schedule,'America/Toronto',{lateSubmissionsCloseAt:'2030-03-18T09:00'}).changes,{lateSubmissionsCloseAt:'2030-03-18T13:00:00.000Z'});
+  assert.match(prepareJamScheduleEdit(schedule,'America/Toronto',{lateSubmissionsCloseAt:'2030-03-18T09:30'}).errors.lateSubmissionsCloseAt,/whole hour/);
+  assert.match(prepareJamScheduleEdit(schedule,'America/Toronto',{lateSubmissionsCloseAt:'2030-03-16T09:00'}).errors.lateSubmissionsCloseAt,/after submissions close/);
 });

@@ -31,8 +31,6 @@ test('distinct operations and numeric identities produce distinct event IDs, con
   const f=fixture();
   const [a,retry]=await Promise.all([f.service.propose(input()),f.service.propose(input())]);
   assert.deepEqual(a,retry);assert.equal(f.store.records.get(a.eventId).state.proposals.length,1);
-  await assert.rejects(f.service.propose(input({operationId:'hosted-proposal-blocked'})),status(429));
-  await f.service.mutate({id:a.eventId,actor:creator,operationId:'cancel-first-for-next',action:'cancel',reason:'Start another jam.'});
   const b=await f.service.propose(input({operationId:'hosted-proposal-002'}));
   const c=await f.service.propose(input({actor:participant}));
   assert.equal(new Set([a.eventId,b.eventId,c.eventId]).size,3);assert.ok([a,b,c].every(value=>HOSTED_ID.test(value.eventId)));

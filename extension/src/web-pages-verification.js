@@ -38,10 +38,10 @@ function publicReadiness(url,{signal,get=https.get,lookup=dns.lookup}={}) {
     req.on('error',reject);
   });
 }
-async function boundedText(response) {
+async function boundedText(response, maxBytes=100) {
   if(!response.body)return '';
-  const reader=response.body.getReader();let text='',size=0;
-  try {while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>100)return '';text+=new TextDecoder().decode(value);}return text.trim();} finally {await reader.cancel();}
+  const reader=response.body.getReader(),decoder=new TextDecoder();let text='',size=0;
+  try {while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>maxBytes)return '';text+=decoder.decode(value,{stream:true});}return (text+decoder.decode()).trim();} finally {await reader.cancel();}
 }
 
 module.exports={safePagesUrl,publicAddress,publicReadiness,boundedText};

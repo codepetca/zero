@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import zeroApp from '../../extension/src/github-app/config.json' with {type:'json'};
 import {hubConfig,newSession} from '../lib/hub-github-auth.mjs';
-import {getJamsResponse,getJamResponse,postJamProposalResponse,postJamActionResponse} from '../lib/jams-http.mjs';
+import {getJamsResponse,getJamResponse,postJamProposalResponse,postJamActionResponse,getDesktopJamJoinResponse,postDesktopJamJoinResponse} from '../lib/jams-http.mjs';
 import {JamError} from '../../jams/service.mjs';
+import {createGitHubRepositoryVerifier} from '../../jams/github-source.mjs';
+import {projectVisibility} from '../../jams/project-visibility.mjs';
 import {fixture as registryFixture,hostedManifest} from '../../jams/test/fixtures.mjs';
 
 const now = 1_800_000_000_000;
@@ -30,6 +32,141 @@ function fixture() {
   }};
 }
 const join = {operationId:'operation-12345678',action:'join',revision:1};
+
+test('desktop Game Jam join verifies the app and repository, keeps the existing binding after registration closes',async()=>{
+  const participant={id:'123',login:'student'},identity={id:123,login:'student'},token='ghu_'+'a'.repeat(24);
+  const providerCalls=[];
+  const {service,store,setTime}=registryFixture({limits:{participants:1},verifyRepository:async ({actor,repositoryUrl})=>{
+    assert.deepEqual(actor,participant);
+    const name=repositoryUrl.split('/').at(-1);
+    return {repository:{id:name==='project'?'202':'203',ownerId:actor.id,fullName:actor.login+'/'+name}};
+  }});
+  const {eventId,revision}=await service.propose({actor:{id:'11',login:'creator'},operationId:'desktop-fixture-event',manifest:hostedManifest()});
+  const path='/api/desktop/jams/'+eventId+'/join';
+  const joinBody={operationId:'desktop-join-0001',revision,repositoryId:'202',repositoryUrl:'https://github.com/student/project'};
+  let appId=config.clientId;
+  const options={env,now,service,fetchImpl:async (url,init)=>{
+    providerCalls.push(url);
+    if(url==='https://api.github.com/applications/'+config.clientId+'/token') {
+      assert.equal(JSON.parse(init.body).access_token,token);
+      assert.match(init.headers.Authorization,/^Basic /);
+      return Response.json({user:identity,app:{client_id:appId}});
+    }
+    assert.equal(url,'https://api.github.com/user');
+    assert.equal(init.headers.Authorization,'Bearer '+token);
+    return Response.json(identity);
+  }};
+  const desktopJoin=(body=joinBody,headers={})=>postDesktopJamJoinResponse(new Request(config.origin+path,{
+    method:'POST',headers:{'X-Zero-Desktop':'1',Authorization:'Bearer '+token,'Content-Type':'application/json',...headers},
+    body:JSON.stringify(body)
+  }),eventId,options);
+  const desktopRead=(headers={})=>getDesktopJamJoinResponse(new Request(config.origin+path,{
+    headers:{'X-Zero-Desktop':'1',Authorization:'Bearer '+token,...headers}
+  }),eventId,options);
+  for(const headers of [{Origin:config.origin},{'Sec-Fetch-Site':'same-origin'},{Cookie:cookie.split(';')[0]},{'X-Zero-Desktop':''}])
+    assert.equal((await desktopJoin(joinBody,headers)).status,403);
+  assert.equal((await desktopJoin(joinBody,{Authorization:''})).status,401);
+  assert.equal((await desktopRead({Origin:config.origin})).status,403);
+  assert.equal((await desktopRead({Authorization:''})).status,401);
+  assert.equal((await desktopJoin({...joinBody,actor:participant})).status,400);
+  const {repositoryId,...withoutRepositoryId}=joinBody;
+  assert.equal((await desktopJoin(withoutRepositoryId)).status,400);
+  for(const badId of ['0202','202\n',202,''])assert.equal((await desktopJoin({...joinBody,repositoryId:badId})).status,400);
+  assert.equal(providerCalls.length,0);
+  appId='wrong-app';
+  assert.equal((await desktopJoin()).status,401);
+  assert.equal(providerCalls.length,1);
+  appId=config.clientId;
+  const replaced=await desktopJoin({...joinBody,repositoryId:'203'});
+  assert.equal(replaced.status,409);
+  assert.match((await replaced.json()).error,/repository at that address changed/);
+  assert.equal((await store.read(eventId)).state.registrations[participant.id],undefined);
+  const first=await desktopJoin();
+  assert.equal(first.status,200);
+  assert.deepEqual(await first.json(),{configured:true,eventId,operationId:joinBody.operationId,status:'joined',revision});
+  assert.equal((await store.read(eventId)).state.registrations[participant.id].repository.id,'202');
+  const rebind=await desktopJoin({...joinBody,operationId:'desktop-join-0003',repositoryId:'203',repositoryUrl:'https://github.com/student/another-project'});
+  assert.equal(rebind.status,409);
+  assert.match((await rebind.json()).error,/different repository/);
+  assert.equal((await store.read(eventId)).state.registrations[participant.id].repository.id,'202');
+  identity.id=124;identity.login='other';
+  const outside=await (await desktopRead()).json();
+  assert.equal(outside.registration,null);
+  assert.equal(outside.hasRegistrationSpace,false);
+  identity.id=123;identity.login='student';
+  setTime('2030-01-03T00:00:00Z');
+  assert.equal((await desktopJoin()).status,200,'the original operation recovers after the deadline');
+  const wrongId=await desktopJoin({...joinBody,repositoryId:'203'});
+  assert.equal(wrongId.status,409);
+  assert.match((await wrongId.json()).error,/operation ID was used for different information/);
+  assert.equal((await desktopJoin({...joinBody,operationId:'desktop-join-0002'})).status,409,'a new join operation cannot consume capacity after the deadline');
+  assert.deepEqual((await (await desktopRead()).json()).registration,{status:'joined',repository:{id:'202',ownerId:'123',fullName:'student/project'}});
+  await service.mutate({id:eventId,actor:participant,operationId:'desktop-leave-0001',action:'leave'});
+  const recovered=await desktopRead();
+  assert.equal(recovered.status,200);
+  const status=await recovered.json();
+  assert.deepEqual(Object.keys(status),['configured','event','hasRegistrationSpace','registration']);
+  assert.equal(status.hasRegistrationSpace,true,'a returning participant keeps their registration slot');
+  assert.equal(status.event.registrationOpen,false);
+  assert.equal(status.event.participants,undefined);
+  assert.deepEqual(status.registration,{status:'left',repository:{id:'202',ownerId:'123',fullName:'student/project'}});
+});
+
+test('desktop rejoin offers a new project after the old repository disappears by ID',async()=>{
+  const actor={id:'123',login:'student'},user={id:123,login:'student'},token='ghu_'+'a'.repeat(24);
+  const repositoryUrl='https://github.com/student/project';
+  let currentId=202,oldStatus=200;
+  const githubRepo=id=>Response.json({id,owner:{id:123,type:'User'},full_name:'student/project',private:false});
+  const fetchImpl=async(url)=>{
+    switch(url) {
+      case 'https://api.github.com/applications/'+config.clientId+'/token':
+        return Response.json({user,app:{client_id:config.clientId}});
+      case 'https://api.github.com/user': return Response.json(user);
+      case 'https://api.github.com/repos/student/project': return githubRepo(currentId);
+      case 'https://api.github.com/repositories/202':
+        return oldStatus===200?githubRepo(202):new Response(null,{status:oldStatus});
+      default: throw Error(`Unexpected provider request ${url}`);
+    }
+  };
+  const {service,store,setTime}=registryFixture({limits:{participants:1},verifyRepository:createGitHubRepositoryVerifier({token,fetchImpl})});
+  const {eventId,revision}=await service.propose({actor:{id:'11',login:'creator'},operationId:'desktop-rejoin-event',manifest:hostedManifest()});
+  const headers={'X-Zero-Desktop':'1',Authorization:'Bearer '+token,'Content-Type':'application/json'};
+  const url=config.origin+'/api/desktop/jams/'+eventId+'/join',options={env,now,service,fetchImpl};
+  const read=()=>getDesktopJamJoinResponse(new Request(url,{headers}),eventId,options);
+  const join=(repositoryId,operationId)=>postDesktopJamJoinResponse(new Request(url,{method:'POST',headers,
+    body:JSON.stringify({repositoryId,operationId,repositoryUrl,revision})}),eventId,options);
+  assert.equal((await join('202','rejoin-original')).status,200);
+  currentId=203;
+  oldStatus=404;
+  assert.equal((await join('203','rejoin-still-joined')).status,409);
+  assert.equal((await (await read()).json()).registration.repository.id,'202');
+  await service.mutate({id:eventId,actor,operationId:'rejoin-leave',action:'leave'});
+
+  // Reusing a URL is insufficient while the old numeric ID still resolves.
+  oldStatus=200;
+  assert.equal((await (await read()).json()).registration.repository.id,'202');
+  assert.equal((await join('203','rejoin-old-present')).status,409);
+  oldStatus=503;
+  assert.equal((await read()).status,503);
+  assert.equal((await join('203','rejoin-provider-down')).status,503);
+  oldStatus=404;
+  const ready=await (await read()).json();
+  assert.deepEqual(ready.registration,{status:'left'});
+  assert.equal(ready.hasRegistrationSpace,true);
+  assert.equal((await service.readOverview(eventId,actor)).registration.repository.id,'202');
+  assert.equal((await join('203','rejoin-replacement')).status,200);
+  assert.equal((await (await read()).json()).registration.repository.id,'203');
+  assert.equal((await service.projectDestination('202',actor)).destination,null);
+  assert.equal((await service.projectDestination('203',actor)).destination.id,eventId);
+  assert.equal((await service.read(eventId,actor)).event.participantCount,1);
+  assert.equal((await service.read(eventId,actor)).entry,null);
+  const snapshot=await store.snapshot();
+  const reveal=Date.parse('2030-01-05T00:00:00Z');
+  assert.deepEqual([...(await projectVisibility(snapshot,reveal-1)).heldRepositoryIds()].sort(),['202','203']);
+  assert.deepEqual((await projectVisibility(snapshot,reveal)).heldRepositoryIds(),[]);
+  setTime(reveal);
+  assert.equal((await join('203','rejoin-replacement')).status,200);
+});
 
 test('directory hosting access is private and derived from the signed-in account and service policy',async()=>{
   const {service}=registryFixture({canCreateJam:id=>id==='123'});
@@ -74,6 +211,33 @@ test('actor and target are server derived and clients cannot inject role/actor f
   assert.equal(response.headers.get('cache-control'),'no-store');
   assert.equal(f.calls[0][1],'https://api.github.com/user');
   assert.equal(f.calls[0][2].redirect,'error');
+});
+
+test('schedule edits use the signed-in organizer on the existing jam action route',async () => {
+  const {service}=registryFixture({scheduleEditsEnabled:true});
+  const initial=await service.propose({
+    actor:{id:'123',login:'student'},operationId:'host-original-jam',manifest:hostedManifest()
+  });
+  const f={...fixture(),service};
+  const id=initial.eventId;
+  const body={operationId:'edit-existing-jam',action:'edit-schedule',revision:initial.revision,
+    schedule:{galleryRevealAt:'2030-01-06T00:00:00Z'}};
+  const editPath='/api/jams/'+id+'/actions';
+  assert.equal((await postJamActionResponse(request({...body,timezone:'UTC'}, {}, editPath),id,f)).status,400);
+  const response=await postJamActionResponse(request(body,{},editPath),id,f);
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  const receipt=await response.json();
+  assert.equal(receipt.eventId,id);
+  assert.equal(receipt.status,'schedule-updated');
+
+  const url=config.origin+'/api/jams/'+id+'?view=overview';
+  const read=await getJamResponse(new Request(url,{headers:{Cookie:cookie.split(';')[0]}}),id,f);
+  const detail=await read.json();
+  assert.equal(detail.canEditSchedule,true);
+  assert.equal(detail.event.revision,receipt.revision);
+  assert.equal(detail.event.schedule.galleryRevealAt,'2030-01-06T00:00:00.000Z');
+  assert.equal((await (await getJamResponse(new Request(url),id,f)).json()).canEditSchedule,undefined);
 });
 
 test('new GitHub identity, revocation and network failures cannot accept an action',async () => {

@@ -1,31 +1,31 @@
 {
   "schema": 1,
   "kind": "unsigned-preview",
-  "kitVersion": "0.5.63",
-  "sourceRevision": "5952efd27cab104b2c9a088a1532fc36ba6e26ec",
+  "kitVersion": "0.5.77",
+  "sourceRevision": "69fe79578b79702c1494d8749b33eef34bc7adca",
   "publication": {
     "status": "published",
     "repository": "codepetca/zero",
-    "tag": "windows-preview-v0.5.63"
+    "tag": "windows-preview-v0.5.77"
   },
   "asset": {
-    "filename": "Zero-Setup-0.5.63-windows-development.exe",
+    "filename": "Zero-Setup-0.5.77-windows-development.exe",
     "platform": "windows",
     "architectures": [
       "x64"
     ],
-    "size": 15042382,
-    "sha256": "7f73bb894ad792c6f16643386aa889ed5be76f1a16f3a1be8f00aecbd3fc077a",
+    "size": 15435724,
+    "sha256": "349a8620b6bcd0bb7d5f14b20b69e80678d2bf44c1e6d03c7be3c6bdae402ffb",
     "minimumOS": "10.0.19041",
-    "url": "https://github.com/codepetca/zero/releases/download/windows-preview-v0.5.63/Zero-Setup-0.5.63-windows-development.exe"
+    "url": "https://github.com/codepetca/zero/releases/download/windows-preview-v0.5.77/Zero-Setup-0.5.77-windows-development.exe"
   },
   "authenticodeSigned": false,
   "updaterEnabled": false,
   "nativeWindowsTested": false,
   "manualSetup": {
     "filename": "zero-bootstrap.zip",
-    "size": 4681329,
-    "sha256": "182f4a0af2f7dd64e804bc4b383f5a707ea018f66356dee129b5246faf8befae",
-    "url": "https://github.com/codepetca/zero/releases/download/windows-manual-v0.5.63/zero-bootstrap.zip"
+    "size": 5069544,
+    "sha256": "9d6ebba9f6f9510c1e2f61dff32abe7873ba41d681560e16d116d58d9820894b",
+    "url": "https://github.com/codepetca/zero/releases/download/windows-manual-v0.5.77/zero-bootstrap.zip"
   }
 }

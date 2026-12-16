@@ -17,9 +17,8 @@ export function LearnTheme({ children, active, hubReturnTo }) {
   const [platform, setPlatform] = useState("mac");
 
   useEffect(() => {
-    // Preserve old downloads bookmarks and links without keeping downloads
-    // inside Tutorials. The Hub's existing Get Zero link uses this address.
-    if (window.location.pathname === "/learn" && window.location.hash === "#downloads") {
+    // Keep old Home and Tutorials download bookmarks pointing to the installer choices.
+    if (["/", "/learn"].includes(window.location.pathname) && window.location.hash === "#downloads") {
       window.location.replace("/downloads");
       return;
     }

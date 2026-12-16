@@ -127,13 +127,16 @@ test('legacy and enriched API routes explicitly select their distinct projection
 });
 
 
-function practiceRelease(repositoryId='123',version='0.1.0',status='available') {
-  const identity=contracts.identity('library',repositoryId,'tutorial-credits-badge'),base=webCatalog().releases[0];
+function libraryRelease(repositoryId,version,status,slug,namespaceFormat,core) {
+  const identity=contracts.identity('library',repositoryId,slug,namespaceFormat),base=webCatalog().releases[0];
   const {web,controls,...common}=base;
-  return contracts.validateRelease({...common,kind:identity.kind,id:identity.id,slug:identity.slug,version,status,repository:{...base.repository,id:repositoryId},source:{...base.source,folder:'libraries/tutorial-credits-badge'},
+  return contracts.validateRelease({...common,...core,kind:identity.kind,id:identity.id,slug,version,status,repository:{...base.repository,id:repositoryId},source:{...base.source,folder:`libraries/${slug}`},
     namespace:identity.namespace,coordinate:{...identity.coordinate,version},libraryKind:'helper',artifacts:Object.fromEntries(['jar','sources','pom'].map(kind=>{
       const path=contracts.artifactPath(identity,version,kind);return [kind,{path,url:env.ZERO_SHARING_ARTIFACT_ORIGIN+'/'+path,size:1,sha256:'e'.repeat(64)}];
     }))},{artifactOrigin:env.ZERO_SHARING_ARTIFACT_ORIGIN});
+}
+function practiceRelease(repositoryId='123',version='0.1.0',status='available') {
+  return libraryRelease(repositoryId,version,status,'tutorial-credits-badge');
 }
 test('legacy and web APIs exclude every practice version while explicit practice API returns only validated practice',async()=>{
   const snapshot=webCatalog();snapshot.releases.push(practiceRelease(),practiceRelease('123','0.2.0','withdrawn'),practiceRelease('999'));
@@ -151,6 +154,61 @@ test('legacy and web APIs exclude every practice version while explicit practice
   assert.deepEqual(legacyCatalog(snapshot).releases.length,1);
   const {readFile}=await import('node:fs/promises');
   assert.match(await readFile(new URL('../app/api/sharing/catalog/practice/route.ts',import.meta.url),'utf8'),/practiceOnly:true/);
+});
+test('mixed snapshots expose each namespace only to compatible catalog readers',async()=>{
+  const snapshot=webCatalog(), [game]=snapshot.releases, legacy=practiceRelease('123');
+  const core={schema:2,
+    coreRequirement:{minVersion:'0.3.0',maxExclusive:'0.4.0'},
+    coreBuild:{version:'0.3.0',sourceSha256:'1'.repeat(64),jarSha256:'2'.repeat(64),buildRecipeSha256:'3'.repeat(64),javaRelease:'17',javafxVersion:'21.0.12'}};
+  const oldPractice=libraryRelease('999','0.1.0','available','tutorial-credits-badge',undefined,core);
+  const oldLibrary=libraryRelease('999','0.1.0','available','scores',undefined,core);
+  const newPractice=libraryRelease('999','0.2.0','available','tutorial-credits-badge','lib',core);
+  const newLibrary=libraryRelease('999','0.2.0','available','scores','lib',core);
+  assert.equal(oldLibrary.namespace,'zero.contrib.r999.scores');
+  assert.equal(newLibrary.namespace,'zero.lib.r999.scores');
+  assert.equal(newLibrary.id,oldLibrary.id);
+  assert.deepEqual(newLibrary.coordinate,{...oldLibrary.coordinate,version:'0.2.0'});
+  snapshot.releases.push(legacy,oldPractice,oldLibrary,newPractice,newLibrary);
+  const original=structuredClone(snapshot);
+  const request=new Request('https://zero.codepet.ca/api/sharing/catalog'),reader=async()=>snapshot,visibilityReader=async()=>null;
+  const {web,...legacyGame}=game;
+  const projections=[
+    [{},[legacyGame]],
+    [{includeWeb:true},[game]],
+    [{practiceOnly:true},[legacy]],
+    [{includeWeb:true,protocolVersion:2},[game,oldLibrary]],
+    [{includeWeb:true,protocolVersion:2,practiceOnly:true},[legacy,oldPractice]],
+    [{includeWeb:true,protocolVersion:3},[game,oldLibrary,newLibrary]],
+    [{includeWeb:true,protocolVersion:3,practiceOnly:true},[legacy,oldPractice,newPractice]]
+  ];
+  for(const [options,expected] of projections) {
+    const response=await catalogResponse(request,{reader,visibilityReader,...options});
+    assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
+    assert.deepEqual(await response.json(),{...snapshot,releases:expected});
+  }
+  assert.deepEqual(snapshot,original);
+  // Hidden rows cannot exhaust an older route's repository binding budget.
+  for(const [release,firstCompatibleVersion] of [[oldLibrary,2],[newLibrary,3]]) {
+    let destinationReads=0;
+    const now=Date.now(),guarded={
+      reader:async()=>({...snapshot,releases:[release]}),
+      visibilityReader:async()=>({revision:'a'.repeat(40),observedAt:now,isHeld:()=>false}),
+      decisionNow:()=>now,
+      destinationReader:async()=>{destinationReads++;throw Error('Repository unavailable');}
+    };
+    const hidden=await catalogResponse(request,{...guarded,includeWeb:true,protocolVersion:firstCompatibleVersion-1});
+    assert.equal(hidden.status,200);assert.deepEqual((await hidden.json()).releases,[]);assert.equal(destinationReads,0);
+    const visible=await catalogResponse(request,{...guarded,includeWeb:true,protocolVersion:firstCompatibleVersion});
+    assert.equal(visible.status,503);assert.equal(destinationReads,1);
+  }
+  const broken=structuredClone(snapshot);broken.releases.at(-1).namespace='zero.lib.r998.scores';
+  for(const [options] of projections) assert.equal((await catalogResponse(request,{reader:async()=>broken,visibilityReader,...options})).status,503);
+  const {readFile}=await import('node:fs/promises');
+  for(const version of [2,3]) for(const path of ['route.ts','practice/route.ts']) {
+    const route=await readFile(new URL(`../app/api/sharing/catalog/v${version}/${path}`,import.meta.url),'utf8');
+    assert.match(route,new RegExp(`protocolVersion:${version}`));
+    assert.equal(route.includes('practiceOnly:true'),path.startsWith('practice/'));
+  }
 });
 test('hidden practice and nonpractice records are validated before either API partitions the snapshot',async()=>{
   for(const practiceOnly of [false,true])for(const includeWeb of [false,true]) {

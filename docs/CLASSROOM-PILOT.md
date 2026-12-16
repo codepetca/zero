@@ -15,6 +15,22 @@ school restrictions and novice trials remain unverified. A Mac teacher trial
 verified native GitHub sign-in and a private upload; consult
 [VERIFICATION.md](VERIFICATION.md) and [GETTING-STARTED.md](GETTING-STARTED.md).
 
+## Portable Windows
+
+The unsigned Zero Portable pilot is for one x64 Windows school desktop.
+The [Downloads page](https://zero.codepet.ca/downloads#windows-portable) offers
+a complete ZIP and a smaller setup ZIP. For the complete VSCodium ZIP, extract
+all files to a local folder and open **Zero.exe**. The small ZIP requires
+`Stage-Tools.ps1` to download the pinned tools before the folder is ready.
+School application policy applies to either choice. Keep the extracted tools
+and each student's profile available between classes.
+
+Under a regular student login, open `Zero.exe` and complete **Sign in to
+Zero** with a school-approved test account. Open **Zero: Troubleshooting**
+from the Command Palette and choose **Test installation**. Use **Run test**
+and **Stop**, then close and reopen Zero to check that the student profile
+and starter are still usable. The first build downloads Maven and JavaFX.
+
 ## Record the environment
 
 Record the date, kit/VSIX version, OS/version/architecture, VS Code version,
@@ -44,10 +60,10 @@ an ordinary local starter smoke test.
   For an existing or GitHub-created private repository, invite the teacher using
   their verified GitHub username; the teacher must accept and open the repository.
   A personal-repository collaborator has write access, not view-only access.
-- Configure Git identity per repository using a school-approved display name and
-  email. For email privacy, copy the exact GitHub-provided noreply address from
-  GitHub Settings → Emails; do not guess its form. Native sign-in does not set
-  commit identity. Keep passwords, tokens and recovery codes out of source and evidence.
+- After sign-in, Zero fills missing Git identity settings in the trusted project
+  with the student's GitHub username and `noreply` email. Check that the configured
+  identity follows school policy. Keep passwords, tokens and recovery codes out of
+  source and evidence.
 
 ## Local smoke and tutorial repository setup
 

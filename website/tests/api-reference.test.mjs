@@ -394,6 +394,9 @@ test('Zero arrows and Row have exact owners, overload anchors and explicit const
     assert.equal(entry(`${method}-zero-key`).parameters[0].type, 'Key');
     assert.match(entry(`${method}-zero-key`).example, /Key.LEFT/);
   }
+  assert.match(category('input').notes, /The publishing tools in Zero 0\.5\.102 and later support A–Z, number-row and keypad digits/);
+  assert.match(category('input').notes, /Tab and Shift\+Tab move focus/);
+  assert.match(entry('keyPressed').example, /keyPressed\(KeyCode\.L\)/);
   assert.equal(entry('ui-row-constructor').parameters[0].type, 'Element...');
   assert.equal(entry('ui-row-constructor-spacing').parameters[0].name, 'spacing');
   assert.equal(entry('ui-row-setSpacing').example, 'row.setSpacing(12);');
@@ -419,5 +422,26 @@ test("primary pointer overloads have Zero-only examples and distinct anchors", (
     assert.equal(entry(`${method}-primary`).parameters.length, 0);
     assert.match(entry(`${method}-primary`).example, new RegExp(method + "\\(\\)"));
     assert.equal(entry(method).parameters[0].type, "MouseButton");
+  }
+});
+
+test('search labels distinguish real overload parameter types and retain their anchors', async () => {
+  const {apiSearchLabels} = await import('../lib/api-search-labels.mjs');
+  const labels = apiSearchLabels(categories);
+  const actorImages = searchApiReference(categories, 'setImage').filter(item => item.owner === 'Actor');
+  assert.deepEqual(actorImages.map(item => [item.id, labels.get(item.id)]), [
+    ['actor-setImage', 'setImage(Image)'],
+    ['actor-setImage-region', 'setImage(ImageRegion)'],
+    ['actor-setImage-animation', 'setImage(SpriteAnimation)'],
+    ['actor-setImage-source', 'setImage(AnimationSource)'],
+  ]);
+  assert.equal(new Set(actorImages.map(item => labels.get(item.id))).size, 4);
+  const images = searchApiReference(categories, 'image()').filter(item => item.owner === 'GameApp' && item.name === 'image');
+  assert.equal(new Set(images.map(item => labels.get(item.id))).size, images.length);
+  assert.equal(labels.get('image-scaled'), 'image(Image, double, double, double, double)');
+  assert.equal(labels.get('circle'), 'circle()');
+  for (const item of [...actorImages, ...images]) {
+    assert.equal(entry(item.id), categories.flatMap(category => category.entries).find(candidate => candidate.id === item.id));
+    assert.ok(item.categoryTitle && item.owner);
   }
 });
