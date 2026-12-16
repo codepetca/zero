@@ -11,6 +11,10 @@ CREATE TABLE zero_entitlements.stripe_subscriptions (
   scope text NOT NULL,
   subscription_id text NOT NULL CHECK (subscription_id ~ '^sub_[A-Za-z0-9]+$'),
   customer_id text NOT NULL,
+  -- Paid boundary is never moved by failed retries or notification delivery.
+  paid_until timestamptz,
+  price_id text CHECK (price_id ~ '^price_[A-Za-z0-9]+$'),
+  state text NOT NULL DEFAULT 'none' CHECK (state IN ('none','active','canceling','grace','past_due','pending')),
   access_until timestamptz,
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY(scope,subscription_id),

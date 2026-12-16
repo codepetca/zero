@@ -20,7 +20,9 @@ test('account exposes billing without asserting a successful payment', async () 
   assert.match(component, /!user \|\| !managed/);
   assert.match(component, /X-Hub-CSRF/);
   assert.match(component, /Changes may take a little time/);
-  assert.doesNotMatch(component, /payment (?:successful|complete)|subscription (?:active|confirmed)/i);
+  assert.match(component, /US\$36 per year/);
+  assert.match(component, /renews automatically/);
+  assert.match(component, /10 ordinary listings and jam hosting/);
 });
 
 test('checkout return triggers a CSRF-protected reconciliation with retry and no access claim', async () => {
@@ -30,12 +32,14 @@ test('checkout return triggers a CSRF-protected reconciliation with retry and no
   assert.match(component, /data\?\.ok !== true/);
   assert.match(component, /setReconcileAttempt\(value => value \+ 1\)/);
   assert.match(component, /Could not check your billing update/);
-  assert.doesNotMatch(component, /(?:access|subscription) (?:is )?(?:active|confirmed)/i);
+  assert.match(component, /subscription:data.subscription/);
+  assert.match(component, /billingIdentity === identity/);
 });
 
 test('customers can retry checkout and portal returns or manual refresh reconcile', () => {
-  assert.deepEqual(billingActions(false), {checkout:true, portal:false});
-  assert.deepEqual(billingActions(true), {checkout:true, portal:true});
+  assert.deepEqual(billingActions(false, 'none'), {checkout:true, portal:false});
+  assert.deepEqual(billingActions(true, 'none'), {checkout:true, portal:true});
+  for (const state of ['active', 'canceling', 'grace', 'past_due', 'pending']) assert.deepEqual(billingActions(true, state), {checkout:false, portal:true});
   assert.equal(shouldReconcile({checkoutReturn:false, hasCustomer:false, requested:false}), false);
   assert.equal(shouldReconcile({checkoutReturn:true, hasCustomer:false, requested:false}), true);
   assert.equal(shouldReconcile({checkoutReturn:false, hasCustomer:true, requested:false}), true);

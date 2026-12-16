@@ -1,21 +1,36 @@
-# Zero entitlements — local implementation
+# Zero entitlements and individual Pro
 
-This implementation is not an activated payment system. It provides a central
-record for manual GitHub-account grants: ten ordinary ZeroHub app listings and
-ZeroJam hosting are independent capabilities. Free remains one ordinary listing.
-The local Stripe integration is disabled until configured and separately deployed.
-It records subscription-derived access independently of manual and legacy grants;
-a manual grant is not a purchase. Pricing, production activation, school licences
-and school membership remain future work.
+Free includes one ordinary ZeroHub listing. Individual Pro costs **US$36 per year**
+and includes ten ordinary listings and ZeroJam hosting. This is a recurring
+personal subscription. It does not license school use. Games remain on GitHub
+Pages. Manual and legacy listing and hosting grants are independent of billing.
+School purchasing and membership are outside this integration.
 
-The proposed paid Pro subscription grants ten listings and jam hosting while a
-qualifying paid subscription is active. Stripe Checkout and its customer portal
-handle purchasing and billing; Zero associates the Stripe customer with the
-verified GitHub account and applies access. The signed webhook reads current Stripe
-state rather than trusting event order. Account-triggered reconciliation can repair
-missed events; there is no unattended reconciliation job yet. Payment-failure
-policy and actual Stripe test-mode checkout require acceptance before rollout.
-This implementation does not use Stripe Entitlements.
+## Subscription lifecycle
+
+In **Account and billing**, sign in with GitHub through Zero, choose Subscribe
+to Pro, and pay through Stripe Checkout. Manage billing opens Stripe's customer
+portal. Configure cancellation there for the end of the paid year. A scheduled
+cancellation retains access until the paid boundary. An immediate cancellation
+ends the Stripe grant. Complimentary access survives both.
+
+Zero derives access from the current Stripe subscription under a per-subscription
+database lock. A signed event triggers that read. A browser return or event
+payload alone cannot grant access. Opening billing or selecting Refresh billing
+access reconciles the account against Stripe to repair missed events. There is
+no unattended reconciliation job. Stripe handles payment records, receipts,
+retries and the portal. Zero stores the current access decision per subscription
+and checkout recovery state, without a separate purchase ledger or Stripe
+Entitlements.
+
+| Situation | Stripe-derived access |
+| --- | --- |
+| First payment pending or failed | None. An active subscription needs a paid invoice for the matching Pro term. |
+| Successful payment | Through the end of the paid term. |
+| Failed automatic renewal | For seven days (168 hours) from the previous paid end. The same subscription, price, adjacent paid term and attempted open renewal invoice are required. |
+| Duplicate, late or retried failure | Same deadline. The database clock cuts off access even without another event. |
+| Recovery | A confirmed paid renewal replaces grace with the new paid term. |
+| Grace expired, unpaid or canceled | No paid access. Other sources still apply. |
 
 ## Administration
 
@@ -66,8 +81,8 @@ cross-store revocation guarantee is made.
 Expiry or revocation of the central listing grant does not automatically unlist
 existing projects. If an account is already over its new allowance, existing
 listed projects may still be updated; the lower limit applies to future listing
-placement under the current replacement rules. This is not yet the planned
-paid-Pro grace-period and downgrade flow.
+placement under the current replacement rules. The same rule applies after
+paid access ends. Existing games and GitHub repositories are unaffected.
 
 ## Activation and verification
 
@@ -84,13 +99,32 @@ records or replace legacy configuration.
 
 ### Stripe activation and recovery gates
 
-Stripe is disabled by default. Before setting `ZERO_STRIPE_ENABLED=1`, first
-apply and independently verify `website/sql/zero-stripe-subscriptions.sql` and
-its runtime privileges in an isolated database, then the intended database.
-Confirm the configured Stripe account ID, live/test mode, price IDs and webhook
-secret against the intended Stripe account, and test checkout and webhook
-recovery in Stripe test mode. An enabled flag with missing schema or privileges
-makes paid access unknown; it is not an acceptable installation sequence.
+Billing stays disabled by default. Use an isolated environment first.
+
+1. Apply the base entitlement schema and then `website/sql/zero-stripe-subscriptions.sql`
+   as the owner on a fresh database. Verify the runtime grants in the SQL header.
+   The earlier experimental schema lacks `paid_until`, `price_id` and `state`.
+   Recreate disposable fixtures or migrate those columns separately and reconcile
+   before enabling. Never backfill paid proof from an arbitrary access deadline.
+2. Configure one licensed, per-unit Stripe recurring Price in USD, 3600 cents
+   every year. Disable trials, plan switching and quantity edits. Enable customer
+   payment method updates, end-of-period cancellation, receipts and failed
+   payment notices in Stripe. Keep the subscription past due throughout the
+   seven-day retry window. Early termination in Stripe ends eligibility.
+3. Configure server-only `ZERO_ENTITLEMENTS_DATABASE_URL`, `ZERO_STRIPE_SECRET_KEY`,
+   `ZERO_STRIPE_ACCOUNT_ID`, `ZERO_STRIPE_PRO_PRICE_ID` and
+   `ZERO_STRIPE_WEBHOOK_SECRET`. Optional comma-separated
+   `ZERO_STRIPE_PRO_PRICE_IDS` must include the current ID. Other accepted IDs
+   must use the same annual terms. Use separate test and live values. Do not
+   put test credentials on the production site.
+4. Register the signed snapshot endpoint `/api/billing/webhook` for
+   `customer.subscription.created`, `customer.subscription.updated`,
+   `customer.subscription.deleted`, `invoice.paid` and `invoice.payment_failed`.
+   The SDK uses `2026-10-28.endive`. Set `ZERO_STRIPE_ENABLED=1` only on the
+   intended test deployment first. Verify the account, mode, TLS and database
+   grants. Test a real Zero session, test-mode Checkout, public signed delivery,
+   portal cancellation and failed renewal recovery before enabling live sales.
+
 Existing manual and legacy grants stay independent. If only the paid-source
 lookup fails, an independently known manual capability remains usable for that
 capability; an unknown capability still fails closed. Database failures affecting

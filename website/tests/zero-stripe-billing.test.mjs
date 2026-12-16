@@ -1,3 +1,4 @@
+import {invoiceLines} from './stripe-fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Stripe from 'stripe';
@@ -10,8 +11,17 @@ function body(value,secret=env.ZERO_STRIPE_WEBHOOK_SECRET) {
   const payload=JSON.stringify(value); const signature=Stripe.webhooks.generateTestHeaderString({payload,secret});
   return new Request('https://zero.codepet.ca/api/billing/webhook',{method:'POST',headers:{'stripe-signature':signature},body:payload});
 }
+function price(id='price_pro') {
+  return {id, active:true, livemode:false, type:'recurring', currency:'usd', billing_scheme:'per_unit',
+    unit_amount:3600, recurring:{interval:'year', interval_count:1, usage_type:'licensed'}};
+}
+function paidSubscription() {
+  return {id:'sub_123',customer:'cus_123',status:'active',currency:'usd',livemode:false,collection_method:'charge_automatically',
+    latest_invoice:{lines:invoiceLines(1968464000,2000000000),status:'paid',currency:'usd',amount_paid:3600,billing_reason:'subscription_create'},
+    items:{has_more:false,data:[{price:price(),quantity:1,current_period_start:1968464000,current_period_end:2000000000}]}};
+}
 function fixture() {
-  const state={mapping:true,paid:null,reads:0,sub:{id:'sub_123',customer:'cus_123',status:'active',latest_invoice:{status:'paid'},items:{has_more:false,data:[{price:{id:'price_pro'},current_period_end:2000000000}]}}};
+  const state={mapping:true,paid:null,reads:0,sub:paidSubscription()};
   const client={async query(sql,params){
     if (sql.startsWith('SELECT target_id')) return {rows:state.mapping?[{target_id:'4050555'}]:[]};
     if (sql.startsWith('INSERT INTO zero_entitlements.stripe_subscriptions')) {state.paid=params[3];return {rows:[]};}
@@ -65,6 +75,7 @@ const session=newManagedSession('ghu_'+'a'.repeat(24),{id:4050555,login:'owner'}
 function billingFixture() {
   let customer=null, checkoutCalls=0, open=[],attempt=null;const submissions=[];
   const query=async(sql,params)=>{
+    if (sql.startsWith('SELECT s.state')) return {rows:customer?[{state:null,entitled:false}]:[]};
     if (sql.startsWith('SELECT customer_id')) return {rows:customer?[{customer_id:customer}]:[]};
     if (sql.startsWith('INSERT INTO zero_entitlements.stripe_customers')) {customer=params[2];submissions.push(params);}
     if (sql.startsWith('SELECT *, created_at')) return {rows:attempt?[attempt]:[]};
@@ -75,7 +86,7 @@ function billingFixture() {
     return {rows:[]};
   };
   const pool={query,connect:async()=>({query,release(){},on(){},removeListener(){}})};
-  const stripe={accounts:{retrieve:async()=>({id:'acct_test'})},customers:{create:async({metadata})=>{assert.equal(metadata.zero_account_id,'4050555');return {id:'cus_123'};}},subscriptions:{list:async()=>({data:[],has_more:false})},checkout:{sessions:{list:async()=>({data:open,has_more:false}),retrieve:async()=>open[0],create:async value=>{checkoutCalls++;open=[{...value,id:'cs_test_123',status:'open',url:'https://checkout.stripe.com/c/pay/cs_123'}];return open[0];}}},billingPortal:{sessions:{create:async()=>({url:'https://billing.stripe.com/p/session'})}}};
+  const stripe={prices:{retrieve:async id=>price(id)},accounts:{retrieve:async()=>({id:'acct_test'})},customers:{create:async({metadata})=>{assert.equal(metadata.zero_account_id,'4050555');return {id:'cus_123'};}},subscriptions:{list:async()=>({data:[],has_more:false})},checkout:{sessions:{list:async()=>({data:open,has_more:false}),retrieve:async()=>open[0],create:async value=>{checkoutCalls++;open=[{...value,id:'cs_test_123',status:'open',url:'https://checkout.stripe.com/c/pay/cs_123'}];return open[0];}}},billingPortal:{sessions:{create:async()=>({url:'https://billing.stripe.com/p/session'})}}};
   const options={env:authEnv,read:async()=>session,github:async()=>({id:4050555}),getPool:()=>pool,createStripe:()=>stripe};
   return {options,stripe,submissions,complete(){open[0].status='complete';},expireAttempt(){attempt.retryable=false;},get checkoutCalls(){return checkoutCalls;}};
 }
@@ -105,7 +116,7 @@ test('existing subscription blocks checkout and portal stays bound to session cu
 test('signed-in account can request repair of its own missed event',async()=>{
   const f=billingFixture();await billingResponse(post(),'checkout',f.options);
   f.stripe.subscriptions.list=async({customer})=>{assert.equal(customer,'cus_123');return {has_more:false,data:[{id:'sub_123'}]};};
-  f.stripe.subscriptions.retrieve=async()=>({id:'sub_123',customer:'cus_123',status:'active',latest_invoice:{status:'paid'},items:{has_more:false,data:[{price:{id:'price_pro'},current_period_end:2000000000}]}});
+  f.stripe.subscriptions.retrieve=async()=>(paidSubscription());
   assert.equal((await billingResponse(post(),'reconcile',f.options)).status,200);
 });
 
@@ -119,6 +130,7 @@ test('GitHub identity drift or revoked token cannot initiate billing',async()=>{
 });
 test('only configured current or grandfathered price grants access',async()=>{
  const f=fixture();f.state.sub.items.data[0].price.id='price_old';
+ f.state.sub.latest_invoice.lines=invoiceLines(1968464000,2000000000,'price_old');
  assert.equal((await webhookResponse(body(event()),f.options)).status,200);assert.equal(f.state.paid,null);
  f.options.env={...env,ZERO_STRIPE_PRO_PRICE_IDS:'price_pro,price_old'};
  assert.equal((await webhookResponse(body(event()),f.options)).status,200);assert.ok(f.state.paid);
@@ -172,6 +184,10 @@ test('an ambiguous missing-resource error cannot rotate a checkout attempt',asyn
  assert.equal((await billingResponse(post(),'checkout',f.options)).status,503);
  f.options.env={...authEnv,ZERO_STRIPE_PRO_PRICE_ID:'price_fixed'};
  assert.equal((await billingResponse(post(),'checkout',f.options)).status,503);
+ assert.equal(keys.length,1,'a changed price cannot replace an ambiguous attempt');
+ f.options.env=authEnv;
+ assert.equal((await billingResponse(post(),'checkout',f.options)).status,503);
+ assert.equal(keys.length,2);
  assert.equal(keys[0],keys[1]);
 });
 test('a paid-source-only outage preserves known manual capabilities without guessing',async()=>{
@@ -195,4 +211,49 @@ test('a paid-source-only outage preserves known manual capabilities without gues
   await assert.rejects(store.resolve('4050555',{capability:'pro_listings'}),e=>e.status===503);
   grants=[row('jam_hosting'),row('pro_listings')];
   const both=await store.resolve('4050555');assert.equal(both.listingLimit,10);assert.equal(both.jamHosting,true);
+});
+
+test('Checkout requires the verified annual USD price before any customer or purchase',async()=>{
+  for (const patch of [
+    {unit_amount:3599}, {unit_amount_decimal:'3600.1'}, {currency:'cad'}, {active:false},
+    {livemode:true}, {id:'price_other'}, {transform_quantity:{divide_by:10}},
+    {recurring:{...price().recurring,interval:'month'}}, {recurring:{...price().recurring,interval_count:2}},
+    {recurring:{...price().recurring,usage_type:'metered'}}, {type:'one_time'}
+  ]) {
+    const f=billingFixture();
+    f.stripe.prices.retrieve=async()=>({...price(),...patch});
+    assert.equal((await billingResponse(post(),'checkout',f.options)).status,503);
+    assert.equal(f.submissions.length,0);
+    assert.equal(f.checkoutCalls,0);
+  }
+  const f=billingFixture();
+  const create=f.stripe.checkout.sessions.create;
+  let checkout;
+  f.stripe.checkout.sessions.create=async value=>{checkout=value;return create(value);};
+  assert.equal((await billingResponse(post(),'checkout',f.options)).status,200);
+  assert.deepEqual(checkout.line_items,[{price:'price_pro',quantity:1}]);
+  assert.equal(checkout.currency,'usd');
+  assert.equal(checkout.adaptive_pricing.enabled,false);
+  f.options.env={...authEnv,ZERO_STRIPE_PRO_PRICE_ID:'price_new'};
+  assert.equal((await billingResponse(post(),'checkout',f.options)).status,503,'never return stale checkout');
+});
+
+test('billing status and reconciliation distinguish customer from subscription and omit provider data',async()=>{
+  const f=billingFixture();
+  const status=async()=> (await billingResponse(new Request(origin+'/api/billing'),'status',f.options)).json();
+  const none={state:'none',accessUntil:null};
+  assert.deepEqual(await status(),{available:true,csrfToken:session.csrf,hasCustomer:false,subscription:none});
+  await billingResponse(post(),'checkout',f.options);
+  assert.deepEqual(await status(),{available:true,csrfToken:session.csrf,hasCustomer:true,subscription:none});
+  f.options.env={...authEnv,ZERO_STRIPE_ENABLED:'0'};
+  assert.deepEqual(await status(),{available:false,csrfToken:null,hasCustomer:false});
+  assert.equal((await billingResponse(post(),'portal',f.options)).status,503);
+});
+
+test('signed reconciliation cannot sync a different Stripe customer',async()=>{
+  const f=billingFixture();
+  await billingResponse(post(),'checkout',f.options);
+  f.stripe.subscriptions.list=async()=>({data:[{id:'sub_123'}],has_more:false});
+  f.stripe.subscriptions.retrieve=async()=>({...paidSubscription(),customer:'cus_other'});
+  assert.equal((await billingResponse(post(),'reconcile',f.options)).status,503);
 });

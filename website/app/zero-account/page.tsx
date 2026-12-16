@@ -5,5 +5,5 @@ import '../learn/learn.css';
 
 export const metadata = {title:'Account'};
 export default function ZeroAccountPage() {
-  return <LearnTheme active=""><BillingAccount /></LearnTheme>;
+  return <LearnTheme active="" hubReturnTo="/zero-account"><BillingAccount /></LearnTheme>;
 }

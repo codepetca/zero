@@ -1,3 +1,4 @@
+import {annualProPrice, proSubscription} from './zero-pro-policy.mjs';
 import Stripe from 'stripe';
 import {randomUUID} from 'node:crypto';
 import {configuredBillingPool} from './zero-billing-pool.mjs';
@@ -48,6 +49,25 @@ async function customerFor(pool, stripe, target, scope) {
     return customer.id;
   });
 }
+// Use the database clock, as entitlement reads do, even without a fresh webhook.
+// Prefer a current subscription over historical attempts. Never expose provider IDs.
+async function billingStatus(pool, scope, target) {
+  const {rows:[row]} = await pool.query(`SELECT s.state, s.access_until,
+      COALESCE(s.access_until > statement_timestamp(),false) AS entitled
+    FROM zero_entitlements.stripe_customers c
+    LEFT JOIN zero_entitlements.stripe_subscriptions s ON s.scope=c.scope AND s.customer_id=c.customer_id
+    WHERE c.scope=$1 AND c.target_id=$2
+    ORDER BY entitled DESC, (s.state <> 'none') DESC, s.access_until DESC NULLS LAST, s.updated_at DESC
+    LIMIT 1`, [scope,target]);
+  let state = row?.state ?? 'none';
+  if (!row?.entitled) {
+    if (state === 'grace') state = 'past_due';
+    if (state === 'active') state = 'pending';
+    if (state === 'canceling') state = 'none';
+  }
+  return {hasCustomer:!!row, subscription:{state, accessUntil:row?.entitled ? new Date(row.access_until).toISOString() : null}};
+}
+
 export async function billingResponse(request, action, {env=process.env, getPool=configuredBillingPool, read=readSession, github=githubUser, createStripe=stripeClient} = {}) {
   try {
     const config = hubConfig(env);
@@ -60,8 +80,7 @@ export async function billingResponse(request, action, {env=process.env, getPool
       if (request.method !== 'GET') return json({error:'Method not allowed.'},405);
       if (!configured(env)) return json({available:false,csrfToken:null,hasCustomer:false});
       const pool = getPool(env); if (!pool) return failure();
-      const {rows} = await pool.query('SELECT 1 FROM zero_entitlements.stripe_customers WHERE scope=$1 AND target_id=$2',[scopeFor(env),session.id]);
-      return json({available:true,csrfToken:session.csrf,hasCustomer:rows.length > 0});
+      return json({available:true, csrfToken:session.csrf, ...await billingStatus(pool,scopeFor(env),session.id)});
     }
     if (request.method !== 'POST') return json({error:'Method not allowed.'},405);
     if (!sameOrigin(request,config) || !equalSecret(request.headers.get('x-hub-csrf'),session.csrf)) return json({error:'Reload and try again.'},403);
@@ -70,6 +89,11 @@ export async function billingResponse(request, action, {env=process.env, getPool
     const stripe = await verifiedStripe(env,createStripe);
     const scope=scopeFor(env);
     if (action === 'checkout') {
+      // Check the actual Stripe price before creating even a customer. No client
+      // amount, currency, promotion code or arbitrary price reaches Checkout.
+      const price = await stripe.prices.retrieve(env.ZERO_STRIPE_PRO_PRICE_ID);
+      if (price.id !== env.ZERO_STRIPE_PRO_PRICE_ID || !price.active ||
+          !annualProPrice(price,env.ZERO_STRIPE_SECRET_KEY.startsWith('sk_live_'))) return failure();
       const customer = await customerFor(pool,stripe,session.id,scope);
       const lock=`checkout:${scope}:${customer}`;
       // The attempt is committed before any create call. The same key and
@@ -81,7 +105,10 @@ export async function billingResponse(request, action, {env=process.env, getPool
         if (attempt?.session_id) {
           const prior=await stripe.checkout.sessions.retrieve(attempt.session_id);
           if (prior.customer !== customer || prior.mode !== 'subscription') throw new Error('Checkout mismatch');
-          if (prior.status === 'open') return {url:prior.url};
+          if (prior.status === 'open') {
+            if (attempt.price_id !== price.id) throw new Error('Checkout price changed');
+            return {url:prior.url};
+          }
           if (prior.status === 'complete') {
             const subscription=typeof prior.subscription === 'string' ? prior.subscription : prior.subscription?.id;
             if (!stripeId(subscription,'sub')) return {active:true};
@@ -113,6 +140,7 @@ export async function billingResponse(request, action, {env=process.env, getPool
           const {rows}=await client.query("SELECT *, created_at > now() - interval '23 hours' AS retryable FROM zero_entitlements.stripe_checkout_attempts WHERE scope=$1 AND target_id=$2",[scope,session.id]);
           const attempt=rows[0];
           if (!attempt || attempt.attempt_id !== prepared.attempt.attempt_id || attempt.customer_id !== customer) throw new Error('Checkout changed');
+          if (attempt.price_id !== price.id) throw new Error('Checkout price changed');
           if (attempt.session_id) {
             const prior=await stripe.checkout.sessions.retrieve(attempt.session_id);
             if (prior.customer !== customer || prior.mode !== 'subscription') throw new Error('Checkout mismatch');
@@ -125,7 +153,7 @@ export async function billingResponse(request, action, {env=process.env, getPool
           if (subscriptions.data.some(sub => ['active','trialing','past_due','unpaid','paused','incomplete'].includes(sub.status) && sub.items?.data?.some(item => allowedPrices(env).has(item.price?.id)))) return {active:true};
           let checkout;
           try {
-            checkout=await stripe.checkout.sessions.create({mode:'subscription',customer,metadata:{zero_purpose:'pro_subscription'},line_items:[{price:attempt.price_id,quantity:1}],success_url:`${config.origin}/zero-account?billing=return`,cancel_url:`${config.origin}/zero-account?billing=cancel`},{idempotencyKey:`zero-checkout-v1-${attempt.attempt_id}`});
+            checkout=await stripe.checkout.sessions.create({mode:'subscription',currency:'usd',adaptive_pricing:{enabled:false},customer,metadata:{zero_purpose:'pro_subscription'},line_items:[{price:attempt.price_id,quantity:1}],success_url:`${config.origin}/zero-account?billing=return`,cancel_url:`${config.origin}/zero-account?billing=cancel`},{idempotencyKey:`zero-checkout-v1-${attempt.attempt_id}`});
           } catch (error) {
             // A signed-in Stripe SDK response for a missing line-item price
             // rejects creation. Network, other 4xx, and 5xx stay uncertain.
@@ -146,14 +174,14 @@ export async function billingResponse(request, action, {env=process.env, getPool
     }
     if (action === 'reconcile') {
       const {rows} = await pool.query('SELECT customer_id FROM zero_entitlements.stripe_customers WHERE scope=$1 AND target_id=$2',[scope,session.id]);
-      if (!rows.length) return json({ok:true});
+      if (!rows.length) return json({ok:true,hasCustomer:false,subscription:{state:'none',accessUntil:null}});
       const subscriptions=await stripe.subscriptions.list({customer:rows[0].customer_id,status:'all',limit:100});
       if (subscriptions.has_more) throw new Error('Too many subscriptions');
       for (const sub of subscriptions.data) {
         if (!stripeId(sub.id,'sub')) throw new Error('Invalid subscription');
-        await syncSubscription(pool,stripe,env,sub.id);
+        await syncSubscription(pool,stripe,env,sub.id,rows[0].customer_id);
       }
-      return json({ok:true});
+      return json({ok:true,...await billingStatus(pool,scope,session.id)});
     }
     if (action === 'portal') {
       const {rows} = await pool.query('SELECT customer_id FROM zero_entitlements.stripe_customers WHERE scope=$1 AND target_id=$2',[scope,session.id]);
@@ -173,20 +201,28 @@ async function rawBody(request) {
   try {while (true) {const {done,value} = await reader.read(); if (done) break; total+=value.byteLength; if (total>65536) throw new Error('Body too large'); chunks.push(value);}} finally {reader.releaseLock();}
   return Buffer.concat(chunks.map(chunk=>Buffer.from(chunk)),total);
 }
-async function syncSubscription(pool,stripe,env,subscriptionId) {
+async function syncSubscription(pool,stripe,env,subscriptionId,expectedCustomer) {
   return transaction(pool,`subscription:${scopeFor(env)}:${subscriptionId}`,async client=>{
       const sub=await stripe.subscriptions.retrieve(subscriptionId,{expand:['latest_invoice']});
       const customer=typeof sub.customer === 'string' ? sub.customer : sub.customer?.id;
-      if (!stripeId(customer,'cus')) throw new Error('Invalid customer');
+      const live = env.ZERO_STRIPE_SECRET_KEY.startsWith('sk_live_');
+      if (!stripeId(customer,'cus') || (expectedCustomer && customer !== expectedCustomer) ||
+          sub.id !== subscriptionId || sub.livemode !== live) throw new Error('Unexpected subscription');
       const mapping=await client.query('SELECT target_id FROM zero_entitlements.stripe_customers WHERE scope=$1 AND customer_id=$2',[scopeFor(env),customer]);
       if (!mapping.rows.length) return;
       const items=sub.items?.data;
       if (!Array.isArray(items) || sub.items.has_more) throw new Error('Unsupported subscription');
-      const qualifying=items.filter(item=>allowedPrices(env).has(item.price?.id));
-      const paid=sub.latest_invoice && typeof sub.latest_invoice === 'object' && sub.latest_invoice.status === 'paid';
-      const end=qualifying.length === 1 && Number.isSafeInteger(qualifying[0].current_period_end) ? qualifying[0].current_period_end : null;
-      const access=(sub.status === 'active' && paid && end) ? new Date(end*1000).toISOString() : null;
-      await client.query(`INSERT INTO zero_entitlements.stripe_subscriptions (scope,subscription_id,customer_id,access_until) VALUES ($1,$2,$3,$4) ON CONFLICT (scope,subscription_id) DO UPDATE SET access_until=EXCLUDED.access_until,updated_at=now() WHERE zero_entitlements.stripe_subscriptions.customer_id=EXCLUDED.customer_id`,[scopeFor(env),sub.id,customer,access]);
+      const scope = scopeFor(env);
+      const {rows:[previous]} = await client.query(`SELECT paid_until,price_id FROM zero_entitlements.stripe_subscriptions
+        WHERE scope=$1 AND subscription_id=$2 AND customer_id=$3`, [scope,sub.id,customer]);
+      const result = proSubscription(sub,allowedPrices(env),live,previous);
+      await client.query(`INSERT INTO zero_entitlements.stripe_subscriptions
+          (scope,subscription_id,customer_id,access_until,paid_until,price_id,state)
+        VALUES ($1,$2,$3,$4,$5,$6,$7)
+        ON CONFLICT (scope,subscription_id) DO UPDATE SET access_until=EXCLUDED.access_until,
+          paid_until=EXCLUDED.paid_until, price_id=EXCLUDED.price_id, state=EXCLUDED.state, updated_at=now()
+        WHERE zero_entitlements.stripe_subscriptions.customer_id=EXCLUDED.customer_id`,
+        [scope,sub.id,customer,result.accessUntil,result.paidUntil,result.priceId,result.state]);
     });
 }
 

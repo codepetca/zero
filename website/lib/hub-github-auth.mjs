@@ -58,6 +58,9 @@ export function managedHubAvailable(config, env = process.env) {
 }
 
 export function safeHubReturnTo(value) {
+  // Billing sign-in can only return to the exact account page, never an
+  // arbitrary account operation or a fabricated checkout return marker.
+  if (value === '/zero-account') return value;
   if (typeof value !== 'string' || value.length > 1024 || !value.startsWith('/') ||
     value.startsWith('//') || /[\\\u0000-\u001f\u007f]/.test(value)) return '/hub';
   try {

@@ -9,8 +9,8 @@ export function stripeDestination(value, action) {
 }
 
 // A customer can have a cancelled or abandoned subscription and still retry.
-export function billingActions(hasCustomer) {
-  return {checkout:true, portal:hasCustomer === true};
+export function billingActions(hasCustomer, state) {
+  return {checkout:state === 'none', portal:hasCustomer === true};
 }
 
 // Portal returns have no query marker; existing customers are reconciled on load.

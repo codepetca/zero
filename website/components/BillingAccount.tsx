@@ -4,24 +4,44 @@ import {HubAccount, useHubGitHub} from './HubGitHub';
 import {billingActions, shouldReconcile, stripeDestination} from './billing-redirect.mjs';
 import './BillingAccount.css';
 
-type Billing = {available:boolean; csrfToken:string|null; hasCustomer:boolean};
+type Subscription = {state:'none'|'active'|'canceling'|'grace'|'past_due'|'pending'; accessUntil:string|null};
+type Billing = {available:boolean; csrfToken:string|null; hasCustomer:boolean; subscription:Subscription};
+
+function validSubscription(value:Subscription): boolean {
+  return !!value && ['none','active','canceling','grace','past_due','pending'].includes(value.state) &&
+    (value.accessUntil === null || typeof value.accessUntil === 'string' && !Number.isNaN(Date.parse(value.accessUntil)));
+}
+
+const descriptions = {
+  none:'You don’t have a paid Pro subscription.',
+  active:'Your Pro subscription is active.',
+  canceling:'Your subscription won’t renew. You can keep using Pro until the end of your paid year.',
+  grace:'Your renewal payment failed. Update your payment method in Manage billing before your seven-day grace period ends.',
+  past_due:'Your payment is overdue. Open Manage billing to restore your subscription.',
+  pending:'Your subscription is awaiting payment confirmation.'
+};
 
 export function BillingAccount() {
-  const {user, managed, configured, error: connectionError} = useHubGitHub();
+  const {user, managed, configured} = useHubGitHub();
   const [billing, setBilling] = useState<Billing|null>(null);
+  const [billingIdentity, setBillingIdentity] = useState('');
   const [status, setStatus] = useState<'loading'|'signed-out'|'error'|'ready'>('loading');
   const [busy, setBusy] = useState<'checkout'|'portal'|null>(null);
   const [message, setMessage] = useState('');
   const [retry, setRetry] = useState(0);
   const [reconcileAttempt, setReconcileAttempt] = useState(0);
   const [reconcileStatus, setReconcileStatus] = useState<'idle'|'checking'|'checked'|'error'>('idle');
-  const identity = `${managed}:${user?.id ?? ''}`;
+  const identity = `${managed}:${user?.id ?? ''}:${user?.csrfToken ?? ''}`;
   const currentIdentity = useRef(identity);
   currentIdentity.current = identity;
 
   useEffect(() => {
     const controller = new AbortController();
     setBilling(null); setStatus('loading'); setMessage(''); setReconcileStatus('idle');
+    if (!user || !managed) {
+      if (configured !== null) setStatus('signed-out');
+      return;
+    }
     fetch('/api/billing', {cache:'no-store', credentials:'same-origin', redirect:'error', signal:controller.signal})
       .then(async response => {
         if (response.status === 401) { if (!controller.signal.aborted) setStatus('signed-out'); return; }
@@ -29,13 +49,14 @@ export function BillingAccount() {
         const data = await response.json();
         if (typeof data.available !== 'boolean' || typeof data.hasCustomer !== 'boolean' ||
             !(data.csrfToken === null || typeof data.csrfToken === 'string' && data.csrfToken.length > 0)) throw new Error();
-        if (!controller.signal.aborted) {setBilling(data); setStatus('ready');}
+        if (data.available && (data.csrfToken !== user.csrfToken || !validSubscription(data.subscription))) throw new Error();
+        if (!controller.signal.aborted) {setBilling(data); setBillingIdentity(identity); setStatus('ready');}
       }).catch(() => {if (!controller.signal.aborted) setStatus('error');});
     return () => controller.abort();
-  }, [user?.id, managed, retry]);
+  }, [identity, configured, retry]);
 
   useEffect(() => {
-    if (status !== 'ready' || !billing?.available || !billing.csrfToken || !user || !managed ||
+    if (status !== 'ready' || billingIdentity !== identity || !billing?.available || !billing.csrfToken || !user || !managed ||
         !shouldReconcile({checkoutReturn:new URLSearchParams(window.location.search).get('billing') === 'return', hasCustomer:billing.hasCustomer, requested:reconcileAttempt > 0})) return;
     const controller = new AbortController();
     setReconcileStatus('checking');
@@ -44,20 +65,22 @@ export function BillingAccount() {
       .then(async response => {
         if (!response.ok) throw new Error();
         const data = await response.json();
-        if (data?.ok !== true) throw new Error();
-        if (!controller.signal.aborted) setReconcileStatus('checked');
+        if (data?.ok !== true || typeof data.hasCustomer !== 'boolean' || !validSubscription(data.subscription)) throw new Error();
+        if (!controller.signal.aborted) {setBilling(previous => previous ? {...previous, hasCustomer:data.hasCustomer, subscription:data.subscription} : previous); setReconcileStatus('checked');}
       }).catch(() => {if (!controller.signal.aborted) setReconcileStatus('error');});
     return () => controller.abort();
-  }, [status, billing, user?.id, managed, reconcileAttempt]);
+  }, [status, billingIdentity, identity, billing?.available, billing?.csrfToken, billing?.hasCustomer, user?.id, managed, reconcileAttempt]);
 
   async function openBilling(action:'checkout'|'portal') {
-    if (!billing?.available || !billing.csrfToken || busy || !user || !managed) return;
+    if (!billing?.available || billingIdentity !== identity || !billing.csrfToken || busy || !user || !managed) return;
     const capturedIdentity = identity;
     setBusy(action); setMessage('');
     try {
       const response = await fetch(`/api/billing/${action}`, {method:'POST', credentials:'same-origin', redirect:'error',
-        headers:{'Content-Type':'application/json','X-Hub-CSRF':billing.csrfToken}, body:'{}', signal:AbortSignal.timeout(10000)});
+        headers:{'Content-Type':'application/json','X-Hub-CSRF':billing.csrfToken}, body:'{}', signal:AbortSignal.timeout(30000)});
+      if (currentIdentity.current !== capturedIdentity) {setBusy(null); return;}
       if (response.status === 409 && action === 'checkout') {
+        setRetry(value => value + 1);
         setMessage('A Pro subscription already exists. Use Manage billing to review it.'); setBusy(null); return;
       }
       if (!response.ok) throw new Error();
@@ -65,33 +88,36 @@ export function BillingAccount() {
       const destination = stripeDestination(data?.url, action);
       if (!destination || currentIdentity.current !== capturedIdentity) throw new Error();
       window.location.assign(destination);
-    } catch {setMessage('Could not open billing. Please try again.'); setBusy(null);}
+    } catch {if (currentIdentity.current === capturedIdentity) setMessage('Could not open billing. Please try again.'); setBusy(null);}
   }
 
   return <main id="page-content" tabIndex={-1} className="billing-page">
     <h1>Account</h1>
-    <HubAccount showSignOut={false} />
+    <HubAccount showSignOut={false} showZeroAccountStatus />
     <section aria-labelledby="billing-title">
       <h2 id="billing-title">Pro billing</h2>
-      <p>Manage an individual Pro subscription through Stripe.</p>
-      {status === 'loading' && <p role="status">Checking billing…</p>}
-      {status === 'signed-out' && <p><a href="/zero-account/sign-in">Sign in to GitHub</a> to manage billing.</p>}
+
+      {(status === 'loading' || billingIdentity !== identity && status === 'ready') && <p role="status">Checking billing…</p>}
+      {status === 'signed-out' && <p>Sign in to Zero with GitHub to manage your subscription.</p>}
       {status === 'error' && <p role="status">Could not check billing. <button type="button" onClick={() => setRetry(value => value + 1)}>Retry</button></p>}
-      {status === 'ready' && !billing?.available && <p role="status">Billing is unavailable right now. Please try again later.</p>}
-      {status === 'ready' && billing?.available && (!user || !managed) && <p>Connect your GitHub account to Zero before managing billing. {connectionError ? 'Check your connection and try again.' : configured === null ? 'Checking connection…' : <a href="/api/hub/github/login?returnTo=%2Fhub">Connect GitHub</a>}</p>}
-      {status === 'ready' && billing?.available && user && managed && !billing.csrfToken && <p role="status">Billing is unavailable right now. Please try again later.</p>}
-      {status === 'ready' && billing?.available && billing.csrfToken && user && managed && <>
+      {status === 'ready' && billingIdentity === identity && !billing?.available && <p role="status">Billing is unavailable right now. Please try again later.</p>}
+      {status === 'ready' && billingIdentity === identity && billing?.available && user && managed && !billing.csrfToken && <p role="status">Billing is unavailable right now. Please try again later.</p>}
+      {status === 'ready' && billingIdentity === identity && billing?.available && billing.csrfToken && user && managed && <>
+        <p>Pro includes 10 ordinary listings and jam hosting for US$36 per year.</p>
+        {billing.subscription.state !== 'canceling' && <p>Your subscription renews automatically each year. Cancel in Manage billing to keep access through your paid year.</p>}
+        <p role="status">{descriptions[billing.subscription.state]}</p>
+        {billing.subscription.accessUntil && <p>Pro access until <time dateTime={billing.subscription.accessUntil}>{new Date(billing.subscription.accessUntil).toLocaleString()}</time>.</p>}
         <div className="billing-actions">
-          {billingActions(billing.hasCustomer).checkout && <button type="button" disabled={!!busy} onClick={() => void openBilling('checkout')}>{busy === 'checkout' ? 'Opening checkout…' : 'Subscribe to Pro'}</button>}
-          {billingActions(billing.hasCustomer).portal && <button type="button" disabled={!!busy} onClick={() => void openBilling('portal')}>{busy === 'portal' ? 'Opening billing…' : 'Manage billing'}</button>}
+          {billingActions(billing.hasCustomer, billing.subscription.state).checkout && <button type="button" disabled={!!busy || reconcileStatus === 'checking'} onClick={() => void openBilling('checkout')}>{busy === 'checkout' ? 'Opening checkout…' : 'Subscribe to Pro'}</button>}
+          {billingActions(billing.hasCustomer, billing.subscription.state).portal && <button type="button" disabled={!!busy} onClick={() => void openBilling('portal')}>{busy === 'portal' ? 'Opening billing…' : 'Manage billing'}</button>}
         </div>
         <p>Changes may take a little time to appear after returning from Stripe.</p>
-        <button type="button" disabled={reconcileStatus === 'checking'} onClick={() => setReconcileAttempt(value => value + 1)}>Refresh billing access</button>
+        <button type="button" disabled={billingIdentity === identity && reconcileStatus === 'checking'} onClick={() => setReconcileAttempt(value => value + 1)}>Refresh billing access</button>
       </>}
-      {reconcileStatus === 'checking' && <p role="status">Checking your billing update…</p>}
-      {reconcileStatus === 'checked' && <p role="status">Billing update checked. Access may take a little time to update.</p>}
-      {reconcileStatus === 'error' && <p role="status">Could not check your billing update. <button type="button" onClick={() => setReconcileAttempt(value => value + 1)}>Retry</button></p>}
-      {message && <p role="alert">{message}</p>}
+      {billingIdentity === identity && reconcileStatus === 'checking' && <p role="status">Checking your billing update…</p>}
+      {billingIdentity === identity && reconcileStatus === 'checked' && <p role="status">Billing update checked.</p>}
+      {billingIdentity === identity && reconcileStatus === 'error' && <p role="status">Could not check your billing update. <button type="button" onClick={() => setReconcileAttempt(value => value + 1)}>Retry</button></p>}
+      {billingIdentity === identity && message && <p role="alert">{message}</p>}
     </section>
   </main>;
 }
