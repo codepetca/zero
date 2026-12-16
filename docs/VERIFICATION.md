@@ -26,9 +26,18 @@ grants. No school billing, live credentials, deployment or release changes.
   at 375px, refresh, renewal recovery, cancellation, overdue and pending states.
   Verified framing denial and generic 503 responses on all five unconfigured
   routes. No real customer or public webhook was used.
-- Next, validate the annual Price, customer portal, retry schedule, authenticated
-  checkout, public signed delivery and renewal lifecycle in an isolated Stripe
-  test deployment. Production remains disabled pending separate authorization.
+- Follow-up on revision `0d8b8b181` used a local test copy, isolated PostgreSQL,
+  a staging GitHub App and a real WorkOS staging account. Enabled GitHub OAuth
+  token return in staging and confirmed the app and token owner matched.
+  The in-app browser completed Stripe sandbox checkout for US$36 annually
+  after Chrome returned HTTP 431 on localhost. Two signed webhook responses
+  succeeded. Pro granted ten listings and jam hosting without manual grants.
+  After portal cancellation, the webhook set the nonrenewing state before
+  browser reconciliation. Access continued through the paid date, which
+  matched the account page. Removed temporary diagnostics and closed the relay.
+- All 31 focused billing, policy, UI and entitlement tests passed. The renewal
+  failure and recovery checks used fixtures. Live pricing, portal settings,
+  retries, database migration and production activation remain separate steps.
 
 # Jam submission and publishing recovery — 2026-12-10
 
