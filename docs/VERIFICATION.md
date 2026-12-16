@@ -39,6 +39,12 @@ grants. No school billing, live credentials, deployment or release changes.
   failure and recovery checks used fixtures. Live pricing, portal settings,
   retries, database migration and production activation remain separate steps.
 
+- Restricted key follow-up on [PR 515](https://github.com/codepetca/zero/pull/515)
+  at `5d80bb530` passed all 32 focused tests. GPT-6.1 Sol (high) reviewed
+  authority checks and GPT-6.1 Terra (medium) reviewed compatibility for
+  `779929e47..5d80bb530`. Both static reviews found no blockers. Live key
+  permissions still require verification. Effective model and usage unknown.
+
 # Jam submission and publishing recovery — 2026-12-10
 
 The student editor submits the verified build before offering any browser

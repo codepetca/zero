@@ -125,6 +125,15 @@ Billing stays disabled by default. Use an isolated environment first.
    grants. Test a real Zero session, test-mode Checkout, public signed delivery,
    portal cancellation and failed renewal recovery before enabling live sales.
 
+Use a dedicated Stripe key with custom permissions. The proposed starting
+permissions are write for Customers, Checkout Sessions and Customer Portal,
+and read for Accounts, Prices, Invoices and Subscriptions. Verify access against
+Stripe before activation. If the setup key registers a webhook, remove its
+Webhook Endpoints and Event Destinations write access after registration.
+Receiving events uses the signing secret. Both restricted and standard key
+prefixes use the same account and mode scope. Rotating the key within that
+scope preserves customer and subscription mappings.
+
 Existing manual and legacy grants stay independent. If only the paid-source
 lookup fails, an independently known manual capability remains usable for that
 capability; an unknown capability still fails closed. Database failures affecting
