@@ -43,6 +43,9 @@ test('login creates bounded encrypted flow with PKCE and fixed callback origin',
   assert.equal(flow.state, destination.searchParams.get('state'));
   assert.equal(readFlow(withCookie('http://127.0.0.1:3000/', cookiePair(cookie)), config, now + 601_000), null);
   assert.equal(safeHubReturnTo('//evil.test'), '/hub');
+  assert.equal(safeHubReturnTo('/zero-account'), '/zero-account');
+  assert.equal(safeHubReturnTo('/zero-account/callback'), '/hub');
+  assert.equal(safeHubReturnTo('/zero-account?billing=return'), '/hub');
   assert.equal(safeHubReturnTo('/hub?kind=game&id=drawing-pad'), '/hub?kind=game&id=drawing-pad');
 });
 

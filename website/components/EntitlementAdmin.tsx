@@ -12,7 +12,7 @@ export function EntitlementAdmin() {
   const [csrf, setCsrf] = useState('');
   const [target, setTarget] = useState('');
   const [loaded, setLoaded] = useState('');
-  const [access, setAccess] = useState<{listingLimit:number; jamHosting:boolean; legacyListings:boolean; legacyJamHosting:boolean}|null>(null);
+  const [access, setAccess] = useState<{listingLimit:number; jamHosting:boolean; legacyListings:boolean; legacyJamHosting:boolean; stripePaid?:boolean}|null>(null);
   const [grants, setGrants] = useState<Grant[]>([]);
   const [audit, setAudit] = useState<Audit[]>([]);
   const [capability, setCapability] = useState('pro_listings');
@@ -74,7 +74,7 @@ export function EntitlementAdmin() {
   }
   return <main id="page-content" tabIndex={-1} style={{maxWidth:'60rem',margin:'2rem auto',padding:'0 1rem'}}>
     <h1>Entitlement administration</h1>
-    <p>Independent legacy grants remain effective until migrated. This page manages central manual grants; purchases and Stripe are not connected. The API verifies authorization before showing or changing account data.</p>
+    <p>Independent legacy grants remain effective until migrated. This page manages central manual grants and shows active Stripe access when configured. The API verifies authorization before showing or changing account data.</p>
     {error && <p role="alert">{error}</p>}{!csrf && <p><a href="/zero-account/sign-in">Sign in to Zero</a>, then return to this page in the same tab to recover any pending action.</p>}{notice && <p role="status">{notice}</p>}
     {csrf && pending && <section><h2>Action awaiting recovery</h2>
       <p>Account {pending.targetId} · {pending.payload.action} · {pending.payload.capability || pending.payload.grantId} · reason: {pending.payload.reason} · operation {pending.payload.operationId}. This record is kept in this browser tab across reloads. Look up the account and check its audit; retry uses the same operation ID and details.</p>
@@ -83,7 +83,7 @@ export function EntitlementAdmin() {
     </section>}
     {csrf && <form onSubmit={search}><label>GitHub numeric ID <input required inputMode="numeric" pattern="[1-9][0-9]{0,19}" value={target} onChange={e => setTarget(e.target.value)} /></label>{' '}<button disabled={busy}>Look up</button></form>}
     {csrf && loaded && <section><h2>Account {loaded}</h2>
-      {access && <><p>Effective listing tier: {access.listingLimit === 10 ? 'Pro (10 listings)' : 'Free (1 listing)'}. Jam hosting: {access.jamHosting ? 'enabled' : 'not enabled'}.</p><p>Legacy listing grant: {access.legacyListings ? 'active' : 'none'}. Legacy Jam hosting grant: {access.legacyJamHosting ? 'active' : 'none'}. Revoking a central grant does not remove a legacy grant.</p></>}
+      {access && <><p>Effective listing tier: {access.listingLimit === 10 ? 'Pro (10 listings)' : 'Free (1 listing)'}. Jam hosting: {access.jamHosting ? 'enabled' : 'not enabled'}.</p><p>Legacy listing grant: {access.legacyListings ? 'active' : 'none'}. Legacy Jam hosting grant: {access.legacyJamHosting ? 'active' : 'none'}. Stripe paid access: {access.stripePaid ? 'active' : 'none'}. Revoking a central grant does not remove a legacy grant.</p></>}
       <h3>Grants</h3>{grants.length === 0 ? <p>No central grants.</p> : <ul>{grants.map(item => <li key={item.id}>
         {item.capability} · {item.source} · {item.revokedAt ? `revoked ${item.revokedAt}` : item.expiresAt ? `expires ${item.expiresAt}` : 'no expiry'}{' '}
         {!item.revokedAt && <button disabled={busy || !!pending || !reason.trim()} onClick={() => void send({targetId:loaded,payload:{action:'revoke',grantId:item.id,reason:reason.trim(),operationId:crypto.randomUUID()}})}>Revoke</button>}

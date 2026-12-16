@@ -43,7 +43,7 @@ export async function entitlementAdminResponse(request, {getStore, env = process
       const legacyListings = listingLimit(targetId, env) === 10;
       const legacyJamHosting = hasManualJamPro(targetId, env);
       if (!Array.isArray(result?.grants) || !Array.isArray(result?.audit)) throw new Error('Invalid store response');
-      return json({access:{listingLimit:legacyListings ? 10 : resolved.listingLimit, jamHosting:legacyJamHosting || resolved.jamHosting, legacyListings, legacyJamHosting}, grants:result.grants.map(row => project(row,['id','grantId','targetId','capability','expiresAt','createdAt','revokedAt','source'])),
+      return json({access:{listingLimit:legacyListings ? 10 : resolved.listingLimit, jamHosting:legacyJamHosting || resolved.jamHosting, legacyListings, legacyJamHosting, ...(resolved.stripePaid ? {stripePaid:true} : {})}, grants:result.grants.map(row => project(row,['id','grantId','targetId','capability','expiresAt','createdAt','revokedAt','source'])),
         audit:result.audit.map(row => project(row,['operationId','grantId','targetId','action','actorId','reason','createdAt']))});
     }
     if (request.method !== 'POST') return json({error:'Method not allowed.'}, 405, {'Allow':'GET, POST'});

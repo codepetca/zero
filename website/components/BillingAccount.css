@@ -1,0 +1,21 @@
+.learn-theme .billing-page {max-width: 680px; margin: 0 auto; padding: 32px 24px 64px;}
+.learn-theme .billing-page section {margin-top: var(--zero-space-6);}
+.learn-theme .billing-actions {display: flex; flex-wrap: wrap; gap: var(--zero-space-3); margin-top: var(--zero-space-5);}
+.learn-theme .billing-page button {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--zero-border);
+  border-radius: var(--zero-radius);
+  color: var(--zero-text);
+  background: var(--zero-page);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.learn-theme .billing-actions button:first-child {background: var(--zero-accent); border-color: var(--zero-accent); color: var(--zero-on-accent);}
+.learn-theme .billing-actions button:first-child:enabled:hover {background: var(--zero-accent-hover);}
+.learn-theme .billing-refresh {margin-top: var(--zero-space-5); color: var(--zero-muted);}
+.learn-theme .billing-refresh p {margin-bottom: 0;}
+.learn-theme .billing-refresh button {border: none; padding: 0; color: var(--zero-link); text-decoration: underline;}
+.learn-theme .billing-page button:disabled {cursor: default; opacity: .65;}
+.learn-theme .billing-page :focus-visible {outline: 3px solid var(--zero-focus); outline-offset: 3px;}
