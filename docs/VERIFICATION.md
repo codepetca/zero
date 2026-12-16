@@ -1,3 +1,35 @@
+# Individual Pro billing verification — 2026-12-16
+
+Local branch `codex/stripe-subscriptions` merged `origin/main` at `2d469f883`
+without conflicts in `edcb2aa6c`. [Policy and rollout](ENTITLEMENTS.md) covers
+US$36 each year, fixed seven-day renewal grace, and independent complimentary
+grants. No school billing, live credentials, deployment or release changes.
+
+- Two GPT-6.1 Terra workers at high reasoning handled the billing UI and
+  disposable PostgreSQL tests. Integration tightened return routing, invoice
+  term matching, UI identity checks and expiry assertions. The coordinator
+  corrected one test to enforce a blocked ambiguous retry after a price change.
+- Independent GPT-6.1 Sol (high, authority) and Terra (high, compatibility)
+  source reviews of `2d469f883..6c6f2c53b` found no blockers. Terra rechecked
+  the account UI and framing delta through `8e1ab3f53` with no blockers.
+  Requested configurations recorded. Effective model and worker usage unknown.
+  Local work ran approximately 13:22–13:38 UTC, including coordination and
+  verification.
+- Website typecheck passed and 123 focused tests passed with no skips. Disposable PostgreSQL covered
+  entitlement and listing transactions, signed synthetic events, replay,
+  grace expiry, recovery and independent manual grants. Other coverage included
+  WorkOS sessions, GitHub return paths, jam authority, admin and privacy pages.
+  Reused matching local dependencies and the lockfile-verified Stripe SDK
+  while the fresh install was queued. No full production build or remote CI.
+- Chrome exercised the local Next account page with simulated authentication
+  and billing responses, including disabled billing, a checkout error, grace
+  at 375px, refresh, renewal recovery, cancellation, overdue and pending states.
+  Verified framing denial and generic 503 responses on all five unconfigured
+  routes. No real customer or public webhook was used.
+- Next, validate the annual Price, customer portal, retry schedule, authenticated
+  checkout, public signed delivery and renewal lifecycle in an isolated Stripe
+  test deployment. Production remains disabled pending separate authorization.
+
 # Jam submission and publishing recovery — 2026-12-10
 
 The student editor submits the verified build before offering any browser
