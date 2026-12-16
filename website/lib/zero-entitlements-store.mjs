@@ -1,3 +1,4 @@
+import {stripeKeyMode} from './zero-pro-policy.mjs';
 import {createHash, randomUUID} from 'node:crypto';
 import {Pool} from 'pg';
 
@@ -118,10 +119,10 @@ export function configuredEntitlementStore(env = process.env) {
   const local = !env.VERCEL && ['development','test'].includes(env.NODE_ENV) && url.hostname === '127.0.0.1';
   if (url.protocol !== 'postgresql:' || !url.hostname || !url.username || !url.password || !url.pathname.slice(1) || url.search || url.hash) throw unavailable();
   const paidEnabled = env.ZERO_STRIPE_ENABLED === '1';
-  const key=env.ZERO_STRIPE_SECRET_KEY || '';
+  const mode = stripeKeyMode(env.ZERO_STRIPE_SECRET_KEY);
   const stripeAccount=env.ZERO_STRIPE_ACCOUNT_ID || '';
-  const paidInvalid = paidEnabled && (!/^(sk_test_|sk_live_)[A-Za-z0-9]+$/.test(key) || !/^acct_[A-Za-z0-9]+$/.test(stripeAccount));
-  const paidScope = paidEnabled && !paidInvalid ? `${key.startsWith('sk_live_') ? 'live' : 'test'}:${stripeAccount}` : null;
+  const paidInvalid = paidEnabled && (mode === null || !/^acct_[A-Za-z0-9]+$/.test(stripeAccount));
+  const paidScope = paidEnabled && !paidInvalid ? `${mode}:${stripeAccount}` : null;
   const poolKey = `${local ? 'local' : 'tls'}:${paidEnabled}:${paidInvalid}:${paidScope}:${connectionString}`;
   if (!pools.has(poolKey)) {
     // A read has at most 1 s pool acquisition plus 1.2 s client query timeout,

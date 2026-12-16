@@ -24,7 +24,7 @@ function fixture() {
   const state={mapping:true,paid:null,reads:0,sub:paidSubscription()};
   const client={async query(sql,params){
     if (sql.startsWith('SELECT target_id')) return {rows:state.mapping?[{target_id:'4050555'}]:[]};
-    if (sql.startsWith('INSERT INTO zero_entitlements.stripe_subscriptions')) {state.paid=params[3];return {rows:[]};}
+    if (sql.startsWith('INSERT INTO zero_entitlements.stripe_subscriptions')) {state.scope=params[0];state.paid=params[3];return {rows:[]};}
     return {rows:[]};
   },release(){},on(){},removeListener(){}};
   const pool={connect:async()=>client,query:async()=>({rows:[]})};
@@ -256,4 +256,24 @@ test('signed reconciliation cannot sync a different Stripe customer',async()=>{
   f.stripe.subscriptions.list=async()=>({data:[{id:'sub_123'}],has_more:false});
   f.stripe.subscriptions.retrieve=async()=>({...paidSubscription(),customer:'cus_other'});
   assert.equal((await billingResponse(post(),'reconcile',f.options)).status,503);
+});
+
+test('standard and restricted keys isolate signed events and subscription storage by mode',async()=>{
+  for (const prefix of ['rk','sk']) for (const mode of ['live','test']) {
+    const f=fixture(), live=mode==='live';
+    f.options.env={...env,ZERO_STRIPE_SECRET_KEY:`${prefix}_${mode}_example`};
+    f.state.sub.livemode=live;
+    f.state.sub.items.data[0].price.livemode=live;
+    assert.equal((await webhookResponse(body({...event(),livemode:!live}),f.options)).status,400);
+    assert.equal(f.state.reads,0);
+    assert.equal((await webhookResponse(body({...event(),livemode:live}),f.options)).status,200);
+    assert.equal(f.state.scope,`${mode}:acct_test`);
+    assert.ok(f.state.paid);
+  }
+  for (const key of ['pk_live_example','rk_live_','rk_other_example','rk_test_example ',null]) {
+    const f=fixture();
+    f.options.env={...env,ZERO_STRIPE_SECRET_KEY:key};
+    assert.equal((await webhookResponse(body(event()),f.options)).status,503);
+    assert.equal(f.state.reads,0);
+  }
 });

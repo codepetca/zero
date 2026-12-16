@@ -1,3 +1,8 @@
+// A restricted key and a standard key for the same account share billing records.
+export function stripeKeyMode(key) {
+  return typeof key === 'string' ? /^(?:sk|rk)_(live|test)_[a-zA-Z0-9]+$/.exec(key)?.[1] ?? null : null;
+}
+
 // Stripe amounts are in cents. The annual subscription has one licensed unit.
 const graceSeconds = 7 * 24 * 60 * 60;
 export function annualProPrice(price, live) {

@@ -1,4 +1,4 @@
-import {annualProPrice, proSubscription} from './zero-pro-policy.mjs';
+import {annualProPrice, proSubscription, stripeKeyMode} from './zero-pro-policy.mjs';
 import Stripe from 'stripe';
 import {randomUUID} from 'node:crypto';
 import {configuredBillingPool} from './zero-billing-pool.mjs';
@@ -12,10 +12,10 @@ const allowedPrices = env => {
   if (ids.length > 32 || ids.some(x=>!/^price_[A-Za-z0-9]+$/.test(x)) || !ids.includes(env.ZERO_STRIPE_PRO_PRICE_ID)) return null;
   return new Set(ids);
 };
-const configured = env => env.ZERO_STRIPE_ENABLED === '1' && /^(sk_test_|sk_live_)[A-Za-z0-9]+$/.test(env.ZERO_STRIPE_SECRET_KEY || '') && /^whsec_[A-Za-z0-9]+$/.test(env.ZERO_STRIPE_WEBHOOK_SECRET || '') && /^price_[A-Za-z0-9]+$/.test(env.ZERO_STRIPE_PRO_PRICE_ID || '') && !!allowedPrices(env) && /^acct_[A-Za-z0-9]+$/.test(env.ZERO_STRIPE_ACCOUNT_ID || '') && !!env.ZERO_ENTITLEMENTS_DATABASE_URL;
+const configured = env => env.ZERO_STRIPE_ENABLED === '1' && stripeKeyMode(env.ZERO_STRIPE_SECRET_KEY) !== null && /^whsec_[A-Za-z0-9]+$/.test(env.ZERO_STRIPE_WEBHOOK_SECRET || '') && /^price_[A-Za-z0-9]+$/.test(env.ZERO_STRIPE_PRO_PRICE_ID || '') && !!allowedPrices(env) && /^acct_[A-Za-z0-9]+$/.test(env.ZERO_STRIPE_ACCOUNT_ID || '') && !!env.ZERO_ENTITLEMENTS_DATABASE_URL;
 const stripeClient = env => new Stripe(env.ZERO_STRIPE_SECRET_KEY, {apiVersion:'2026-10-28.endive', timeout:5000, maxNetworkRetries:0});
 const missingPrice=error => error instanceof Stripe.errors.StripeInvalidRequestError && error.statusCode === 400 && error.code === 'resource_missing' && error.param === 'line_items[0][price]';
-const scopeFor=env => `${env.ZERO_STRIPE_SECRET_KEY.startsWith('sk_live_') ? 'live' : 'test'}:${env.ZERO_STRIPE_ACCOUNT_ID}`;
+const scopeFor=env => `${stripeKeyMode(env.ZERO_STRIPE_SECRET_KEY)}:${env.ZERO_STRIPE_ACCOUNT_ID}`;
 async function verifiedStripe(env,createStripe) {
   const stripe=createStripe(env);
   const account=await stripe.accounts.retrieve();
@@ -93,7 +93,7 @@ export async function billingResponse(request, action, {env=process.env, getPool
       // amount, currency, promotion code or arbitrary price reaches Checkout.
       const price = await stripe.prices.retrieve(env.ZERO_STRIPE_PRO_PRICE_ID);
       if (price.id !== env.ZERO_STRIPE_PRO_PRICE_ID || !price.active ||
-          !annualProPrice(price,env.ZERO_STRIPE_SECRET_KEY.startsWith('sk_live_'))) return failure();
+          !annualProPrice(price,stripeKeyMode(env.ZERO_STRIPE_SECRET_KEY) === 'live')) return failure();
       const customer = await customerFor(pool,stripe,session.id,scope);
       const lock=`checkout:${scope}:${customer}`;
       // The attempt is committed before any create call. The same key and
@@ -161,7 +161,7 @@ export async function billingResponse(request, action, {env=process.env, getPool
             await client.query("UPDATE zero_entitlements.stripe_checkout_attempts SET rejected_reason='missing_price' WHERE scope=$1 AND target_id=$2 AND attempt_id=$3 AND session_id IS NULL",[scope,session.id,attempt.attempt_id]);
             return {rejected:true};
           }
-          if (!stripeId(checkout.id,env.ZERO_STRIPE_SECRET_KEY.startsWith('sk_live_')?'cs_live':'cs_test') || checkout.customer !== customer || checkout.mode !== 'subscription') throw new Error('Unexpected checkout');
+          if (!stripeId(checkout.id,stripeKeyMode(env.ZERO_STRIPE_SECRET_KEY) === 'live'?'cs_live':'cs_test') || checkout.customer !== customer || checkout.mode !== 'subscription') throw new Error('Unexpected checkout');
           await client.query('UPDATE zero_entitlements.stripe_checkout_attempts SET session_id=$3 WHERE scope=$1 AND target_id=$2 AND attempt_id=$4',[scope,session.id,checkout.id,attempt.attempt_id]);
           return {url:checkout.url};
         });
@@ -205,7 +205,7 @@ async function syncSubscription(pool,stripe,env,subscriptionId,expectedCustomer)
   return transaction(pool,`subscription:${scopeFor(env)}:${subscriptionId}`,async client=>{
       const sub=await stripe.subscriptions.retrieve(subscriptionId,{expand:['latest_invoice']});
       const customer=typeof sub.customer === 'string' ? sub.customer : sub.customer?.id;
-      const live = env.ZERO_STRIPE_SECRET_KEY.startsWith('sk_live_');
+      const live = stripeKeyMode(env.ZERO_STRIPE_SECRET_KEY) === 'live';
       if (!stripeId(customer,'cus') || (expectedCustomer && customer !== expectedCustomer) ||
           sub.id !== subscriptionId || sub.livemode !== live) throw new Error('Unexpected subscription');
       const mapping=await client.query('SELECT target_id FROM zero_entitlements.stripe_customers WHERE scope=$1 AND customer_id=$2',[scopeFor(env),customer]);
@@ -233,7 +233,7 @@ export async function webhookResponse(request, {env=process.env,getPool=configur
   if (!configured(env)) return failure();
   let event, stripe;
   try {stripe=createStripe(env); event=stripe.webhooks.constructEvent(await rawBody(request),request.headers.get('stripe-signature') || '',env.ZERO_STRIPE_WEBHOOK_SECRET);} catch {return json({error:'Invalid webhook.'},400);}
-  if (event.livemode !== env.ZERO_STRIPE_SECRET_KEY.startsWith('sk_live_')) return json({error:'Invalid webhook.'},400);
+  if (event.livemode !== (stripeKeyMode(env.ZERO_STRIPE_SECRET_KEY) === 'live')) return json({error:'Invalid webhook.'},400);
   const subscriptionEvents=['customer.subscription.created','customer.subscription.updated','customer.subscription.deleted'];
   const invoiceEvents=['invoice.paid','invoice.payment_failed'];
   if (!subscriptionEvents.includes(event.type) && !invoiceEvents.includes(event.type)) return json({received:true});
