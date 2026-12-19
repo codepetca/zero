@@ -53,6 +53,8 @@ function compose(options,hosted,checkHostedEntitlement) {
   local();
   const snapshot=store.snapshot.bind(store),compareAndSwap=store.compareAndSwap.bind(store),transact=store.transact.bind(store);
   const sharedStore=Object.freeze({
+    async visibilityModel(options){local();const result=await store.visibilityModel?.(options);local();return result;},
+    async directory(options){local();const result=await store.directory?.(options);local();return result;},
     async snapshot(options){local();const result=await snapshot(options);local();return result;},
     compareAndSwap(...args){writable();return compareAndSwap(...args);},
     transact(callback,options){

@@ -1,5 +1,5 @@
 import {createProjectVisibilityReader} from '../../jams/project-visibility-reader.mjs';
-import {projectVisibility} from '../../jams/project-visibility.mjs';
+import {projectVisibility,visibilityFromRules} from '../../jams/project-visibility.mjs';
 import {validateSettlements} from '../../jams/schema.mjs';
 import {jamsPreviewAvailable} from './jams-visibility.mjs';
 import {createHubRequestDeadline} from './hub-request-deadline.mjs';
@@ -54,10 +54,11 @@ export function createJamHubVisibilityReader(options={}) {
     if(!isJamHubVisibilityEnforced({env}))return null;
     const deadline=createHubRequestDeadline({budgetMs:totalTimeoutMs,signal});
     try {
-      const snapshot=await deadline.run(signal=>reader.snapshot({signal}));
+      const model=injected&&reader.visibilityModel?await deadline.run(signal=>reader.visibilityModel({signal})):null;
+      const snapshot=model??await deadline.run(signal=>reader.snapshot({signal}));
       if(hostedPreview(env)||!isJamHubVisibilityEnforced({env}))unavailable();
-      if(injected)validateSettlements(snapshot?.settlements);
-      const visibility=await deadline.run(()=>projectVisibility(snapshot,clock()));
+      if(injected&&!model)validateSettlements(snapshot?.settlements);
+      const visibility=await deadline.run(()=>model?visibilityFromRules(model.revision,model.data,clock()):projectVisibility(snapshot,clock()));
       if(hostedPreview(env)||!isJamHubVisibilityEnforced({env}))unavailable();
       deadline.check();
       return visibility;
