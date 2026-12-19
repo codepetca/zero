@@ -568,8 +568,12 @@ acceptance and does not authorize publication.
 Each warm production store keeps one validated registry body in server memory.
 Every snapshot still reads the live row. PostgreSQL returns the current epoch,
 generation and SHA-256 fingerprint in the same statement, omitting the body
-only when its contents match the supplied fingerprint. A cold store or changed
-body requires a full read. Writes still lock and read the complete row.
+only when its contents match the supplied fingerprint. A cold store needs the entire document.
+On a change, the same statement returns settlements, the live event index and
+only the changed event bodies. Each omitted event must match the exact cached
+fingerprint for its ID. The server reconstructs and validates the complete
+snapshot, dropping removed events. Direct Hub visibility uses one identity
+check and one guarded read per decision, without acquiring a reusable service. Writes still lock and read the complete row.
 Visibility and time checks run on every request. Database failures never
 fall back to cached decisions. No migration or environment change is required.
 Track public network transfer per project in Neon. The reduction depends on

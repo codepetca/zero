@@ -34,6 +34,12 @@ test('production identity SQL rejects PostgreSQL 18 privilege and membership dri
       let row=await identity();
       for(const key of ['provider_membership_safe','owner_safe','readable','generation_write','document_write','row_security','force_row_security'])assert.equal(row[key],true,key);
       for(const key of ['elevated','membership','delegated_access','schema_create','owner_member','epoch_write','singleton_write','extra_write','public_access','unexpected_access','runtime_grant_option'])assert.equal(row[key],false,key);
+      assert.equal(row.indexed_reads,false);
+      const migration=await readFile(new URL('../../jams/production/read-models.sql',import.meta.url),'utf8');
+      await client.query('SET SESSION AUTHORIZATION neondb_owner');
+      await client.query(migration.replace(/^BEGIN;$/m,'').replace(/^COMMIT;$/m,''));
+      await client.query('RESET SESSION AUTHORIZATION');
+      assert.deepEqual(await identity(),{...row,indexed_reads:true});
       const scenarios=[
         ...['LOGIN','SUPERUSER','CREATEDB','CREATEROLE','REPLICATION','BYPASSRLS'].map(attribute=>[`owner ${attribute}`,`ALTER ROLE zerojams_production_owner ${attribute}`,'owner_safe',false]),
         ['MAINTAIN','GRANT MAINTAIN ON TABLE zerojams_production_private.registry TO zerojams_production_runtime','extra_write',true],

@@ -1,9 +1,9 @@
 import {createProjectVisibilityReader} from '../../jams/project-visibility-reader.mjs';
-import {projectVisibility} from '../../jams/project-visibility.mjs';
+import {projectVisibility,visibilityFromRules} from '../../jams/project-visibility.mjs';
 import {validateSettlements} from '../../jams/schema.mjs';
 import {jamsPreviewAvailable} from './jams-visibility.mjs';
 import {createHubRequestDeadline} from './hub-request-deadline.mjs';
-import {readDefaultLocalJamAuthority} from './jams-default-authority.mjs';
+import {readDefaultJamVisibility} from './jams-default-authority.mjs';
 
 const unavailable = () => {throw new Error('Project visibility is unavailable.');};
 // Previews do not receive the production database credentials and cannot
@@ -54,10 +54,12 @@ export function createJamHubVisibilityReader(options={}) {
     if(!isJamHubVisibilityEnforced({env}))return null;
     const deadline=createHubRequestDeadline({budgetMs:totalTimeoutMs,signal});
     try {
-      const snapshot=await deadline.run(signal=>reader.snapshot({signal}));
+      const observation=injected&&reader.visibilityModel?await deadline.run(signal=>reader.visibilityModel({signal})):null;
+      const model=observation?.data?observation:null;
+      const snapshot=model??await deadline.run(signal=>reader.snapshot({signal}));
       if(hostedPreview(env)||!isJamHubVisibilityEnforced({env}))unavailable();
-      if(injected)validateSettlements(snapshot?.settlements);
-      const visibility=await deadline.run(()=>projectVisibility(snapshot,clock()));
+      if(injected&&!model)validateSettlements(snapshot?.settlements);
+      const visibility=await deadline.run(()=>model?visibilityFromRules(model.revision,model.data,clock()):projectVisibility(snapshot,clock()));
       if(hostedPreview(env)||!isJamHubVisibilityEnforced({env}))unavailable();
       deadline.check();
       return visibility;
@@ -76,8 +78,9 @@ export async function readJamHubVisibility(options={}) {
   if(!isJamHubVisibilityEnforced({env}))return null;
   const deadline=createHubRequestDeadline({budgetMs:15000,signal:options.signal});
   try{
-    const local=await deadline.run(()=>readDefaultLocalJamAuthority({env}));
-    return await deadline.run(signal=>local?local.visibilityReader({...options,env,signal}):readGitJamHubVisibility({...options,signal}));
+    const local=await deadline.run(signal=>readDefaultJamVisibility({env,signal}));
+    if(local!==null)return local;
+    return await deadline.run(signal=>readGitJamHubVisibility({...options,signal}));
   }catch{unavailable();}
   finally{deadline.dispose();}
 }

@@ -15742,6 +15742,19 @@ query, not deployment-wide savings. Cold starts and writes still cost a full
 body. No plan, permissions or schema changes. See the PR for final checks
 and GitHub deployments for the merged revision.
 
+## Neon transfer follow-up, 2026-12-19
+
+Independent correctness/security (Astra high) and compatibility (Terra medium)
+reviews of b31513223..aa7dca0d0 found no blockers. All 240 focused tests passed
+with disposable PostgreSQL 14 production, staging and local fixtures. The
+64 onboarding tests passed separately with external fetches intercepted and
+zero attempts, down from 81 directory calls in the investigation. Direct
+Hub decisions use two queries instead of four. A read-only SQL comparison
+omitting one prior event hash at a time across 11 live events averaged 17,739
+document bytes versus 181,114 for a full registry. This models a single event
+change in a warm store, not total traffic. Initial reads and locked writes
+still require all events. No migration or plan change.
+
 ## Student WebFX source recovery, 2026-12-19
 
 After the CI-only repair in PR 516, the saved exporter now checks the 37

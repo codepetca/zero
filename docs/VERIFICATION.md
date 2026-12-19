@@ -1,3 +1,30 @@
+# Zero Jams private read indexes — 2026-12-19
+
+Local code at `653df00da` on `codex/jam-read-models`. The [rollout instructions](../jams/README.md#neon-registry-reads)
+cover migration, rebuilding, compatibility and rollback. No production writes,
+migration, publication or plan changes were part of this verification.
+
+- Devq 3008 ran `npm run test:jams` with disposable PostgreSQL 14 and 18,
+  enabling all optional fixtures. All 814 tests passed with zero skips.
+  This included role and RLS checks, actual registry transactions, HTTP
+  integration, missing and forged indexes, changed epochs, time boundaries,
+  a restricted pilot and the PG18 provisioner grant and revocation.
+- A read-only comparison on the 11-event registry measured 181,114 bytes
+  of PostgreSQL JSON text. In-memory signed payloads measured 88 bytes
+  for admission, 1,003 for visibility, 6,135 for the public directory and
+  7,095 for the signed-in directory. Public and synthetic signed-in results,
+  held repositories and deleted Jam IDs agreed with full discovery. These
+  figures exclude wire overhead, permissions queries and warm cache hits.
+  They do not measure a monthly saving. No live rows were saved.
+- Independent reviews of `53eaeef47..fe39764d5` used GPT-6.3 Astra high
+  (model_integrity/1, three accepted findings) and GPT-6.1 Terra high
+  (model_compat/1, clean). Astra high (model_integrity/2) cleared the
+  corrections through `653df00da` including scoped owner access, epoch on
+  miss, custom limits, compressed indexes and admission proof. Three launches
+  across one initial and one targeted wave, one correction batch, about four
+  minutes elapsed. Per-turn usage and effective model settings unavailable.
+  Reviewers did not verify a live rollout.
+
 # Individual Pro billing verification — 2026-12-16
 
 Local branch `codex/stripe-subscriptions` merged `origin/main` at `2d469f883`

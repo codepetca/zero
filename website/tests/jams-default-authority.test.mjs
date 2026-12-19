@@ -142,7 +142,16 @@ test('production selection is exclusive, process-bound, and fails closed on drif
     const fields=['AUTHORITY','PROJECT_REF','PG_HOST','PG_PORT','PG_DATABASE','PG_ROLE','PG_EPOCH','PG_CA_PEM','PG_URI','CREATOR_OID','ADMIN_OID'];
     for(const field of fields)env['ZERO_JAMS_PRODUCTION_'+field]='synthetic';
     env.ZERO_JAMS_PRODUCTION_AUTHORITY='neon-postgres';
-    let builds=0;const manager=createDefaultJamAuthorityManager({productionSelectorFactory:async()=>{builds++;return {authorityForRequest:async()=>({service:{},visibilityReader:async()=>({})})};}});
+    let builds=0,selections=0,reads=0;
+    const manager=createDefaultJamAuthorityManager({productionSelectorFactory:async()=>{
+      builds++;
+      return {authorityForRequest:async()=>{selections++;return {service:{},visibilityReader:async()=>({})};},
+        readVisibility:async({signal})=>{assert.ok(signal instanceof AbortSignal);return {read:++reads};}};
+    }});
+    const signal=new AbortController().signal;
+    assert.deepEqual(await manager.readVisibility({env,signal}),{read:1});
+    assert.deepEqual(await manager.readVisibility({env,signal}),{read:2});
+    assert.equal(selections,0);
     assert.equal(manager.requested(env),true);await manager.authorityForRequest({env});assert.equal(builds,1);
     env.ZERO_JAMS_PRODUCTION_PG_URI='changed';await assert.rejects(manager.authorityForRequest({env}),e=>e.status===503);
     env.ZERO_JAMS_PRODUCTION_PG_URI='synthetic';await assert.rejects(manager.authorityForRequest({env}),e=>e.status===503);

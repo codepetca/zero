@@ -182,6 +182,49 @@ function updatedJamSchedule(schedule,changes,time) {
   return result;
 }
 
+// Persistence only stores the directory fields. Clocks, host access and
+// maintainer membership are always evaluated for the requesting viewer.
+function directoryEvent(state,time) {
+  const proposal=state.accepted||state.proposals.at(-1), manifest=proposal.manifest;
+  const participants=Object.values(state.registrations).filter(item=>item.status==='joined').map(({id,login})=>({id,login}));
+  const active=!!state.accepted&&state.moderation.status==='active';
+  const approvalHistory=state.proposals.filter(proposal=>proposal.status==='approved').map(proposal=>({revision:proposal.revision,approvedAt:proposal.reviewedAt,manifest:structuredClone(proposal.manifest)}));
+  const galleryRevealed=!manifest.schedule.galleryRevealAt||time>=Date.parse(manifest.schedule.galleryRevealAt);
+  return {id:state.id,creator:structuredClone(state.creator),hosting:state.hosting||'creator',revision:state.accepted?.revision||null,...manifest,approvalHistory,...(state.accepted?.approvalMode?{approvalMode:state.accepted.approvalMode}:{}),reviewStatus:state.proposals.at(-1).status,moderation:structuredClone(state.moderation),registrationOpen:active&&inWindow(time,manifest.schedule.registrationOpensAt,manifest.schedule.registrationClosesAt),submissionsOpen:active&&inWindow(time,manifest.schedule.submissionsOpenAt,submissionDeadline(manifest.schedule)),participantCount:participants.length,participants,...(manifest.schedule.galleryRevealAt?{galleryRevealed}:{}),updatedAt:state.updatedAt};
+}
+// A creator's own directory view includes their unlisted jams so they can
+// see why each one is or is not listed. Only display fields and counts are
+// exposed; entries and participant identities stay on the event page.
+function hostedSummary(state,time) {
+  const manifest=(state.accepted||state.proposals.at(-1)).manifest;
+  const active=!!state.accepted&&state.moderation.status==='active';
+  const participantCount=Object.values(state.registrations).filter(item=>item.status==='joined').length;
+  return {id:state.id,type:manifest.type,title:manifest.title,revision:state.accepted?.revision||null,reviewStatus:state.proposals.at(-1).status,moderation:structuredClone(state.moderation),schedule:structuredClone(manifest.schedule),timezone:manifest.timezone,listed:active,registrationOpen:active&&inWindow(time,manifest.schedule.registrationOpensAt,manifest.schedule.registrationClosesAt),submissionsOpen:active&&inWindow(time,manifest.schedule.submissionsOpenAt,submissionDeadline(manifest.schedule)),participantCount};
+}
+export function directoryInputs(states) {
+  const events=[],hosts=[],pending=[];
+  for(const state of states){
+    if(isDeleted(state))continue;
+    if(state.accepted&&state.moderation.status==='active')events.push(directoryEvent(state,0));
+    hosts.push([state.creator.id,hostedSummary(state,0)]);
+    const proposal=state.proposals.at(-1);
+    if(['submitted','changes-requested'].includes(proposal.status))pending.push({id:state.id,title:proposal.manifest.title,type:proposal.manifest.type,revision:proposal.revision,status:proposal.status,organizerLogin:state.creator.login,submittedAt:proposal.proposedAt});
+  }
+  return {events,hosts,pending};
+}
+
+function currentDirectory(inputs,time,participantLimit,canMaintain,hostingAccess) {
+  const windows=({schedule},active)=>({
+    registrationOpen:active&&inWindow(time,schedule.registrationOpensAt,schedule.registrationClosesAt),
+    submissionsOpen:active&&inWindow(time,schedule.submissionsOpenAt,submissionDeadline(schedule))
+  });
+  const events=inputs.events.map(event=>({...event,participantLimit,...windows(event,true),
+    ...(event.schedule.galleryRevealAt?{galleryRevealed:time>=Date.parse(event.schedule.galleryRevealAt)}:{})}));
+  const hosted=hostingAccess?inputs.hosts.filter(([id])=>id===hostingAccess.accountId)
+    .map(([,item])=>({...item,...windows(item,item.listed)})):[];
+  return {events,canMaintain,galleriesDeferred:true,...(canMaintain?{proposals:inputs.pending}:{}),...(hostingAccess?{hostingAccess,hosted}:{})};
+}
+
 export function createJamService({store,verifySource,verifyRepository,pagesBindingReader,maintainerIds=[],now=Date.now,limits={},canCreateJam=()=>false,scheduleEditsEnabled=false,lateSubmissionEditsEnabled=false,jamDeletionEnabled=false}={}) {
   if (!store?.snapshot || !store?.compareAndSwap || typeof verifySource !== 'function') fail(503,'ZeroJams is unavailable.');
   if (typeof canCreateJam!=='function') fail(503,'Jam creation access is unavailable.');
@@ -239,30 +282,18 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
     }
   }
   function summary(state,time,visibility,{moderation=false,pagesEligible,pagesUnverified,entryParticipants}={}) {
-    const proposal=state.accepted||state.proposals.at(-1), manifest=proposal.manifest;
-    const participants=Object.values(state.registrations).filter(item=>item.status==='joined').map(({id,login})=>({id,login}));
+    const event=directoryEvent(state,time),manifest=event;
+    const galleryRevealed=event.galleryRevealed??true;
     const entries=Object.values(state.entries).map(history=>history.at(-1)).filter(item=>item?.status==='active'&&state.registrations[item.participantId]?.status==='joined'&&(!entryParticipants||entryParticipants.has(item.participantId))).map(entry=>entryWithProjectTitle(state,entry));
     const publicEntry=({participantId,login,title,description,demoUrl,instructions,repository,submittedAt})=>
       ({participantId,login,title,description,demoUrl,instructions,repository,submittedAt});
-    const active=!!state.accepted&&state.moderation.status==='active';
-    const approvalHistory=state.proposals.filter(proposal=>proposal.status==='approved').map(proposal=>({revision:proposal.revision,approvedAt:proposal.reviewedAt,manifest:structuredClone(proposal.manifest)}));
-    const galleryRevealed=!manifest.schedule.galleryRevealAt||time>=Date.parse(manifest.schedule.galleryRevealAt);
     const galleryIncomplete=galleryRevealed&&entries.some(entry=>!visibility.isHeld(entry.repository.id)&&pagesUnverified?.has(pagesKey(entry)));
     const winner = galleryRevealed ? gameJamWinningEntry(state,time) : null;
     const publicEntries = galleryRevealed ? entries.filter(entry=>!visibility.isHeld(entry.repository.id)&&
       (!manifest.schedule.galleryRevealAt||Object.hasOwn(entry.repository,'commit')||onTimePages(state,entry)&&pagesEligible?.has(pagesKey(entry))))
       .map(entry=>entry.participantId===winner?.participantId ? {...publicEntry(entry),winner:true} : publicEntry(entry)) : [];
     const projectedEntries=moderation?entries.map(entry=>({...publicEntry(entry),...(entry.pagesVerification?{pagesVerification:entry.pagesVerification}:{})})):publicEntries;
-    return {id:state.id,creator:structuredClone(state.creator),hosting:state.hosting||'creator',revision:state.accepted?.revision||null,...manifest,approvalHistory,...(state.accepted?.approvalMode?{approvalMode:state.accepted.approvalMode}:{}),reviewStatus:state.proposals.at(-1).status,moderation:structuredClone(state.moderation),registrationOpen:active&&inWindow(time,manifest.schedule.registrationOpensAt,manifest.schedule.registrationClosesAt),submissionsOpen:active&&inWindow(time,manifest.schedule.submissionsOpenAt,submissionDeadline(manifest.schedule)),participantCount:participants.length,participantLimit:bound.participants,participants,entries:projectedEntries,...(galleryIncomplete?{galleryIncomplete:true}:{}),...(manifest.schedule.galleryRevealAt?{galleryRevealed}:{}),updatedAt:state.updatedAt};
-  }
-  // A creator's own directory view includes their unlisted jams so they can
-  // see why each one is or is not listed. Only display fields and counts are
-  // exposed; entries and participant identities stay on the event page.
-  function hostedSummary(state,time) {
-    const manifest=(state.accepted||state.proposals.at(-1)).manifest;
-    const active=!!state.accepted&&state.moderation.status==='active';
-    const participantCount=Object.values(state.registrations).filter(item=>item.status==='joined').length;
-    return {id:state.id,type:manifest.type,title:manifest.title,revision:state.accepted?.revision||null,reviewStatus:state.proposals.at(-1).status,moderation:structuredClone(state.moderation),schedule:structuredClone(manifest.schedule),timezone:manifest.timezone,listed:active,registrationOpen:active&&inWindow(time,manifest.schedule.registrationOpensAt,manifest.schedule.registrationClosesAt),submissionsOpen:active&&inWindow(time,manifest.schedule.submissionsOpenAt,submissionDeadline(manifest.schedule)),participantCount};
+    return {...event,participantLimit:bound.participants,entries:projectedEntries,...(galleryIncomplete?{galleryIncomplete:true}:{})};
   }
   function recover(state,actor,op,payloadDigest) {
     const previous=state?.operations[operationKey(actor,op)];
@@ -617,6 +648,15 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
       hostingAccess={accountId:actor.id,canCreate};
     }
     const events=[],proposals=[],hosted=[],canMaintain=!!actor&&maintainers.has(actor.id);
+    // Only the participant limit varies in the certified directory.
+    if(directory&&store.directory&&Object.keys(bound).every(key=>key==='participants'||bound[key]===LIMITS[key])){
+      const model=await scope.run(()=>store.directory({signal:scope.signal,participants:bound.participants,anonymous:!actor}));
+      if(model?.data){
+        const time=currentTime(now);
+        if(time<0||time<model.data.unboundUntil)discoveryUnavailable();
+        return taggedProjection(currentDirectory(model.data,time,bound.participants,canMaintain,hostingAccess),model.revision);
+      }
+    }
     const {states,time,visibility,pagesEligible,pagesUnverified,galleriesDeferred,revision}=await publicDiscovery(scope,{directory});
     for(const [id,state] of states) {
       if(isDeleted(state))continue;
