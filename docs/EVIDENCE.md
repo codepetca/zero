@@ -15741,3 +15741,14 @@ on a match, excluding metadata and protocol overhead. This measures the
 query, not deployment-wide savings. Cold starts and writes still cost a full
 body. No plan, permissions or schema changes. See the PR for final checks
 and GitHub deployments for the merged revision.
+
+## Student WebFX source recovery, 2026-12-19
+
+After the CI-only repair in PR 516, the saved exporter now checks the 37
+September source JARs from the Codepet Drawing Pad license bundle against
+their original locks. A cold Mac cache fetched 37 files, a warm pass fetched
+zero, and 33 focused tests passed. On the b31513223 base the tools comparison
+shows only index.js and generated builder.json. Existing projects require
+Update Browser Tools with the updated editor. No student release is included.
+The CI seed is retired so the real Coin Game and browser lanes exercise the
+student path. See the PR for final review, checks and deployment scope.

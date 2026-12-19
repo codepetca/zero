@@ -60,8 +60,6 @@ jobs:
             .verification/older-coin-game/cache/*/*/maven-home
             .verification/older-coin-game/cache/*/*/compatibility-artifacts
           key: older-coin-v2-${{ runner.os }}-${{ runner.arch }}-jdk21-${{ hashFiles('scripts/older-coin-game-fixture.mjs', 'scripts/browser-tools-baseline.json', 'scripts/ci-browser-maven-metadata.mjs') }}
-      - name: Restore checksum-pinned WebFX sources for both builds
-        run: node scripts/ci-webfx-sources.mjs
       - name: Build and play the shipped Coin Game through the candidate editor builder
         env:
           ZERO_CI_PIN_BROWSER_MAVEN_RANGES: '1'

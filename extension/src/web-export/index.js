@@ -143,7 +143,7 @@ function validateSite(siteFiles) {
       'The browser compiler exited without a complete fresh app.'
     );
 }
-function get(url, signal, redirects = 0) {
+function get(url, signal, redirectsLeft = 5) {
   return new Promise((resolve, reject) => {
     const req = https.get(
       url,
@@ -158,12 +158,12 @@ function get(url, signal, redirects = 0) {
       (res) => {
         if ([301, 302, 303, 307, 308].includes(res.statusCode)) {
           res.resume();
-          if (redirects >= 5)
+          if (redirectsLeft <= 0)
             return reject(new Error('Too many toolchain download redirects.'));
           const next = new URL(res.headers.location, url);
           if (next.protocol !== 'https:')
             return reject(new Error('Toolchain download requires HTTPS.'));
-          return get(next.href, signal, redirects + 1).then(resolve, reject);
+          return get(next.href, signal, redirectsLeft - 1).then(resolve, reject);
         }
         if (res.statusCode !== 200) {
           res.resume();
@@ -193,6 +193,34 @@ function get(url, signal, redirects = 0) {
     );
   });
 }
+// Sonatype expired the September snapshots. Drawing Pad ships the original
+// source JARs in its public license bundle. Keep the upstream coordinates and
+// hashes in the lock, and never accept alternate bytes after a digest failure.
+async function webfxSource(artifact, signal, download = get) {
+  abort(signal);
+  let bytes;
+  if (/^0\.1\.0-20260917\.\d{6}-\d+$/.test(artifact.version)) {
+    const mirror = 'https://codepetca.github.io/zero-drawing-pad/licenses/sources/';
+    try {
+      bytes = await download(mirror + encodeURIComponent(artifact.file), signal, 0);
+    } catch (error) {
+      abort(signal);
+      try {
+        bytes = await download(artifact.url, signal);
+      } catch (upstream) {
+        abort(signal);
+        throw new Error(`Could not download ${artifact.file} from Codepet or Sonatype. Check your connection and retry. ${error.message} / ${upstream.message}`);
+      }
+    }
+  } else {
+    bytes = await download(artifact.url, signal);
+  }
+  abort(signal);
+  if (sha(bytes) !== artifact.sha256)
+    throw new Error(`Web compiler checksum mismatch: ${artifact.artifactId}`);
+  return bytes;
+}
+
 async function prepareArtifacts(root, signal, onProgress) {
   await noSymlinks(root);
   await fs.mkdir(root, { recursive: true });
@@ -205,9 +233,7 @@ async function prepareArtifacts(root, signal, onProgress) {
       throw new Error('Toolchain cache contains a symbolic link.');
     if (stat && sha(await fs.readFile(file)) === artifact.sha256) continue;
     onProgress(`Preparing web compiler (${i + 1}/${toolchain.webfx.length})`);
-    const bytes = await get(artifact.url, signal);
-    if (sha(bytes) !== artifact.sha256)
-      throw new Error(`Web compiler checksum mismatch: ${artifact.artifactId}`);
+    const bytes = await webfxSource(artifact, signal);
     const temp = file + '.' + crypto.randomUUID() + '.tmp';
     await fs.writeFile(temp, bytes, { flag: 'wx' });
     await fs.rename(temp, file);
@@ -722,6 +748,7 @@ module.exports = {
     readTree,
     runMaven,
     prepareArtifacts,
+    webfxSource,
     validateSite,
     processSpecification
   }
