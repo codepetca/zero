@@ -2,3 +2,5 @@
 *.cmd text eol=crlf
 mvnw text eol=lf
 *.png binary
+
+website/public/webfx/**/*.jar binary
