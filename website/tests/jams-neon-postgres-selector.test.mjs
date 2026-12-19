@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {rootCertificates,checkServerIdentity} from 'node:tls';
@@ -24,6 +25,13 @@ function fakePool(){
       db.queries.push(sql);
       if(db.error)throw db.error;
       if(sql.startsWith('SELECT pg_catalog.current_database()')){assert.deepEqual(params,['16393','10']);return {rows:[{...db.identity}]};}
+      if(sql.startsWith('WITH head AS MATERIALIZED')){
+        assert.ok(sql.includes('FROM zerojams_production_private.registry '));
+        const fingerprint=createHash('sha256').update(JSON.stringify(db.document)).digest('hex');
+        const hit=params[0]===fingerprint;
+        if(!hit)db.downloads=(db.downloads??0)+1;
+        return {rows:[{epoch:db.epoch,generation:db.generation,fingerprint,document:hit?null:structuredClone(db.document)}]};
+      }
       if(sql.startsWith('SELECT epoch,generation,document')){assert.ok(sql.includes('FROM zerojams_production_private.registry '));return {rows:[{epoch:db.epoch,generation:db.generation,document:structuredClone(db.document)}]};}
       if(sql.startsWith('UPDATE')){assert.ok(sql.startsWith('UPDATE zerojams_production_private.registry '));staged={generation:params[0],document:JSON.parse(params[1])};return {rowCount:1};}
       if(sql==='COMMIT'&&staged){db.generation=staged.generation;db.document=staged.document;db.updates++;if(db.loseCommit){db.loseCommit=false;throw new Error(uri);}}
@@ -263,12 +271,12 @@ test('synchronous pool setup beyond its deadline retires the pool without checki
 test('privilege drift after selection closes service and Hub operations before registry access',async()=>{
   for(const [key,value,lane] of [['runtime_grant_option',true],['elevated',true],['unexpected_access',true],['owner_safe',false]].flatMap(([key,value])=>[[key,value,'hub'],[key,value,'service']])){
     const {pool,db}=fakePool(),selector=createProductionPostgresAuthoritySelector({env:config(),fetchImpl:noFetch,poolFactory:()=>pool});
-    const authority=await selector.authorityForRequest(),before=db.queries.filter(sql=>sql.startsWith('SELECT epoch,generation,document')).length;
+    const authority=await selector.authorityForRequest(),before=db.queries.filter(sql=>sql.includes('FROM zerojams_production_private.registry ')).length;
     const previous=db.identity[key];db.identity[key]=value;
     const call=lane==='hub'?()=>authority.visibilityReader():()=>authority.service.propose({actor:{id:'11',login:'creator'},operationId:'drift-proposal-0001',manifest:hostedManifest()});
     await assert.rejects(call(),unavailable);
     db.identity[key]=previous;await assert.rejects(call(),unavailable);
-    assert.equal(db.updates,0);assert.equal(db.queries.filter(sql=>sql.startsWith('SELECT epoch,generation,document')).length,before);
+    assert.equal(db.updates,0);assert.equal(db.queries.filter(sql=>sql.includes('FROM zerojams_production_private.registry ')).length,before);
     await selector.close();
   }
 });
@@ -298,4 +306,19 @@ test('Neon composition keeps manual grants server-private and revocation does no
   env.ZERO_JAMS_PRO_GITHUB_IDS='creator';
   await assert.rejects(authority.service.propose({...request,operationId:'neon-malformed-new-001'}),error=>error.status===403);
   assert.equal(db.updates,1);await selector.close();
+});
+
+test('warm visibility still checks the database and rejects same-generation corruption',async()=>{
+  const {db,pool}=fakePool();
+  const selector=createProductionPostgresAuthoritySelector({env:config(),now:()=>now,fetchImpl:noFetch,poolFactory:async()=>pool});
+  try{
+    const first=await selector.authorityForRequest();
+    await first.visibilityReader();
+    await (await selector.authorityForRequest()).visibilityReader();
+    assert.equal(db.downloads,1);
+    assert.equal(db.queries.filter(sql=>sql.startsWith('WITH head')).length,4);
+    db.document.settlements={};
+    await assert.rejects(first.visibilityReader(),unavailable);
+    assert.equal(db.downloads,2);
+  }finally{await selector.close();}
 });

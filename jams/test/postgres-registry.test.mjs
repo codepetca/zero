@@ -19,7 +19,7 @@ test('Postgres proof requires an injected pool and produces fresh epoch values',
 
 test('only fixed local, staging and production registry targets can be selected',async()=>{
   const commands=[];let connections=0;
-  const pool={async connect(){connections++;return {release(){},async query(sql){commands.push(sql);return sql.startsWith('SELECT')?{rows:[{epoch:'a'.repeat(24),generation:'0',document:{events:{},settlements:{schema:1,operations:{}}}}]}:{rows:[],rowCount:1};}};}};
+  const pool={async connect(){connections++;return {release(){},async query(sql){commands.push(sql);return sql.startsWith('SELECT')||sql.startsWith('WITH head')?{rows:[{epoch:'a'.repeat(24),generation:'0',fingerprint:'a'.repeat(64),document:{events:{},settlements:{schema:1,operations:{}}}}]}:{rows:[],rowCount:1};}};}};
   for(const target of ['zerojams_staging_private.registry','staging; DROP TABLE x',null,{},1])assert.throws(()=>createPostgresJamStore({pool,target}),error=>error.status===503);
   assert.equal(connections,0);
   const local=createPostgresJamStore({pool});await local.snapshot();
@@ -36,7 +36,8 @@ test('only fixed local, staging and production registry targets can be selected'
   commands.length=0;
   const production=createPostgresJamStore({pool,target:'production'}),productionSnapshot=await production.snapshot();
   assert.equal(await production.compareAndSwap(null,productionSnapshot.revision,null,{settlements:{schema:1,operations:{}}}),true);
-  assert.deepEqual(commands.filter(sql=>sql.startsWith('SELECT')||sql.startsWith('UPDATE')),dataQueries.map(sql=>sql.replaceAll('zerojams_staging_private','zerojams_production_private')));
+  assert.match(commands[0],/FROM zerojams_production_private\.registry WHERE singleton OPERATOR\(pg_catalog\.=\) 1/);
+  assert.deepEqual(commands.slice(1).filter(sql=>sql.startsWith('SELECT')||sql.startsWith('UPDATE')),dataQueries.slice(1).map(sql=>sql.replaceAll('zerojams_staging_private','zerojams_production_private')));
   assert.ok(commands.every(sql=>!/^\s*(CREATE|ALTER|DROP|INSERT)/i.test(sql)));
 });
 
@@ -124,7 +125,7 @@ test('snapshot fails closed if normal client release throws, without double rele
 
 test('callback deadlines reject event-loop stalls without a database',async()=>{
   const commands=[],releases=[];
-  const pool={async connect(){return {release(value){releases.push(value);},async query(sql){commands.push(sql);return sql.startsWith('SELECT')?{rows:[{epoch:'a'.repeat(24),generation:'0',document:{events:{},settlements:{schema:1,operations:{}}}}]}:{rows:[],rowCount:1};}};}};
+  const pool={async connect(){return {release(value){releases.push(value);},async query(sql){commands.push(sql);return sql.startsWith('SELECT')||sql.startsWith('WITH head')?{rows:[{epoch:'a'.repeat(24),generation:'0',document:{events:{},settlements:{schema:1,operations:{}}}}]}:{rows:[],rowCount:1};}};}};
   const store=createPostgresJamStore({pool,transactionTimeoutMs:10});
   const busy=()=>{const start=performance.now();while(performance.now()-start<20){}};
   await assert.rejects(store.transact(async tx=>{busy();await tx.snapshot();}),/timed out/);
@@ -134,7 +135,7 @@ test('callback deadlines reject event-loop stalls without a database',async()=>{
 });
 
 test('transaction-local reads retain their captured revision across concurrent CAS',async()=>{
-  const pool={async connect(){return {release(){},async query(sql){return sql.startsWith('SELECT')?{rows:[{epoch:'b'.repeat(24),generation:'0',document:{events:{},settlements:{schema:1,operations:{}}}}]}:{rows:[],rowCount:1};}};}};
+  const pool={async connect(){return {release(){},async query(sql){return sql.startsWith('SELECT')||sql.startsWith('WITH head')?{rows:[{epoch:'b'.repeat(24),generation:'0',document:{events:{},settlements:{schema:1,operations:{}}}}]}:{rows:[],rowCount:1};}};}};
   const store=createPostgresJamStore({pool});
   await store.transact(async tx=>{
     const initial=await tx.snapshot(),pending=tx.read('jam-101');
@@ -340,4 +341,26 @@ test('Postgres local transactions serialize, preserve snapshots and recover lost
   await pool.query('DELETE FROM zero_jams_registry_poc WHERE singleton=1');
   await pool.query(POSTGRES_REGISTRY_SEED,[freshRegistryEpoch(),JSON.stringify({events:{},settlements:{schema:1,operations:{}}})]);
   assert.notEqual((await store.snapshot()).revision,empty.revision);
+});
+
+test('production reads pin the candidate across overlapping snapshots and fail closed on a false hit',async()=>{
+  const epoch='a'.repeat(24),a='a'.repeat(64),b='b'.repeat(64);
+  const document={events:{},settlements:{schema:1,operations:{}}};
+  const response=(fingerprint,generation,body)=>({rows:[{epoch,generation,fingerprint,document:body}]});
+  const started=Promise.withResolvers(),delayed=Promise.withResolvers();
+  const replies=[()=>response(a,'0',document),()=>{started.resolve();return delayed.promise;},
+    ()=>response(b,'1',document),()=>response(b,'1',null)];
+  const sent=[];
+  const store=createPostgresJamStore({target:'production',pool:{async connect(){
+    return {release(){},query(sql,[key]){sent.push(key);return replies.shift()();}};
+  }}});
+  const cold=await store.snapshot();
+  cold.settlements.schema=42;
+  const older=store.snapshot();
+  await started.promise;
+  assert.equal((await store.snapshot()).revision,epoch+'1'.padStart(16,'0'));
+  delayed.resolve(response(a,'0',null));
+  assert.equal((await older).settlements.schema,1);
+  await assert.rejects(store.snapshot(),error=>error.status===503);
+  assert.deepEqual(sent,[null,a,a,a]);
 });

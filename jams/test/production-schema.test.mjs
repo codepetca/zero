@@ -74,10 +74,22 @@ test('private production schema enforces real role, column and RLS boundaries',
 
   await t.test('runtime performs actual fixed-target store transactions with only column grants',async()=>{
     const runtime=connect('zerojams_production_runtime');
-    const store=createPostgresJamStore({pool:runtime,target:'production'});
+    const bodies=[];
+    const store=createPostgresJamStore({pool:{async connect(){
+      const client=await runtime.connect();
+      return {release:destroy=>client.release(destroy),async query(sql,...args){
+        const result=await client.query(sql,...args);
+        if(sql.startsWith('WITH head'))bodies.push(result.rows[0].document);
+        return result;
+      }};
+    }},target:'production'});
     const before=await store.snapshot();assert.equal(before.revision,epoch+'0'.repeat(16));
     assert.equal(await store.compareAndSwap(null,before.revision,null,{settlements:document.settlements}),true);
     const after=await store.snapshot();assert.equal(after.revision,epoch+'0'.repeat(15)+'1');
+    assert.deepEqual(bodies,[document,null]);
+    await runtime.query(`UPDATE ${table} SET document=$1::jsonb`,[JSON.stringify({events:{},settlements:{}})]);
+    await assert.rejects(store.snapshot(),error=>error.status===503);
+    await runtime.query(`UPDATE ${table} SET document=$1::jsonb`,[JSON.stringify(document)]);
     assert.deepEqual((await runtime.query(`SELECT document FROM ${table}`)).rows[0].document,document);
     const result=await runtime.query(`UPDATE ${table} SET generation=generation+1,document=$1::jsonb WHERE singleton=1 RETURNING epoch,generation`,[JSON.stringify(document)]);
     assert.equal(result.rowCount,1);assert.equal(result.rows[0].epoch,epoch);assert.equal(result.rows[0].generation,'2');
