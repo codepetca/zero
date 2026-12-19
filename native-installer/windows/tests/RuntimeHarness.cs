@@ -230,6 +230,10 @@ internal static class RuntimeHarness
             finally { Environment.SetEnvironmentVariable("VSCODE_APPDATA", inheritedAppData); }
             Assert(f.Host.Commands.Concat(new[] { f.Host.Launched }).All(command => command.EnvironmentVariables["VSCODE_APPDATA"] == null),
                 "portable children ignore an inherited editor profile override");
+            if (bundled)
+                Assert(f.Host.Launched.EnvironmentVariables["NODE_DISABLE_COMPILE_CACHE"] == "1" &&
+                    f.Host.Launched.EnvironmentVariables["VSCODE_NODE_COMPILE_CACHE_ROOT"] == Path.Combine(f.Data, "editor", "user-data", "node-compile-cache"),
+                    "VSCodium cannot generate bytecode in the signed tools");
             Assert(f.Host.Downloads == 0 && !Directory.Exists(Path.Combine(f.Data, "runtime")), "portable tools never download into the profile");
             Assert(f.Host.Commands.All(command => command.FileName.StartsWith(tools + Path.DirectorySeparatorChar, StringComparison.Ordinal)),
                 "portable launcher starts approved tools only");
