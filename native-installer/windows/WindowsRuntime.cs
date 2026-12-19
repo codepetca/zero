@@ -212,6 +212,10 @@ namespace ZeroSetup
             if (portableTools != null)
             {
                 info.EnvironmentVariables["ZERO_PORTABLE_TOOLS"] = portableTools;
+#if ZERO_PORTABLE_BUNDLED
+                if (PortableUpdates.AutomaticEnabled) info.EnvironmentVariables["ZERO_PORTABLE_AUTO_UPDATE"] = "1";
+                else info.EnvironmentVariables.Remove("ZERO_PORTABLE_AUTO_UPDATE");
+#endif
                 info.EnvironmentVariables["ZERO_PORTABLE_STARTER"] = project;
                 // VS Code gives this environment override precedence over its CLI flag.
                 info.EnvironmentVariables.Remove("VSCODE_APPDATA");

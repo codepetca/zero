@@ -1,0 +1,318 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net.Http;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace ZeroSetup
+{
+    // Original Zero.exe is a permanent offline fallback. Updates are complete,
+    // immutable side-by-side snapshots; only a verified snapshot can be launched.
+    internal static class PortableUpdates
+    {
+        internal const string Channel = "zero-portable-x64-v1";
+        internal const string Feed = "https://zero.codepet.ca/updates/portable/stable.json";
+        internal static readonly string[] Names = { "app", "jdk", "git", "node", "vscodium", "java" };
+        private const string EnvelopeFile = ".update-envelope.json";
+        private const string Cache = ".zero-updates";
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool CreateHardLink(string name, string existing, IntPtr security);
+        private static string PublicKey()
+        {
+            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("PortableUpdater.json"))
+            using (var reader = new StreamReader(stream)) return (string)Parse(Encoding.UTF8.GetBytes(reader.ReadToEnd()))["publicKeyXml"];
+        }
+        private static Version CurrentVersion()
+        {
+            var value = Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "ZeroPortableVersion");
+            return Version.Parse(value == null ? "0.0.0" : value.Value);
+        }
+        internal static string OriginalRoot(string executing)
+        {
+            var directory = new DirectoryInfo(Path.GetFullPath(executing));
+            if (directory.Parent != null && directory.Parent.Name == "versions" && directory.Parent.Parent != null &&
+                directory.Parent.Parent.Name == Cache && directory.Parent.Parent.Parent != null && ValidVersion(directory.Name))
+                return directory.Parent.Parent.Parent.FullName;
+            return directory.FullName;
+        }
+        internal static bool AutomaticEnabled { get { return Eligible(OriginalRoot(AppDomain.CurrentDomain.BaseDirectory)); } }
+        private static bool Eligible(string root)
+        {
+            try {
+                WindowsRuntimeFolders.Check(root);
+                if (!Regex.IsMatch(root, @"^[A-Za-z]:[\\/]")) return false;
+                if (File.Exists(Path.Combine(root, "DisableUpdates")) || Directory.Exists(Path.Combine(root, "DisableUpdates"))) return false;
+                if (new DriveInfo(Path.GetPathRoot(root)).DriveType == DriveType.Network) return false;
+                using (var identity = WindowsIdentity.GetCurrent()) {
+                    if (new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator)) return false;
+                    var acl = Directory.GetAccessControl(root);
+                    if (acl.GetOwner(typeof(SecurityIdentifier)).Value != identity.User.Value) return false;
+                    foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier))) {
+                        if ((rule.PropagationFlags & PropagationFlags.InheritOnly) != 0) continue;
+                        string sid = rule.IdentityReference.Value;
+                        if (rule.AccessControlType == AccessControlType.Allow && sid != identity.User.Value && sid != "S-1-5-18" && sid != "S-1-5-32-544" &&
+                            (rule.FileSystemRights & (FileSystemRights.WriteData | FileSystemRights.AppendData | FileSystemRights.WriteAttributes | FileSystemRights.WriteExtendedAttributes | FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership)) != 0) return false;
+                    }
+                }
+                string probe = Path.Combine(root, ".zero-write-" + Guid.NewGuid().ToString("N"));
+                using (var output = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose)) { }
+                return true;
+            } catch { return false; }
+        }
+        internal static bool TryLaunchCached(string[] args)
+        {
+            try {
+                string executing = Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar);
+                string root = OriginalRoot(executing);
+                // A cached process handles the broker and background download itself.
+                if (!String.Equals(root.TrimEnd(Path.DirectorySeparatorChar), executing, StringComparison.OrdinalIgnoreCase) || !Eligible(root)) return false;
+                string versionRoot = Path.Combine(root, Cache, "versions");
+                WindowsRuntimeFolders.Check(versionRoot);
+                if (!Directory.Exists(versionRoot)) return false;
+                using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8)))
+                using (var folders = new WindowsRuntimeFolders()) {
+                    folders.Ensure(root);
+                    foreach (string candidate in Candidates(versionRoot, CurrentVersion())) {
+                        try {
+                            folders.Ensure(candidate);
+                            string pending = Path.Combine(candidate, ".launch-pending"); WindowsRuntimeFolders.Check(pending);
+                            if (File.Exists(pending)) continue;
+                            JObject descriptor = VerifyEnvelope(ReadSmall(Path.Combine(candidate, EnvelopeFile)), PublicKey());
+                            if ((string)descriptor["version"] != Path.GetFileName(candidate)) continue;
+                            VerifyTree(candidate, "app", Component(descriptor, "app"), deadline.Token);
+                            foreach (string name in Names) foreach (string file in Files(candidate, name)) { deadline.Token.ThrowIfCancellationRequested(); WindowsRuntimeFolders.Check(file); }
+                            string exe = Path.Combine(candidate, "Zero.exe");
+                            WindowsRuntimeFolders.Check(exe);
+                            using (var held = new FileStream(exe, FileMode.Open, FileAccess.Read, FileShare.Read)) {
+                                // All public arguments were already validated by InstanceBroker.Parse.
+                                File.WriteAllText(pending, "");
+                                Process process;
+                                try { process = Process.Start(new ProcessStartInfo(exe, String.Join(" ", args.Select(Quote))) { UseShellExecute = false, WorkingDirectory = candidate }); }
+                                catch { File.Delete(pending); throw; }
+                                if (process == null) continue;
+                                process.Dispose(); return true;
+                            }
+                        } catch (OperationCanceledException) { return false; } catch { /* Fall back to previous complete snapshot. */ }
+                    }
+                }
+            } catch { /* Original executable remains usable offline. */ }
+            return false;
+        }
+        private static string Quote(string argument) { return "\"" + argument.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""; }
+        internal static void MarkHealthy()
+        {
+            try {
+                string executing = Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar);
+                if (OriginalRoot(executing) == executing) return;
+                string pending = Path.Combine(executing, ".launch-pending");
+                WindowsRuntimeFolders.Check(pending); if (File.Exists(pending)) File.Delete(pending);
+            } catch { }
+        }
+        internal static void StartBackground()
+        {
+            string root = OriginalRoot(AppDomain.CurrentDomain.BaseDirectory);
+            Task.Run(async () => {
+                try {
+                    if (!Eligible(root)) return;
+                    using (var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(8)))
+                    using (var handler = new HttpClientHandler { AllowAutoRedirect = false })
+                    using (var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(45) })
+                    using (var folders = new WindowsRuntimeFolders()) {
+                        string cache = Path.Combine(root, Cache); folders.Ensure(cache);
+                        // File lock coordinates concurrent installs/processes; crash releases it.
+                        string lockPath = Path.Combine(cache, "update.lock"); WindowsRuntimeFolders.Check(lockPath);
+                        using (var updateLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)) {
+                            string last = Path.Combine(cache, "last-check"); WindowsRuntimeFolders.Check(last);
+                            if (File.Exists(last) && DateTime.UtcNow - File.GetLastWriteTimeUtc(last) < TimeSpan.FromDays(1)) return;
+                            File.WriteAllText(last, "");
+                            byte[] envelope = await Download(http, Feed, null, 131072, deadline.Token);
+                            JObject descriptor = VerifyEnvelope(envelope, PublicKey());
+                            Version version = Version.Parse((string)descriptor["version"]);
+                            if (version <= CurrentVersion()) return;
+                            string versions = Path.Combine(cache, "versions"); folders.Ensure(versions);
+                            foreach (string abandoned in Directory.EnumerateDirectories(versions, ".stage-*").Take(10)) {
+                                try { WindowsRuntimeArchive.DeleteStaging(abandoned); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                            }
+                            string target = Path.Combine(versions, version.ToString()); WindowsRuntimeFolders.Check(target);
+                            if (Directory.Exists(target)) return;
+                            await Prepare(root, versions, descriptor, envelope, http, deadline.Token);
+                        }
+                    }
+                } catch { /* Network, policy, disk and verification failures never prevent startup. */ }
+            });
+        }
+        internal static IEnumerable<string> Candidates(string versions, Version minimum)
+        {
+            return Directory.EnumerateDirectories(versions).Take(100).Where(p => ValidVersion(Path.GetFileName(p)) && Version.Parse(Path.GetFileName(p)) > minimum)
+                .OrderByDescending(p => Version.Parse(Path.GetFileName(p))).Take(5).ToArray();
+        }
+        internal static async Task Prepare(string root, string versions, JObject descriptor, byte[] envelope, HttpClient http, CancellationToken token)
+        {
+            string stage = Path.Combine(versions, ".stage-" + Guid.NewGuid().ToString("N"));
+            using (var folders = new WindowsRuntimeFolders()) {
+                folders.Ensure(stage);
+                try {
+                    foreach (string name in Names) {
+                        token.ThrowIfCancellationRequested();
+                        JObject component = Component(descriptor, name);
+                        bool reused = false;
+                        // Signed tree identifies unchanged content even for the original release,
+                        // which predates the update descriptor. No network for matching tools.
+                        foreach (string source in new[] { root }.Concat(Candidates(versions, new Version(0, 0, 0)))) {
+                            try { VerifyTree(source, name, component, token); }
+                            catch (OperationCanceledException) { throw; }
+                            catch (IOException) { continue; }
+                            catch (CryptographicException) { continue; }
+                            foreach (string file in Files(source, name)) {
+                                string relative = Relative(source, file), destination = Path.Combine(stage, relative.Replace('/', Path.DirectorySeparatorChar));
+                                folders.Ensure(Path.GetDirectoryName(file)); folders.Ensure(Path.GetDirectoryName(destination)); WindowsRuntimeFolders.Check(file); WindowsRuntimeFolders.Check(destination);
+                                if (name != "app" && Path.DirectorySeparatorChar == '\\') {
+                                    if (!CreateHardLink(destination, file, IntPtr.Zero)) throw new IOException("Cannot reuse Portable tools safely.");
+                                } else File.Copy(file, destination, false);
+                            }
+                            VerifyTree(stage, name, component, token); reused = true; break;
+                        }
+                        if (!reused) {
+                            string zipPath = Path.Combine(stage, ".download.zip");
+                            string version = (string)descriptor["version"];
+                            string url = "https://github.com/codepetca/zero/releases/download/windows-portable-update-v" + version + "/Zero-" + version + "-" + name + ".zip";
+                            await Download(http, url, zipPath, (long)component["size"], token);
+                            if (WindowsRuntimeArchive.Hash(zipPath, token) != (string)component["sha256"]) throw new CryptographicException("Portable update ZIP hash mismatch.");
+                            ValidateZip(zipPath, name);
+                            WindowsRuntimeArchive.Extract(zipPath, stage, token); File.Delete(zipPath);
+                            VerifyTree(stage, name, component, token);
+                        }
+                    }
+                    foreach (string name in Names) VerifyTree(stage, name, Component(descriptor, name), token);
+                    if (!File.Exists(Path.Combine(stage, "Zero.exe"))) throw new IOException("Portable update launcher missing.");
+                    File.WriteAllBytes(Path.Combine(stage, EnvelopeFile), envelope);
+                    token.ThrowIfCancellationRequested();
+                    // Existing releases and original tools remain untouched for rollback.
+                    folders.Dispose();
+                    Directory.Move(stage, Path.Combine(versions, (string)descriptor["version"]));
+                } finally { folders.Dispose(); if (Directory.Exists(stage)) WindowsRuntimeArchive.DeleteStaging(stage); }
+            }
+        }
+        internal static void ValidateZip(string path, string component)
+        {
+            using (var archive = ZipFile.OpenRead(path)) foreach (var entry in archive.Entries) {
+                string name = WindowsRuntimeArchive.SafeName(entry.FullName);
+                if (entry.FullName.EndsWith("/")) {
+                    if (name == "tools" && component != "app") continue;
+                }
+                if (!Belongs(name, component)) throw new IOException("Portable component ZIP crosses component boundary.");
+            }
+        }
+        internal static bool Belongs(string path, string component)
+        {
+            if (component == "app") return path != "tools" && !path.StartsWith("tools/", StringComparison.OrdinalIgnoreCase) &&
+                !path.StartsWith(".", StringComparison.Ordinal) && path.IndexOf('/') < 0;
+            if (component == "java") return path == "tools/java.vsix";
+            return path.StartsWith("tools/" + component + "/", StringComparison.Ordinal) || path == "tools/" + component;
+        }
+        internal static IEnumerable<string> Files(string root, string name)
+        {
+            WindowsRuntimeFolders.Check(root);
+            string start = name == "app" ? root : Path.Combine(root, "tools", name == "java" ? "java.vsix" : name);
+            WindowsRuntimeFolders.Check(start);
+            if (name == "java") { if (!File.Exists(start)) throw new IOException("Missing Java support."); return new[] { start }; }
+            if (!Directory.Exists(start)) throw new IOException("Missing Portable component.");
+            return Walk(start, name == "app").Where(file => Belongs(Relative(root, file), name)).ToArray();
+        }
+        private static IEnumerable<string> Walk(string path, bool topOnly)
+        {
+            foreach (string entry in Directory.EnumerateFileSystemEntries(path)) {
+                if (topOnly && Path.GetFileName(entry).StartsWith(".", StringComparison.Ordinal)) continue;
+                WindowsRuntimeFolders.Check(entry);
+                if (Directory.Exists(entry)) { if (!topOnly) foreach (string child in Walk(entry, false)) yield return child; }
+                else yield return entry;
+            }
+        }
+        private static string Relative(string root, string file) { return file.Substring(Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar).Length + 1).Replace(Path.DirectorySeparatorChar, '/'); }
+        internal static string Tree(string root, string name, CancellationToken token)
+        {
+            var files = Files(root, name).OrderBy(file => Relative(root, file), StringComparer.Ordinal).ToArray();
+            if (files.Length == 0 || files.Length > 100000) throw new IOException("Invalid component file count.");
+            using (var sha = SHA256.Create()) {
+                foreach (string file in files) {
+                    token.ThrowIfCancellationRequested();
+                    byte[] line = Encoding.UTF8.GetBytes(WindowsRuntimeArchive.Hash(file, token) + "  " + Relative(root, file) + "\n");
+                    sha.TransformBlock(line, 0, line.Length, line, 0);
+                }
+                sha.TransformFinalBlock(new byte[0], 0, 0); return Hex(sha.Hash);
+            }
+        }
+        private static void VerifyTree(string root, string name, JObject component, CancellationToken token)
+        { if (Tree(root, name, token) != (string)component["tree"]) throw new CryptographicException("Portable component content differs from its signed descriptor."); }
+        internal static JObject Component(JObject descriptor, string name) { return descriptor["components"].OfType<JObject>().Single(c => (string)c["name"] == name); }
+        internal static JObject VerifyEnvelope(byte[] envelope, string key)
+        {
+            JObject wrapper = Parse(envelope); Keys(wrapper, "payload", "signature");
+            byte[] payload = Convert.FromBase64String((string)wrapper["payload"]), signature = Convert.FromBase64String((string)wrapper["signature"]);
+            if (payload.Length > 65536) throw new IOException("Descriptor too large.");
+            using (RSA rsa = RSA.Create()) {
+                rsa.FromXmlString(key);
+                if (rsa.KeySize < 3072 || !rsa.VerifyData(payload, signature, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)) throw new CryptographicException("Invalid Portable publisher signature.");
+            }
+            JObject result = Parse(payload); Keys(result, "channel", "version", "components");
+            if ((string)result["channel"] != Channel || !ValidVersion((string)result["version"]) || result["components"].Type != JTokenType.Array || result["components"].Count() != Names.Length) throw new IOException("Invalid Portable descriptor.");
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (JToken value in result["components"]) {
+                var component = value as JObject; if (component == null) throw new IOException("Invalid component.");
+                Keys(component, "name", "size", "sha256", "tree");
+                string name = (string)component["name"];
+                if (!Names.Contains(name) || !seen.Add(name) || component["size"].Type != JTokenType.Integer || (long)component["size"] < 1 || (long)component["size"] > 2147483648L ||
+                    !Hash((string)component["sha256"]) || !Hash((string)component["tree"])) throw new IOException("Invalid Portable component.");
+            }
+            return result;
+        }
+        private static bool ValidVersion(string value) { Version parsed; return value != null && Regex.IsMatch(value, @"\A(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\z") && Version.TryParse(value, out parsed); }
+        private static bool Hash(string value) { return value != null && Regex.IsMatch(value, @"\A[a-f0-9]{64}\z"); }
+        private static string Hex(byte[] bytes) { return BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant(); }
+        private static byte[] ReadSmall(string path) { WindowsRuntimeFolders.Check(path); using (var file = File.OpenRead(path)) { if (file.Length > 131072) throw new IOException("Descriptor too large."); byte[] bytes = new byte[(int)file.Length]; int offset = 0; while (offset < bytes.Length) { int n = file.Read(bytes, offset, bytes.Length - offset); if (n == 0) throw new EndOfStreamException(); offset += n; } return bytes; } }
+        private static JObject Parse(byte[] bytes)
+        {
+            using (var text = new StringReader(new UTF8Encoding(false, true).GetString(bytes)))
+            using (var reader = new JsonTextReader(text) { MaxDepth = 8, DateParseHandling = DateParseHandling.None }) {
+                JObject value = JObject.Load(reader, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
+                if (reader.Read()) throw new IOException("Trailing JSON."); return value;
+            }
+        }
+        private static void Keys(JObject value, params string[] names) { if (value.Properties().Count() != names.Length || names.Any(n => value[n] == null || value[n].Type == JTokenType.Null)) throw new IOException("Unexpected descriptor fields."); }
+        private static async Task<byte[]> Download(HttpClient http, string url, string destination, long maximum, CancellationToken token)
+        {
+            Uri current = new Uri(url); bool artifact = current.Host == "github.com";
+            for (int redirects = 0; redirects < 6; redirects++) {
+                if (current.Scheme != "https" || current.UserInfo != "" || current.Fragment != "" || !current.IsDefaultPort ||
+                    (redirects > 0 && (!artifact || current.Host != "release-assets.githubusercontent.com"))) throw new IOException("Unsafe Portable update redirect.");
+                using (var response = await http.GetAsync(current, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false)) {
+                    int status = (int)response.StatusCode;
+                    if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) { if (response.Headers.Location == null) throw new IOException("Missing redirect."); current = new Uri(current, response.Headers.Location); continue; }
+                    response.EnsureSuccessStatusCode();
+                    if (response.Content.Headers.ContentLength.HasValue && (response.Content.Headers.ContentLength > maximum || (destination != null && response.Content.Headers.ContentLength != maximum))) throw new IOException("Wrong Portable download size.");
+                    using (var input = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                    using (Stream output = destination == null ? (Stream)new MemoryStream() : new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
+                        byte[] buffer = new byte[65536]; long total = 0; int count;
+                        while ((count = await input.ReadAsync(buffer, 0, buffer.Length, token).ConfigureAwait(false)) > 0) { total += count; if (total > maximum) throw new IOException("Portable download too large."); await output.WriteAsync(buffer, 0, count, token).ConfigureAwait(false); }
+                        if (destination != null && total != maximum) throw new IOException("Incomplete Portable download.");
+                        return destination == null ? ((MemoryStream)output).ToArray() : null;
+                    }
+                }
+            }
+            throw new IOException("Too many Portable redirects.");
+        }
+    }
+}

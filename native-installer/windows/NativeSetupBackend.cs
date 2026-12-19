@@ -72,6 +72,9 @@ namespace ZeroSetup
             runtime.ApproveGitDownload = () => DependencyConsent.EnsureGit(dataRoot, ApproveGitDownload);
 #endif
             await runtime.Prepare(progress, cancellation);
+#if ZERO_PORTABLE_BUNDLED
+            PortableUpdates.MarkHealthy();
+#endif
         }
         public async Task Open(CancellationToken cancellation, string uri)
         {

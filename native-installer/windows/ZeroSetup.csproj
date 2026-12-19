@@ -35,6 +35,12 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.cs;MainForm.cs;KitFiles.cs;Processes.cs;AutomaticSetupController.cs;NativeSetupBackend.cs;InstanceBroker.cs;WindowsRuntime.cs;WindowsRuntimeFiles.cs;WindowsRuntimeHost.cs;Distribution.cs" />
+    <Compile Include="PortableUpdates.cs" Condition="'$(ZeroDistribution)' == 'Portable' and '$(ZeroPortableEditor)' != ''" />
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute" Condition="'$(ZeroDistribution)' == 'Portable' and '$(ZeroPortableEditor)' != ''">
+      <_Parameter1>ZeroPortableVersion</_Parameter1>
+      <_Parameter2>$(ZeroPortableVersion)</_Parameter2>
+    </AssemblyAttribute>
+    <EmbeddedResource Include="../../release/windows-updater.json" LogicalName="PortableUpdater.json" Condition="'$(ZeroDistribution)' == 'Portable' and '$(ZeroPortableEditor)' != ''" />
     <Compile Include="TrustedUpdateSource.cs;UpdateCoordinator.cs" Condition="'$(ZeroDistribution)' != 'StoreFeasibility' and '$(ZeroDistribution)' != 'Store' and '$(ZeroDistribution)' != 'Portable'" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Drawing" />
@@ -52,6 +58,7 @@
     <EmbeddedResource Include="$(ZeroUpdaterConfig)" LogicalName="WindowsUpdater.json" Condition="'$(ZeroDistribution)' != 'StoreFeasibility' and '$(ZeroDistribution)' != 'Store' and '$(ZeroDistribution)' != 'Portable' and Exists('$(ZeroUpdaterConfig)')" />
   </ItemGroup>
   <Target Name="RequireKit" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(ZeroDistribution)' == 'Portable' and '$(ZeroPortableEditor)' != '' and '$(ZeroPortableVersion)' == ''" Text="Pass /p:ZeroPortableVersion=current-release-version" />
     <Error Condition="!Exists('$(ZeroIcon)')" Text="Pass /p:ZeroIcon=/absolute/path/to/generated/Zero.ico" />
     <Error Condition="!Exists('$(ZeroKitZip)')" Text="Pass /p:ZeroKitZip=/absolute/path/to/zero-bootstrap.zip" />
     <Error Condition="'$(ZeroDistribution)' != 'StoreFeasibility' and '$(ZeroDistribution)' != 'Store' and '$(ZeroDistribution)' != 'Portable' and !Exists('$(ZeroUpdaterConfig)')" Text="Pass /p:ZeroUpdaterConfig=/absolute/path/to/verified-windows-updater.json" />
