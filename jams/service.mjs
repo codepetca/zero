@@ -648,9 +648,10 @@ export function createJamService({store,verifySource,verifyRepository,pagesBindi
       hostingAccess={accountId:actor.id,canCreate};
     }
     const events=[],proposals=[],hosted=[],canMaintain=!!actor&&maintainers.has(actor.id);
-    if(directory&&store.directory){
+    // Only the participant limit varies in the certified directory.
+    if(directory&&store.directory&&Object.keys(bound).every(key=>key==='participants'||bound[key]===LIMITS[key])){
       const model=await scope.run(()=>store.directory({signal:scope.signal,participants:bound.participants,anonymous:!actor}));
-      if(model){
+      if(model?.data){
         const time=currentTime(now);
         if(time<0||time<model.data.unboundUntil)discoveryUnavailable();
         return taggedProjection(currentDirectory(model.data,time,bound.participants,canMaintain,hostingAccess),model.revision);

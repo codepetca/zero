@@ -81,12 +81,15 @@ test('staging SQL ignores hostile search-path domain and comparison operators',{
     GRANT USAGE ON SCHEMA zerojams_production_private TO zerojams_production_runtime;
     GRANT SELECT,UPDATE(generation,document) ON zerojams_production_private.registry TO zerojams_production_runtime;
     RESET ROLE;`);
-  await admin.query(await readFile(new URL('../production/read-models.sql',import.meta.url),'utf8'));
+  // PG14 does not support PG18 membership options. The PG18 integration
+  // fixture separately exercises the entire grant and revocation sequence.
+  const migration=await readFile(new URL('../production/read-models.sql',import.meta.url),'utf8');
+  await admin.query(migration.replace(/^(?:GRANT|REVOKE) zerojams_production_owner .*$/gm,''));
   await admin.query('INSERT INTO zerojams_production_private.registry (singleton,epoch,generation,document) VALUES (1,$1,0,$2::pg_catalog.jsonb)',['c'.repeat(24),JSON.stringify({events:{},settlements:{schema:1,operations:{}}})]);
   const pool=connect('zerojams_production_runtime','zero_hostile,pg_catalog');
   const cold=()=>createPostgresJamStore({pool,target:'production',models:createReadModels('fixture',100)});
   const writer=cold();
-  assert.equal(await writer.visibilityModel(),null);
+  assert.equal((await writer.visibilityModel()).data,null);
   await writer.rebuild();
   assert.deepEqual((await cold().visibilityModel()).data,[]);
   const f=fixture();
@@ -106,12 +109,12 @@ test('staging SQL ignores hostile search-path domain and comparison operators',{
   t.diagnostic(JSON.stringify(sizes));
   assert.ok(sizes.visibility_bytes<sizes.directory_bytes&&sizes.directory_bytes<sizes.full_bytes);
   await admin.query("UPDATE zerojams_production_private.registry SET read_models=jsonb_set(read_models,'{visibility,body}','\"[]\"')");
-  assert.equal(await cold().visibilityModel(),null);
+  assert.equal((await cold().visibilityModel()).data,null);
   await writer.rebuild();
   assert.deepEqual((await cold().visibilityModel()).data[0].held,['202']);
   await admin.query("UPDATE zerojams_production_private.registry SET document=jsonb_set(document,'{settlements}','{}')");
-  assert.equal(await reader.visibilityModel(),null);
-  assert.equal(await reader.directory({participants:100,anonymous:true}),null);
+  assert.equal((await reader.visibilityModel()).data,null);
+  assert.equal((await reader.directory({participants:100,anonymous:true})).data,null);
   await assert.rejects(reader.snapshot(),error=>error.status===503);
 
 });

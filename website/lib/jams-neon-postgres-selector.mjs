@@ -174,7 +174,9 @@ export function createProductionPostgresAuthoritySelector({env=process.env,now=D
       try{guard();}catch{pool=undefined;void Promise.resolve().then(()=>value.end()).catch(()=>{});unavailable();}
       async function readIndex(name,options){
         guard();const result=await base[name]?.(options);guard();
-        return result?checkEpoch(result):null;
+        if(!result)return null;
+        checkEpoch(result);
+        return result.data===null?null:result;
       }
       async function snapshot(options){guard();const result=await base.snapshot(options);guard();return guardSnapshot(result);}
       async function transact(callback,options){
@@ -193,6 +195,7 @@ export function createProductionPostgresAuthoritySelector({env=process.env,now=D
         guard();return result;
       }
       return Object.freeze({snapshot,transact,
+        validated:()=>readIndex('validated'),
         visibilityModel:options=>readIndex('visibilityModel',options),
         directory:options=>readIndex('directory',options),
         async compareAndSwap(id,expected,state,update={}){return transact(tx=>tx.compareAndSwap(id,expected,state,update),{signal:update.signal});}});
@@ -220,7 +223,7 @@ export function createProductionPostgresAuthoritySelector({env=process.env,now=D
       try{
         if(!options||typeof options!=='object'||Array.isArray(options)||Object.keys(options).some(key=>key!=='sourceToken'))unavailable();
         const {sourceToken}=options;if(sourceToken!==undefined&&(typeof sourceToken!=='string'||!/^[\x21-\x7e]{10,1024}$/.test(sourceToken)))unavailable();
-        guard();const store=await makeStore();await checkIdentity();if(!await store.visibilityModel())await store.snapshot();guard();
+        guard();const store=await makeStore();await checkIdentity();if(!await store.validated())await store.snapshot();guard();
         const authority=compose(store,sourceToken);
         const service=Object.freeze(Object.fromEntries(Object.entries(authority.service).map(([name,method])=>[name,async(...args)=>{
           try{guard();await checkIdentity();guard();const result=await method(...args);guard();return result;}

@@ -54,7 +54,8 @@ export function createJamHubVisibilityReader(options={}) {
     if(!isJamHubVisibilityEnforced({env}))return null;
     const deadline=createHubRequestDeadline({budgetMs:totalTimeoutMs,signal});
     try {
-      const model=injected&&reader.visibilityModel?await deadline.run(signal=>reader.visibilityModel({signal})):null;
+      const observation=injected&&reader.visibilityModel?await deadline.run(signal=>reader.visibilityModel({signal})):null;
+      const model=observation?.data?observation:null;
       const snapshot=model??await deadline.run(signal=>reader.snapshot({signal}));
       if(hostedPreview(env)||!isJamHubVisibilityEnforced({env}))unavailable();
       if(injected&&!model)validateSettlements(snapshot?.settlements);

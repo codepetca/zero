@@ -1,10 +1,12 @@
 // Server-only, disposable indexes. Bump the version whenever validation,
 // visibility rules, pilot limits or directory fields change.
+import {gzipSync,gunzipSync} from 'node:zlib';
 import {createHmac,timingSafeEqual} from 'node:crypto';
 import {LIMITS,validateState,validateSettlements} from './schema.mjs';
 import {visibilityRule} from './project-visibility.mjs';
 import {directoryInputs} from './service.mjs';
 
+const maxBytes=16_000_000;
 const version='zero-jams/read-models/v1';
 const fingerprint=/^[0-9a-f]{64}$/;
 export const modelSelect=`WITH source AS MATERIALIZED (SELECT epoch,generation,read_models,
@@ -29,7 +31,8 @@ export function createReadModels(secret,participants){
     if(!fingerprint.test(row.fingerprint))throw Error('Invalid registry fingerprint');
     const states=Object.keys(row.document.events).sort().map(id=>row.document.events[id]);
     const visibility=states.map(visibilityRule);
-    const data={visibility};
+    // Admission only needs proof that this document passed store validation.
+    const data={validated:true,visibility};
     // The hosted directory has stricter pilot limits than the Hub reader.
     // Omit it if full discovery would have rejected the state.
     const limits={...LIMITS,participants};
@@ -41,16 +44,26 @@ export function createReadModels(secret,participants){
       data['directory'+participants]=directory;
       data['public'+participants]={events:directory.events,unboundUntil};
     }catch{/* Keep full validation on the fallback path. */}
-    return Object.fromEntries(Object.entries(data).map(([kind,value])=>{
-      const body=JSON.stringify(value);
-      return [kind,{body,tag:tag(kind,row,body).toString('hex')}];
-    }));
+    const models={};
+    for(const [kind,value] of Object.entries(data)){
+      const json=JSON.stringify(value),size=Buffer.byteLength(json);
+      if(size>maxBytes)continue;
+      // Descriptions repeat in the approved revision history. Compress
+      // larger indexes once on write, never on a warm hit.
+      const body=size<512?json:'gz:'+gzipSync(json,{level:3}).toString('base64');
+      models[kind]={body,tag:tag(kind,row,body).toString('hex')};
+    }
+    return models;
   }
   function read(kind,row){
     const {body,tag:mac}=row.model??{};
     if(typeof body!=='string'||typeof mac!=='string'||!fingerprint.test(mac)||
       !timingSafeEqual(tag(kind,row,body),Buffer.from(mac,'hex')))return null;
-    return JSON.parse(body);
+    // Authenticate before decompressing. Never expand an untrusted body.
+    const json=body.startsWith('gz:')
+      ?gunzipSync(Buffer.from(body.slice(3),'base64'),{maxOutputLength:maxBytes}).toString('utf8')
+      :body;
+    return JSON.parse(json);
   }
   return {build,read};
 }

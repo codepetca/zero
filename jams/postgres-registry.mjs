@@ -121,14 +121,16 @@ export function createPostgresJamStore({pool,target='local',models,maxEvents=LIM
   };
   // One private validated body per production store. Never cache visibility,
   // caller-owned snapshots or a successful read across a database failure.
-  if(models&&target!=='production')unavailable();
+  if(models&&(target!=='production'||maxEvents!==LIMITS.events))unavailable();
   let cached;
   const indexes=new Map();
   function indexed(rows,kind,candidate){
     const {epoch,generation}=headerOf(rows),row=rows[0];
     if(typeof row.fingerprint!=='string'||!/^[a-f0-9]{64}$/.test(row.fingerprint))unavailable();
     const data=candidate?.fingerprint===row.fingerprint?candidate.data:models.read(kind,row);
-    if(!data)return null;
+    // Preserve the epoch even on a miss. The selector must reject a
+    // mismatched database before another connection can supply a fallback.
+    if(!data)return {revision:revision(epoch,generation),data:null};
     indexes.set(kind,{fingerprint:row.fingerprint,data});
     return {revision:revision(epoch,generation),data:clone(data)};
   }
@@ -260,6 +262,7 @@ export function createPostgresJamStore({pool,target='local',models,maxEvents=LIM
     }finally{clearTimeout(timer);signal?.removeEventListener('abort',onAbort);}
   }
   return {snapshot,...(models?{
+    validated:options=>readSnapshot(options,'validated'),
     visibilityModel:options=>readSnapshot(options,'visibility'),
     directory:({signal,participants,anonymous})=>readSnapshot({signal},(anonymous?'public':'directory')+participants),
     rebuild:()=>transact(()=>{}, {},true)
