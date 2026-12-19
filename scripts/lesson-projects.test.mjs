@@ -44,8 +44,13 @@ test('four tutorial scaffolds omit solutions and own-project remains an original
   }
 });
 test('published scaffolds match their verified file inventories',()=>{
-  const expected={greeting:'7fa338d0e0058ff8213113925b6b1bbce1705e364740b7e94957b655e1f66457',study:'cbf949c5a7f031648e7dda3f92ea444578198d6ea4d8eeaf76e90e434947d85e',game:'7d36c0e63411f89070f2a19bcc0d1ed6d499edaeab8e26031542c09e17491b95'};
-  for(const project of bundle.projects.filter(project=>project.id!=='pet')) {
+  const expected={
+    greeting:'c051a7291320974dadadeae956c61d8d6ed07dbd397ea603ade655b9c5139eee',
+    study:'2168dd4d1ee2a54eb01f2a31e0fcf6c67a9537900060519fc0f28390ca29b24a',
+    game:'14ed299c019bad2069ff4fefc4bc2c677a1032af5a343b07a3be2345f4e2ebf7',
+    pet:'da4006653604ba1bafd3171074d26294ce6f78ca9c727a93ff62e88850f65165'
+  };
+  for(const project of bundle.projects) {
     assert.equal(createHash('sha256').update(JSON.stringify(project.files)).digest('hex'),expected[project.id],project.id);
     assert.doesNotThrow(()=>readiness.assertTutorialTemplateReady(lessonModule.validateBundle(bundle).find(item=>item.id===project.id)));
   }
