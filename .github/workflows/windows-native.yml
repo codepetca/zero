@@ -255,6 +255,12 @@ jobs:
             npm run package
             npm run verify:kit
           }
+      - name: Verify signed Portable component staging and failure handling
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet build native-installer/windows/tests/PortableUpdaterHarness.csproj -c Release -o .verification/portable-unit -p:NuGetAudit=false -p:BaseIntermediateOutputPath="$env:RUNNER_TEMP/portable-unit-obj/"
+          & ./.verification/portable-unit/PortableUpdaterHarness.exe
       - name: Prepare the exact promoted ZIP or build a new candidate
         shell: pwsh
         env:
