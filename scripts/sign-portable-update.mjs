@@ -12,6 +12,9 @@ assert.ok(key && process.argv.length === 7, 'Expected complete.zip manifest.json
 const json = path => JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''));
 const bundle = json(manifest);
 const test = json(proof);
+const git = (...args) => execFileSync('git', args, {cwd:root, encoding:'utf8'}).trim();
+assert.equal(git('status', '--porcelain'), '', 'Use a clean reviewed release checkout');
+assert.equal(git('rev-parse', 'HEAD'), bundle.sourceRevision, 'Bundle is from a different revision');
 assert.equal(bundle.kitVersion, json(join(root, 'extension/package.json')).version);
 assert.equal(bundle.kitSourceRevision, bundle.sourceRevision);
 assert.match(bundle.sourceRevision, /^[0-9a-f]{40}$/);

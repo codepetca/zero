@@ -67,6 +67,17 @@ namespace ZeroSetup {
             string disable = Path.Combine(root,"DisableUpdates"); File.WriteAllText(disable,"");
             Require(!PortableUpdates.TryLaunchCached(new string[0]), "DisableUpdates did not prevent handoff.");
             File.Delete(disable);
+            string pending = Path.Combine(target, ".launch-pending");
+            File.WriteAllText(pending, "");
+            Require(!PortableUpdates.TryLaunchCached(new string[0]), "An interrupted first launch must fall back to the original.");
+            File.Delete(pending);
+            string node = Path.Combine(target, "tools", "node", "node.exe");
+            string originalNode = Path.Combine(root, "tools", "node", "node.exe");
+            string originalHash = WindowsRuntimeArchive.Hash(originalNode);
+            File.WriteAllText(node, "damaged");
+            Require(WindowsRuntimeArchive.Hash(originalNode) == originalHash, "Cache aliases the original.");
+            Require(!PortableUpdates.TryLaunchCached(new string[0]), "A damaged runtime must block handoff.");
+            File.Copy(originalNode, node, true);
             Require(PortableUpdates.TryLaunchCached(new string[0]), "Verified cached handoff failed.");
             File.WriteAllText(args[3],new JObject {
                 ["status"]="passed", ["updatedRoot"]=target, ["fromVersion"]="0.0.0", ["toVersion"]=version,

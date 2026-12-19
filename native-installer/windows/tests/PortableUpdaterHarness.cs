@@ -35,6 +35,14 @@ internal static class PortableUpdaterHarness {
                 foreach (string name in PortableUpdates.Names) Assert(PortableUpdates.Tree(updated,name,CancellationToken.None)==(string)PortableUpdates.Component(descriptor,name)["tree"],"prepared tree "+name);
                 Assert(PortableUpdates.OriginalRoot(updated)==root,"recursion root");
                 Assert(PortableUpdates.Candidates(versions,new Version(0,5,106)).Single()==updated,"selection");
+                string cachedTool = Path.Combine(updated, "tools", "node", "tool.exe");
+                File.WriteAllText(cachedTool, "corrupt");
+                Reject(() => PortableUpdates.VerifyInstallation(updated, descriptor, CancellationToken.None), "cached runtime mutation");
+                Assert(File.ReadAllText(Path.Combine(root, "tools", "node", "tool.exe")) == "node", "original changed with cache");
+                File.WriteAllText(cachedTool, "node");
+                PortableUpdates.VerifyInstallation(updated, descriptor, CancellationToken.None);
+                for (int i=0; i<110; i++) Directory.CreateDirectory(Path.Combine(versions,"0.4."+i));
+                Assert(PortableUpdates.Candidates(versions, new Version(0,0,0)).First()==updated, "latest after 100 versions");
                 File.WriteAllText(Path.Combine(updated,"Zero.exe"),"corrupt"); Assert(PortableUpdates.Tree(updated,"app",CancellationToken.None)!=(string)PortableUpdates.Component(descriptor,"app")["tree"],"cache mutation detected");
             }
             Assert(!PortableUpdates.Belongs("tools/jdk/file","app"),"boundary"); Assert(!PortableUpdates.Belongs("tools/node/file","jdk"),"component boundary");

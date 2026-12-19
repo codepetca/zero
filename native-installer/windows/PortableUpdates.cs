@@ -82,7 +82,7 @@ namespace ZeroSetup
                 string versionRoot = Path.Combine(root, Cache, "versions");
                 WindowsRuntimeFolders.Check(versionRoot);
                 if (!Directory.Exists(versionRoot)) return false;
-                using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8)))
+                using (var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3)))
                 using (var folders = new WindowsRuntimeFolders()) {
                     folders.Ensure(root);
                     foreach (string candidate in Candidates(versionRoot, CurrentVersion())) {
@@ -92,19 +92,14 @@ namespace ZeroSetup
                             if (File.Exists(pending) && !File.Exists(Path.Combine(candidate, ".launch-healthy"))) continue;
                             JObject descriptor = VerifyEnvelope(ReadSmall(Path.Combine(candidate, EnvelopeFile)), PublicKey());
                             if ((string)descriptor["version"] != Path.GetFileName(candidate)) continue;
-                            VerifyTree(candidate, "app", Component(descriptor, "app"), deadline.Token);
-                            foreach (string name in Names.Where(n => n != "app")) {
-                                string componentPath = Path.Combine(candidate, "tools", name == "java" ? "java.vsix" : name);
-                                WindowsRuntimeFolders.Check(componentPath);
-                                if (!File.Exists(componentPath) && !Directory.Exists(componentPath)) throw new IOException("Missing cached tools.");
-                            }
+                            VerifyInstallation(candidate, descriptor, deadline.Token);
                             string exe = Path.Combine(candidate, "Zero.exe");
                             WindowsRuntimeFolders.Check(exe);
                             using (var held = new FileStream(exe, FileMode.Open, FileAccess.Read, FileShare.Read)) {
                                 // All public arguments were already validated by InstanceBroker.Parse.
-                                Process process;
-                                try { process = Process.Start(new ProcessStartInfo(exe, String.Join(" ", args.Select(Quote))) { UseShellExecute = false, WorkingDirectory = candidate }); }
-                                catch { throw; }
+                                var process = Process.Start(new ProcessStartInfo(exe, String.Join(" ", args.Select(Quote))) {
+                                    UseShellExecute = false, WorkingDirectory = candidate
+                                });
                                 if (process == null) continue;
                                 process.Dispose(); return true;
                             }
@@ -171,7 +166,7 @@ namespace ZeroSetup
         }
         internal static IEnumerable<string> Candidates(string versions, Version minimum)
         {
-            return Directory.EnumerateDirectories(versions).Take(100).Where(p => ValidVersion(Path.GetFileName(p)) && Version.Parse(Path.GetFileName(p)) > minimum)
+            return Directory.EnumerateDirectories(versions).Where(p => ValidVersion(Path.GetFileName(p)) && Version.Parse(Path.GetFileName(p)) > minimum)
                 .OrderByDescending(p => Version.Parse(Path.GetFileName(p))).Take(5).ToArray();
         }
         internal static async Task Prepare(string root, string versions, JObject descriptor, byte[] envelope, HttpClient http, CancellationToken token)
@@ -186,7 +181,7 @@ namespace ZeroSetup
                         bool reused = false;
                         // Signed tree identifies unchanged content even for the original release,
                         // which predates the update descriptor. No network for matching tools.
-                        foreach (string source in new[] { root }.Concat(Candidates(versions, new Version(0, 0, 0)))) {
+                        foreach (string source in Candidates(versions, new Version(0, 0, 0)).Concat(new[] { root })) {
                             try { VerifyTree(source, name, component, token); }
                             catch (OperationCanceledException) { throw; }
                             catch (IOException) { continue; }
@@ -194,11 +189,14 @@ namespace ZeroSetup
                             foreach (string file in Files(source, name)) {
                                 string relative = Relative(source, file), destination = Path.Combine(stage, relative.Replace('/', Path.DirectorySeparatorChar));
                                 folders.Ensure(Path.GetDirectoryName(file)); folders.Ensure(Path.GetDirectoryName(destination)); WindowsRuntimeFolders.Check(file); WindowsRuntimeFolders.Check(destination);
-                                if (name != "app" && Path.DirectorySeparatorChar == '\\') {
-                                    if (!CreateHardLink(destination, file, IntPtr.Zero)) throw new IOException("Cannot reuse Portable tools safely.");
-                                } else File.Copy(file, destination, false);
+                                // Never alias the original offline installation. Cached versions
+                                // can share verified tools, with a copy fallback off NTFS.
+                                bool linked = source != root && name != "app" && Path.DirectorySeparatorChar == '\\' &&
+                                    CreateHardLink(destination, file, IntPtr.Zero);
+                                if (!linked) File.Copy(file, destination, false);
                             }
-                            VerifyTree(stage, name, component, token); reused = true; break;
+                            reused = true;
+                            break;
                         }
                         if (!reused) {
                             string zipPath = Path.Combine(stage, ".download.zip");
@@ -208,10 +206,9 @@ namespace ZeroSetup
                             if (WindowsRuntimeArchive.Hash(zipPath, token) != (string)component["sha256"]) throw new CryptographicException("Portable update ZIP hash mismatch.");
                             ValidateZip(zipPath, name);
                             WindowsRuntimeArchive.Extract(zipPath, stage, token); File.Delete(zipPath);
-                            VerifyTree(stage, name, component, token);
                         }
                     }
-                    foreach (string name in Names) VerifyTree(stage, name, Component(descriptor, name), token);
+                    VerifyInstallation(stage, descriptor, token);
                     if (!File.Exists(Path.Combine(stage, "Zero.exe"))) throw new IOException("Portable update launcher missing.");
                     File.WriteAllBytes(Path.Combine(stage, EnvelopeFile), envelope);
                     token.ThrowIfCancellationRequested();
@@ -261,14 +258,32 @@ namespace ZeroSetup
         {
             var files = Files(root, name).OrderBy(file => Relative(root, file), StringComparer.Ordinal).ToArray();
             if (files.Length == 0 || files.Length > 100000) throw new IOException("Invalid component file count.");
-            using (var sha = SHA256.Create()) {
+            using (var sha = SHA256.Create())
+            using (SHA256 content = Path.DirectorySeparatorChar == '\\' ? (SHA256)new SHA256Cng() : SHA256.Create()) {
+                var buffer = new byte[128 * 1024];
                 foreach (string file in files) {
                     token.ThrowIfCancellationRequested();
-                    byte[] line = Encoding.UTF8.GetBytes(WindowsRuntimeArchive.Hash(file, token) + "  " + Relative(root, file) + "\n");
+                    WindowsRuntimeFolders.Check(file);
+                    using (var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan)) {
+                        content.Initialize();
+                        int count;
+                        while ((count = input.Read(buffer, 0, buffer.Length)) > 0) {
+                            token.ThrowIfCancellationRequested();
+                            content.TransformBlock(buffer, 0, count, buffer, 0);
+                        }
+                        content.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+                    }
+                    byte[] line = Encoding.UTF8.GetBytes(Hex(content.Hash) + "  " + Relative(root, file) + "\n");
                     sha.TransformBlock(line, 0, line.Length, line, 0);
                 }
                 sha.TransformFinalBlock(new byte[0], 0, 0); return Hex(sha.Hash);
             }
+        }
+        // Validate all executable content again on handoff. Version markers
+        // alone cannot detect a changed runtime or editor extension.
+        internal static void VerifyInstallation(string root, JObject descriptor, CancellationToken token)
+        {
+            foreach (string name in Names) VerifyTree(root, name, Component(descriptor, name), token);
         }
         private static void VerifyTree(string root, string name, JObject component, CancellationToken token)
         { if (Tree(root, name, token) != (string)component["tree"]) throw new CryptographicException("Portable component content differs from its signed descriptor."); }
