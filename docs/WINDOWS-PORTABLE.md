@@ -103,6 +103,9 @@ and start the original **Zero.exe** again to use a prepared update.
 Keep the original folder, including **tools**, in place. A regular update
 downloads the app only. Java, Git, Node.js, VSCodium and Java language
 support download separately when their contents change.
+The first update needs room for a second copy of the tools. Later versions
+can share unchanged cached files on supported disks. Zero keeps earlier
+versions for recovery and checks the cached files before starting them.
 
 For managed deployments, keep the installation read-only or place an empty
 file named **DisableUpdates** beside the original **Zero.exe**. The small

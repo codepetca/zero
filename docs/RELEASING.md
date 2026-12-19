@@ -444,7 +444,8 @@ and Node 22 on the signing Mac to create a separate update release.
 
 1. Run `node scripts/sign-portable-update.mjs complete.zip portable-bundle-candidate.json report.json NEW_DIRECTORY PRIVATE_KEY_PATH`.
    Use the Windows update signing key described in [Windows signing](WINDOWS-SIGNING.md).
-   Keep the private key on the Mac. The signer checks the measured bundle,
+   Use a clean checkout at the exact candidate commit. Keep the private key
+   on the Mac. The signer checks the measured bundle,
    version, source and Windows trial receipt before splitting the files.
 2. Use the exact reviewed source as the target of the GitHub prerelease
    `windows-portable-update-v<version>`. Publish the six versioned component
@@ -452,7 +453,7 @@ and Node 22 on the signing Mac to create a separate update release.
    third-party source archives in the notes. Verify every public download
    against its signed size and SHA-256. Never replace a published asset.
 3. Run the incremental Windows trial on the same bundle and signed files
-   before advertising the update. Record the component requests, version,
+   with `scripts/test-portable-incremental.ps1 -Bundle PATH -UpdateDirectory SIGNED_FILES -OutputDirectory NEW_DIRECTORY` on a disposable hosted Windows runner before advertising the update. Record the component requests, version,
    launch and reopen results. Check the app-only case when tools are unchanged.
 4. Promote that exact signed file to `website/public/updates/portable/stable.json`
    in the reviewed download metadata PR. Verify the public response matches
