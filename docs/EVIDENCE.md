@@ -1,3 +1,18 @@
+# WebFX backup mirror — 2026-12-19
+
+[PR #522](https://github.com/codepetca/zero/pull/522) prepares Zero 0.5.106.
+A simulated Drawing Pad outage retrieved all 37 original source archives
+from the static backup directory using the pinned SHA-256 values. Six focused
+download tests passed. The saved exporter, README and builder manifest change.
+Existing projects can use **Update Browser Tools** to gain the fallback.
+The public starter and four tutorial archives matched their generated files.
+
+Independent source review by Terra at medium effort found no blockers in
+e5c470415..89f0ba7a2. Sol at high effort reviewed the version and standing
+publication instructions through 35ba2ccbc. The coordinator checked the
+template manifest changes against the verified tutorial records. The release
+ledger tracks actual distribution separately.
+
 # Browser keyboard publishing and cold exports — 2026-12-09
 
 Zero 0.5.103 includes the reviewed keyboard mapping for L and other supported
