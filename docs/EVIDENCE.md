@@ -15727,3 +15727,17 @@ deletion checks for listing opens. The final reviewed correction had no
 remaining blocker. The registry and listings use separate transactions, so
 physical slot cleanup can follow the public deletion. Hosted activation and
 verification remain pending.
+
+## Zero Jams registry transfer, 2026-12-18
+
+[PR 516](https://github.com/codepetca/zero/pull/516) changes production snapshot
+reads only. Independent correctness/security (GPT-6.3 Astra high) and
+compatibility (GPT-6.1 Terra medium) reviews of d49f8f72a..352d0bdae found
+no blockers. All 54 focused tests passed with disposable local PostgreSQL 14
+clusters, including restricted production grants, staging, concurrent reads,
+same-generation corruption, local transactions, selector and Hub route tests.
+Read-only Neon SQL checks measured 181,114 document bytes on a miss and zero
+on a match, excluding metadata and protocol overhead. This measures the
+query, not deployment-wide savings. Cold starts and writes still cost a full
+body. No plan, permissions or schema changes. See the PR for final checks
+and GitHub deployments for the merged revision.
