@@ -116,12 +116,14 @@ folder. Older launchers need a one-time upgrade to get automatic updates.
 ### Moving from Complete 0.5.106
 
 Close Zero. If you have an unchanged personal copy of Complete 0.5.106,
-[download the 0.5.107 app ZIP](https://github.com/codepetca/zero/releases/download/windows-portable-update-v0.5.107/Zero-0.5.107-app.zip)
+[download the 0.5.108 app ZIP](https://github.com/codepetca/zero/releases/download/windows-portable-update-v0.5.108/Zero-0.5.108-app.zip)
 and choose **Extract All** into a new, short local folder. Copy your old
 **tools** folder beside the new **Zero.exe**. Open the new **Zero.exe**
 for future launches. Keep the original folder until you have
-verified that the new copy works. For other versions, use the Complete ZIP
-once. Follow your school's instructions on managed devices.
+verified that the new copy works. If you already use Complete 0.5.107,
+reopen Zero after the background update finishes. If VSCodium wrote
+cache files into the old tools, Zero may download VSCodium once.
+For earlier versions, use the Complete ZIP once. Follow your school's instructions on managed devices.
 
 ## Troubleshooting
 

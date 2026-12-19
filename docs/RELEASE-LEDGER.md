@@ -7,12 +7,28 @@ permission to publish from this ledger.
 
 | Surface | Last verified state | What's next |
 | --- | --- | --- |
-| GitHub manual kit | Zero 0.5.107 is public. All three downloads match preparation run 50512720847. [Release](https://github.com/codepetca/zero/releases/tag/v0.5.107) | Preserve the published kit, starter, and VSIX. |
+| GitHub manual kit | Zero 0.5.108 is public. All three downloads match preparation run 50521576888. [Release](https://github.com/codepetca/zero/releases/tag/v0.5.108) | Preserve the published kit, starter, and VSIX. |
 | Website | All 37 WebFX backup URLs served the original pinned sources in a production outage simulation. [Downloads](https://zero.codepet.ca/downloads) | Verify the download links and update notices after each rollout. |
 | Mac installer | The signed and stapled 0.5.107 DMG and both Git source archives match the seal. [Release](https://github.com/codepetca/zero/releases/tag/setup-v0.5.107) | Preserve the published DMG and source archives. |
 | Windows Store | Zero Studio 1.5.107.0 x64 is public. A clean hosted Windows runner installed the Store-signed package, matched the launcher to the tested candidate, and completed first run with Git. [Public install](https://github.com/codepetca/zero/actions/runs/50517476303) | Verify the deployed desktop version notice. |
-| Windows Portable | The 0.5.107 Complete and school staging ZIPs match their sealed files. [Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.107) · [Staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.107) | The school stages its preferred ZIP under its existing device policy. |
+| Windows Portable | The 0.5.108 Complete and school staging ZIPs match their sealed files. [Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.108) · [Staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.108) | The school stages its preferred ZIP under its existing device policy. |
 | Windows standalone download | [0.5.77 unsigned preview](https://github.com/codepetca/zero/releases/tag/windows-preview-v0.5.77) and its [matching manual kit](https://github.com/codepetca/zero/releases/tag/windows-manual-v0.5.77) are public. | Hosted setup and JavaFX passed. Physical and school-managed Windows devices remain untested. |
+
+## Zero 0.5.108 Portable cache correction — 2026-12-19
+
+[PR #528](https://github.com/codepetca/zero/pull/528) keeps generated VSCodium
+bytecode outside the signed tool files. [Preparation](https://github.com/codepetca/zero/actions/runs/50521576888)
+used `016ca45ed`. The [exact Windows ZIP](https://github.com/codepetca/zero/actions/runs/50521598550)
+passed cold and warm launches with Java language support and zero changes
+to the bundled tools. [Portable publication](https://github.com/codepetca/zero/actions/runs/50523901121) and manual kit verification
+used the same preparation. Mac and Microsoft Store remain on 0.5.107.
+
+The [incremental Windows test](https://github.com/codepetca/zero/actions/runs/50525652935) used the public 0.5.107 app and
+the five unchanged tools with a test launcher built from the original
+updater code. The test simulated a private installation and download
+responses on a hosted administrator account. It requested only the
+5,840,339-byte app ZIP and verified the new signed files through the
+original handoff twice. The Complete ZIP is 605,939,223 bytes.
 
 ## Zero 0.5.107 Portable and browser updates — 2026-12-19
 
