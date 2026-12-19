@@ -7,12 +7,35 @@ permission to publish from this ledger.
 
 | Surface | Last verified state | What's next |
 | --- | --- | --- |
-| GitHub manual kit | Zero 0.5.106 is public. All three downloads match preparation run 50501093382. [Release](https://github.com/codepetca/zero/releases/tag/v0.5.106) | Preserve the published kit, starter, and VSIX. |
+| GitHub manual kit | Zero 0.5.107 is public. All three downloads match preparation run 50512720847. [Release](https://github.com/codepetca/zero/releases/tag/v0.5.107) | Preserve the published kit, starter, and VSIX. |
 | Website | All 37 WebFX backup URLs served the original pinned sources in a production outage simulation. [Downloads](https://zero.codepet.ca/downloads) | Verify the download links and update notices after each rollout. |
-| Mac installer | The signed and stapled 0.5.106 DMG and both Git source archives match the seal. [Release](https://github.com/codepetca/zero/releases/tag/setup-v0.5.106) | Preserve the published DMG and source archives. |
-| Windows Store | Zero Studio 1.5.106.0 x64 is public. A clean hosted Windows runner installed the Store-signed package, matched the launcher to the tested candidate, and completed first run with Git. [Public install](https://github.com/codepetca/zero/actions/runs/50508814630) | Verify the deployed desktop version notice. |
-| Windows Portable | The 0.5.106 Complete and school staging ZIPs match their sealed files. [Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.106) · [Staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.106) | The school stages its preferred ZIP under its existing device policy. |
+| Mac installer | The signed and stapled 0.5.107 DMG and both Git source archives match the seal. [Release](https://github.com/codepetca/zero/releases/tag/setup-v0.5.107) | Preserve the published DMG and source archives. |
+| Windows Store | Zero Studio 1.5.107.0 x64 is public. A clean hosted Windows runner installed the Store-signed package, matched the launcher to the tested candidate, and completed first run with Git. [Public install](https://github.com/codepetca/zero/actions/runs/50517476303) | Verify the deployed desktop version notice. |
+| Windows Portable | The 0.5.107 Complete and school staging ZIPs match their sealed files. [Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.107) · [Staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.107) | The school stages its preferred ZIP under its existing device policy. |
 | Windows standalone download | [0.5.77 unsigned preview](https://github.com/codepetca/zero/releases/tag/windows-preview-v0.5.77) and its [matching manual kit](https://github.com/codepetca/zero/releases/tag/windows-manual-v0.5.77) are public. | Hosted setup and JavaFX passed. Physical and school-managed Windows devices remain untested. |
+
+## Zero 0.5.107 Portable and browser updates — 2026-12-19
+
+[PR #526](https://github.com/codepetca/zero/pull/526) shipped source
+`9973d327c`. [Preparation](https://github.com/codepetca/zero/actions/runs/50512720847)
+and the [exact Complete ZIP](https://github.com/codepetca/zero/actions/runs/50512746583)
+passed first launch and reopen. The [hosted publication](https://github.com/codepetca/zero/actions/runs/50515055011)
+verified both Portable ZIPs and their source files. A public starter API check
+returned HTTP 403 on that runner. The same publisher resumed locally with
+the same preparation and verified all three public manual kit downloads.
+
+The [signed update](https://github.com/codepetca/zero/releases/tag/windows-portable-update-v0.5.107)
+has six components. The [hosted Windows trial](https://github.com/codepetca/zero/actions/runs/50519270754)
+requested only the 5,840,293-byte app ZIP. It used a simulated older host,
+private-user eligibility and local download responses with the actual signed
+release files. All five tool trees match the 0.5.106 Complete ZIP.
+
+Microsoft published submission 38. The [clean Store installation](https://github.com/codepetca/zero/actions/runs/50517476303)
+verified the package identity, Store signature, executable hash against
+the [candidate](https://github.com/codepetca/zero/actions/runs/50512744501)
+and first run with Git. Two earlier installs failed the exact package check.
+Apple accepted submission `6794f942-29e7-468f-a7aa-aa1574ff9506`.
+The Mac DMG and source archives matched seal `afd0ed83c6cb`.
 
 ## Zero 0.5.106 WebFX backup — 2026-12-19
 
