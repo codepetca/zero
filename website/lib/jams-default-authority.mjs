@@ -61,20 +61,40 @@ export function createDefaultJamAuthorityManager({selectorFactory=defaultFactory
     }
     return record;
   }
+  async function select(record,env){
+    if(!record.pending)record.pending=Promise.resolve().then(()=>{
+      get(env);return (record.mode==='production'?productionSelectorFactory:record.mode==='staging'?stagingSelectorFactory:selectorFactory)({env,now,fetchImpl});
+    });
+    const selector=await record.pending;get(env);
+    if(!selector||typeof selector.authorityForRequest!=='function')unavailable();
+    return selector;
+  }
   return Object.freeze({
     // Observe/pin selection before authentication awaits. This helper runs
     // outside the HTTP error boundary, so invalid/drifted configuration stays
     // truthy and reaches the guarded resolver's503 instead of throwing here or
     // being interpreted as permission to use the Git writer.
     requested(env=process.env){try{return get(env).mode!=='git';}catch{return true;}},
+    async readVisibility({env=process.env,signal}={}){
+      try{
+        const record=get(env);
+        if(record.mode==='production'){
+          const selector=await select(record,env);get(env);
+          const result=await selector.readVisibility({signal});get(env);
+          if(!result)unavailable();
+          return result;
+        }
+        if(record.mode==='git')return null;
+        const authority=await this.authorityForRequest({env});
+        const result=await authority.visibilityReader({env,signal});
+        if(!result)unavailable();
+        return result;
+      }catch{unavailable();}
+    },
     async authorityForRequest({env=process.env,sourceToken}={}){
       try{
         const record=get(env);if(record.mode==='git')return null;
-        if(!record.pending)record.pending=Promise.resolve().then(()=>{
-          get(env);return (record.mode==='production'?productionSelectorFactory:record.mode==='staging'?stagingSelectorFactory:selectorFactory)({env,now,fetchImpl});
-        });
-        const selector=await record.pending;get(env);
-        if(!selector||typeof selector.authorityForRequest!=='function')unavailable();
+        const selector=await select(record,env);get(env);
         const authority=await selector.authorityForRequest(sourceToken===undefined?{}:{sourceToken});get(env);
         if(!authority||!authority.service||typeof authority.visibilityReader!=='function')unavailable();
         const service=Object.freeze(Object.fromEntries(Object.entries(authority.service).map(([name,value])=>[name,typeof value!=='function'?value:async(...args)=>{
@@ -112,3 +132,4 @@ export function createDefaultJamAuthorityManager({selectorFactory=defaultFactory
 const defaults=createDefaultJamAuthorityManager();
 export const localJamAuthorityRequested=env=>defaults.requested(env);
 export const readDefaultLocalJamAuthority=options=>defaults.authorityForRequest(options);
+export const readDefaultJamVisibility=options=>defaults.readVisibility(options);

@@ -100,7 +100,7 @@ for(const mode of ['local','staging'])test(`actual Next entrypoints share ${mode
   const bridge='__zeroDefaultAuthorityRouteTest';globalThis[bridge]=manager;
   // Test-only resolution hooks replace the central manager dependency, not the
   // runtime/HTTP implementations or route code. No production injection API.
-  const shim='data:text/javascript,'+encodeURIComponent(`export const localJamAuthorityRequested=e=>globalThis.${bridge}.requested(e);export const readDefaultLocalJamAuthority=o=>globalThis.${bridge}.authorityForRequest(o);`);
+  const shim='data:text/javascript,'+encodeURIComponent(`export const readDefaultJamVisibility=o=>globalThis.${bridge}.readVisibility(o);export const localJamAuthorityRequested=e=>globalThis.${bridge}.requested(e);export const readDefaultLocalJamAuthority=o=>globalThis.${bridge}.authorityForRequest(o);`);
   const hook=registerHooks({resolve(specifier,context,next){if(specifier==='./jams-default-authority.mjs'&&/\/(?:jams-runtime|jams-http|jam-hub-visibility)\.mjs$/.test(context.parentURL??''))return {url:shim,shortCircuit:true};return next(specifier,context);}});
   t.after(async()=>{hook.deregister();delete globalThis[bridge];await manager.close();globalThis.fetch=originalFetch;Date.now=originalNow;for(const key of touched){if(original[key]===undefined)delete process.env[key];else process.env[key]=original[key];}});
   compose=(await import('../lib/jams-local-authority.mjs')).createLocalJamAuthority;

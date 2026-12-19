@@ -3,7 +3,7 @@ import {projectVisibility} from '../../jams/project-visibility.mjs';
 import {validateSettlements} from '../../jams/schema.mjs';
 import {jamsPreviewAvailable} from './jams-visibility.mjs';
 import {createHubRequestDeadline} from './hub-request-deadline.mjs';
-import {readDefaultLocalJamAuthority} from './jams-default-authority.mjs';
+import {readDefaultJamVisibility} from './jams-default-authority.mjs';
 
 const unavailable = () => {throw new Error('Project visibility is unavailable.');};
 // Previews do not receive the production database credentials and cannot
@@ -76,8 +76,9 @@ export async function readJamHubVisibility(options={}) {
   if(!isJamHubVisibilityEnforced({env}))return null;
   const deadline=createHubRequestDeadline({budgetMs:15000,signal:options.signal});
   try{
-    const local=await deadline.run(()=>readDefaultLocalJamAuthority({env}));
-    return await deadline.run(signal=>local?local.visibilityReader({...options,env,signal}):readGitJamHubVisibility({...options,signal}));
+    const local=await deadline.run(signal=>readDefaultJamVisibility({env,signal}));
+    if(local!==null)return local;
+    return await deadline.run(signal=>readGitJamHubVisibility({...options,signal}));
   }catch{unavailable();}
   finally{deadline.dispose();}
 }

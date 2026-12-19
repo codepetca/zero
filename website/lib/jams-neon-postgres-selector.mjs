@@ -184,15 +184,29 @@ export function createProductionPostgresAuthoritySelector({env=process.env,now=D
     })();
     const store=await pending;guard();return store;
   }
+  function compose(store,sourceToken){
+    return (env.NODE_ENV==='production'?createHostedJamAuthority:createLocalJamAuthority)({env:facade,store,now,
+      verifySource:createGitHubSourceVerifier({token:sourceToken,fetchImpl}),verifyRepository:createGitHubRepositoryVerifier({token:sourceToken,fetchImpl}),
+      pagesBindingReader:selectJamPagesBinding({env,reader:createJamPagesRuntimeReader({env,fetchImpl,now})})??(async()=>({status:'unverified',reason:'unavailable'}))});
+  }
   return Object.freeze({
+    // A direct decision never hands out a service or a reusable authority.
+    // The visibility reader itself takes the guarded, epoch-checked snapshot.
+    async readVisibility({signal}={}){
+      try{
+        guard();const store=await makeStore();guard();
+        const authority=compose(store);
+        await checkIdentity();guard();
+        const result=await authority.visibilityReader({signal});
+        guard();return result;
+      }catch{unavailable();}
+    },
     async authorityForRequest(options={}){
       try{
         if(!options||typeof options!=='object'||Array.isArray(options)||Object.keys(options).some(key=>key!=='sourceToken'))unavailable();
         const {sourceToken}=options;if(sourceToken!==undefined&&(typeof sourceToken!=='string'||!/^[\x21-\x7e]{10,1024}$/.test(sourceToken)))unavailable();
         guard();const store=await makeStore();await checkIdentity();await store.snapshot();guard();
-        const authority=(env.NODE_ENV==='production'?createHostedJamAuthority:createLocalJamAuthority)({env:facade,store,now,
-          verifySource:createGitHubSourceVerifier({token:sourceToken,fetchImpl}),verifyRepository:createGitHubRepositoryVerifier({token:sourceToken,fetchImpl}),
-          pagesBindingReader:selectJamPagesBinding({env,reader:createJamPagesRuntimeReader({env,fetchImpl,now})})??(async()=>({status:'unverified',reason:'unavailable'}))});
+        const authority=compose(store,sourceToken);
         const service=Object.freeze(Object.fromEntries(Object.entries(authority.service).map(([name,method])=>[name,async(...args)=>{
           try{guard();await checkIdentity();guard();const result=await method(...args);guard();return result;}
           catch(error){if(error instanceof JamError&&error.status<500)throw error;unavailable();}
