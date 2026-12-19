@@ -15794,3 +15794,20 @@ its committed file modes, blobs and new scaffold digest after publication
 inventory and README changed. Existing student projects can apply **Update
 Browser Tools** with the new editor. The source PR includes the release
 identifiers and the updated public template records.
+
+## Zero 0.5.107 automatic updates
+
+PR #526, a84be8c80 through 9973d327c. Sol high compatibility and Astra high
+security reviews covered the browser allowlist, backups, Portable handoff,
+signatures and fallback. Targeted review confirmed fixes for original file
+isolation, cached tree validation, exact signing revision, failed launches,
+shared setup preservation and the Store test builds. The release workflow
+comparison found only the expected version and receipt changes in existing
+helpers. Effective model, timing and token totals were unavailable.
+
+All 12 PR checks passed. Local checks included 121 extension and workflow
+tests, 21 updater assertions, two component tests and the Windows harnesses
+under Mono. The student browser tool payload was unchanged. The Windows
+trial used a simulated older launcher and offline transport. See the
+[release ledger](RELEASE-LEDGER.md) for signed delivery evidence. No
+physical school PC, school policy or live future-version update was tested.
