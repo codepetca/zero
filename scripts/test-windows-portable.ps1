@@ -90,7 +90,15 @@ function Test-LanguageServer([datetime]$Since) {
     Set-Content -LiteralPath $file -Encoding Ascii -Value 'class PortableLanguageServerProbe {}'
     $arguments = @('--user-data-dir', $profile, '--extensions-dir', $extensions, '--shared-data-dir', $sharedData,
         '--reuse-window', $file) | ForEach-Object { Quote-Argument $_ }
-    Start-Process -FilePath $editor -ArgumentList ($arguments -join ' ')
+    # This probe starts VSCodium directly. Apply the launcher's cache policy
+    # only to this extra process, leaving both Zero launches unmodified.
+    $probe = New-Object Diagnostics.ProcessStartInfo
+    $probe.FileName = $editor
+    $probe.Arguments = $arguments -join ' '
+    $probe.UseShellExecute = $false
+    $probe.EnvironmentVariables['NODE_DISABLE_COMPILE_CACHE'] = '1'
+    $probe.EnvironmentVariables['VSCODE_NODE_COMPILE_CACHE_ROOT'] = Join-Path $profile 'node-compile-cache'
+    [Diagnostics.Process]::Start($probe).Dispose()
     $bundledJava = Join-Path $tools 'jdk\bin\java.exe'
     Wait-For {
         @(Get-CimInstance Win32_Process -Filter "Name='java.exe'" | Where-Object {
@@ -107,6 +115,8 @@ function Installed-Extensions {
     $info.UseShellExecute = $false; $info.CreateNoWindow = $true
     $info.RedirectStandardOutput = $true; $info.RedirectStandardError = $true
     $info.EnvironmentVariables['ELECTRON_RUN_AS_NODE'] = '1'
+    $info.EnvironmentVariables['NODE_DISABLE_COMPILE_CACHE'] = '1'
+    $info.EnvironmentVariables['VSCODE_NODE_COMPILE_CACHE_ROOT'] = Join-Path $profile 'node-compile-cache'
     $p = New-Object Diagnostics.Process; $p.StartInfo = $info
     try {
         if (-not $p.Start()) { throw 'Could not start bundled editor CLI.' }
@@ -195,13 +205,11 @@ try {
     if (Compare-Object $manifests @(Manifest-Inventory)) { throw 'Extension manifests changed during warm launch.' }
     $stage = 'warm-java-language-server'
     Test-LanguageServer $warmStarted
-    # VSCodium writes disposable Node bytecode caches as extensions activate.
-    # Allow only newly generated cache entries. Every original file must
-    # retain its hash, and any other additions still fail the trial.
-    $nodeCache = '^vscodium\\resources\\app\\node-compile-cache\\(?:main|extension-host)\\v[0-9.]+-x64-[a-f0-9]{8}\\[a-f0-9]{8}:[a-f0-9]{64}$'
-    $toolChanges = @(Compare-Object $beforeTools @(Tool-Inventory) |
-        Where-Object { $_.SideIndicator -ne '=>' -or $_.InputObject -notmatch $nodeCache })
-    if ($toolChanges.Count -gt 0) { throw 'Bundled tool inventory changed during trial.' }
+    $toolChanges = @(Compare-Object $beforeTools @(Tool-Inventory))
+    if ($toolChanges.Count -gt 0) {
+        $toolChanges | Select-Object -First 10 | ConvertTo-Json | Write-Host
+        throw 'Bundled tool inventory changed during trial.'
+    }
     $report.warm = 'passed'; $report.status = 'passed'; $stage = 'passed'
 } catch {
     $message = $_.Exception.Message
