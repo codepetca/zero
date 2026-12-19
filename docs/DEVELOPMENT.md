@@ -1,8 +1,9 @@
 # Development
 
 Canonical repository: `https://github.com/codepetca/zero`, integration branch `main`.
-Publish through a reviewed feature PR only with user authorization. Never deploy,
-push, publish or change account credentials without explicit authorization.
+Follow the standing Zero publication authorization in `AGENTS.md`. Use a
+reviewed feature PR and pass the applicable checks before merging. Keep
+credentials and access unchanged unless separately authorized.
 There is no required external service or private environment file for local app
 work. Keep one writer per component and inspect changes before integration.
 Follow [AI workflow](AI-WORKFLOW.md) for delegation/review and recovery.
