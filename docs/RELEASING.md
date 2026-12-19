@@ -434,3 +434,33 @@ Download and verify each draft asset before publication and each public asset
 without authentication afterward. Promote its measured manifest to
 `release/windows-portable-bundle.json` in the reviewed metadata PR. The website
 keeps the two independent download links. Never replace an already public asset.
+
+### Portable incremental updates
+
+The Complete ZIP is the initial installation and the offline fallback.
+Keep the official kit and both existing Portable release tags unchanged.
+After the cold and warm trial of the exact Complete ZIP, use Python 3.11+
+and Node 22 on the signing Mac to create a separate update release.
+
+1. Run `node scripts/sign-portable-update.mjs complete.zip portable-bundle-candidate.json report.json NEW_DIRECTORY PRIVATE_KEY_PATH`.
+   Use the Windows update signing key described in [Windows signing](WINDOWS-SIGNING.md).
+   Use a clean checkout at the exact candidate commit. Keep the private key
+   on the Mac. The signer checks the measured bundle,
+   version, source and Windows trial receipt before splitting the files.
+2. Use the exact reviewed source as the target of the GitHub prerelease
+   `windows-portable-update-v<version>`. Publish the six versioned component
+   ZIPs and the signed `stable.json`. Link the matching Complete ZIP and its
+   third-party source archives in the notes. Verify every public download
+   against its signed size and SHA-256. Never replace a published asset.
+3. Run the incremental Windows trial on the same bundle and signed files
+   with `scripts/test-portable-incremental.ps1 -Bundle PATH -UpdateDirectory SIGNED_FILES -OutputDirectory NEW_DIRECTORY` on a disposable hosted Windows runner before advertising the update. Record the component requests, version,
+   launch and reopen results. Check the app-only case when tools are unchanged.
+4. Promote that exact signed file to `website/public/updates/portable/stable.json`
+   in the reviewed download metadata PR. Verify the public response matches
+   the signed bytes without redirects. The public website serves only this
+   static notice. GitHub Releases hosts the downloads. Neither uses Neon.
+
+Recover by publishing a corrected higher version. Keep the original launcher
+and the last working copy available. An older feed cannot roll a current
+copy back. Keep the public key and component layout compatible with the
+original launcher.

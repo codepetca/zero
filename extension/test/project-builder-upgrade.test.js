@@ -326,3 +326,37 @@ test('a linked replacement during installation is retained without writing or cl
  assert.deepEqual(await fs.readdir(external),['student.txt']);assert.equal(await fs.readFile(path.join(external,'student.txt'),'utf8'),'keep');
  assert.ok((await fs.readdir(moved)).includes('builder.json'));
 });
+
+test('only exact reviewed older profiles qualify for automatic updates',async t=>{
+ const {project}=await fixture(t);
+ const plan=await upgrade.planUpgrade({projectRoot:project,extensionPath});
+ assert.equal(plan.automaticUpdate,true);
+ const readme=path.join(project,'.zero-build/README.md');await fs.appendFile(readme,'student customization');
+ const saved=JSON.parse(await fs.readFile(path.join(project,'.zero-build/builder.json')));
+ const files=await Promise.all(saved.files.map(async file=>({path:file.path,bytes:await fs.readFile(path.join(project,'.zero-build',file.path))})));
+ await fs.writeFile(path.join(project,'.zero-build/builder.json'),JSON.stringify(format.createBuilderManifest(files),null,2)+'\n');
+ assert.equal((await upgrade.planUpgrade({projectRoot:project,extensionPath})).automaticUpdate,false);
+ await assert.rejects(upgrade.applyUpgrade(plan),/changed/);
+ assert.match(await fs.readFile(readme,'utf8'),/student customization$/);
+});
+test('custom directories added during automatic staging are preserved',async t=>{
+ const {project}=await fixture(t),plan=await upgrade.planUpgrade({projectRoot:project,extensionPath});
+ let changed=false;
+ await assert.rejects(upgrade.applyUpgrade(plan,{assertCurrent:async()=>{
+  if(!changed&&(await fs.readdir(project)).some(name=>name.startsWith('.zero-build-stage-'))){changed=true;await fs.mkdir(path.join(project,'.zero-build/student-files'));}
+ }}),/changed/);
+ assert.equal((await fs.stat(path.join(project,'.zero-build/student-files'))).isDirectory(),true);
+ assert.equal((await readSavedBuilder(project)).profileHash,plan.oldProfileHash);
+});
+
+test('an unreviewed installed destination never qualifies for automatic replacement',async t=>{
+ const {project,root}=await fixture(t),candidate=path.join(root,'extension');
+ const files=(await upgrade.loadBundledBuilder(extensionPath)).files;
+ files.find(file=>file.path==='README.md').bytes=Buffer.from('Future or unreviewed destination');
+ const manifest=format.createBuilderManifest(files.filter(file=>file.path!=='builder.json'));
+ files.find(file=>file.path==='builder.json').bytes=Buffer.from(JSON.stringify(manifest,null,2)+'\n');
+ await fs.mkdir(path.join(candidate,'media'),{recursive:true});
+ await fs.writeFile(path.join(candidate,upgrade.BUNDLED_BUILDER_PATH),JSON.stringify(files.map(file=>({path:file.path,content:file.bytes.toString('base64')}))));
+ const plan=await upgrade.planUpgrade({projectRoot:project,extensionPath:candidate});
+ assert.equal(plan.changed,true);assert.equal(plan.automaticUpdate,false);
+});

@@ -52,7 +52,7 @@ const stage = path.join(work, 'Zero Portable');
 execFileSync('dotnet', ['publish', path.join(root, 'native-installer/windows/ZeroSetup.csproj'),
   '-c', 'Release', '-o', stage, '-p:ZeroDistribution=Portable', '-p:PlatformTarget=x64',
   '-p:RuntimeIdentifier=win-x64', '-p:RestoreLockedMode=true', '-p:NuGetAudit=false',
-  ...(bundled ? [`-p:ZeroPortableEditor=${editorPin}`] : []),
+  ...(bundled ? [`-p:ZeroPortableEditor=${editorPin}`, `-p:ZeroPortableVersion=${release.kitVersion}`] : []),
   `-p:Version=${release.kitVersion}`, `-p:ZeroIcon=${icon}`, `-p:ZeroKitZip=${kitFile}`,
   `-p:BaseIntermediateOutputPath=${path.join(work, 'obj')}${path.sep}`,
   `-p:BaseOutputPath=${path.join(work, 'bin')}${path.sep}`], {cwd:root, stdio:'inherit', timeout:240000});

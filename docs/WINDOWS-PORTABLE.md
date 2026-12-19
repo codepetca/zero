@@ -93,9 +93,25 @@ universal Java editor extension. Obtain VS Code from Microsoft.
 Student settings and extensions live in `%LOCALAPPDATA%\ZeroPortableData`.
 The installation test uses the writable starter in
 `%USERPROFILE%\Zero Portable`. Save new projects in
-your usual approved workspace. This package has no launcher, editor, or
-extension auto-updates. IT can replace the staged folder when testing a newer
-approved package.
+your usual approved workspace.
+
+## Updating Portable
+
+Starting with 0.5.107, the Complete ZIP checks for signed updates in the
+background on supported private, writable local installations. Close Zero
+and start the original **Zero.exe** again to use a prepared update.
+Keep the original folder, including **tools**, in place. A regular update
+downloads the app only. Java, Git, Node.js, VSCodium and Java language
+support download separately when their contents change.
+The first update needs room for a second copy of the tools. Later versions
+can share unchanged cached files on supported disks. Zero keeps earlier
+versions for recovery and checks the cached files before starting them.
+
+For managed deployments, keep the installation read-only or place an empty
+file named **DisableUpdates** beside the original **Zero.exe**. The small
+setup ZIP remains IT-managed. IT can replace a staged folder with a tested
+copy. Follow school application rules and keep projects outside the app
+folder. Older launchers need a one-time upgrade to get automatic updates.
 
 If something is blocked, record whether it happened while starting Zero,
 opening the editor, running Java, or signing in. Use **Details** in the launcher

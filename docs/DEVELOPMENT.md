@@ -254,6 +254,21 @@ existing builder can already do the job.
   Include the updated baseline, the reason and the effect on existing projects
   in the PR. A file difference alone does not establish that an upgrade is required.
 
+Explicit trusted browser actions automatically update only exact known official
+older profiles in `extension/src/browser-tooling-profiles.json`. The list records
+the complete profile digest (including manifest bytes), release source revision
+and installed/tutorial variant, with an exact installed destination digest.
+When intentionally changing the bundled tools, regenerate that destination digest
+and review the previous official profile for inclusion; editor-only releases need
+no list change. Unknown target bundles retain the explicit update choice.
+It was reproduced with each source revision's `projectBuilderFilesSync`, plus
+that revision's `teaching/published-builder` overlay and regenerated manifest for
+tutorials. Add a profile only after checking its official source; a project-owned
+manifest alone is not proof. Unknown empty directories also prevent automatic
+replacement. The updater keeps its existing backup, trust, saved-buffer,
+cancellation, recovery and Git-lock checks. Updating tools does not commit or
+upload them: Publish still requires its ordinary review and exact commit inputs.
+
 Browser CI runs `npm run verify:older-coin-game` for browser-impacting PRs and manual
 browser checks. It extracts the checksum-pinned Zero 0.5.91 starter, uses its
 Coin Game example and builds through the candidate editor's saved-project builder.

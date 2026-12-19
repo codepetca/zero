@@ -1,12 +1,13 @@
 'use strict';
 // Data-only replacement/restoration using the installed trusted browser builder.
-// The caller owns workspace trust, user review, editor-buffer and build locks.
+// The caller owns workspace trust, explicit actions, editor-buffer and build locks.
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const {constants}=require('node:fs');
 const {readSavedBuilder,_test:{digest}}=require('./project-builder');
 const {ordinary}=require('./retained-web-export');
 const format=require('./project-builder-format');
+const officialProfiles=require('./browser-tooling-profiles.json');
 const BUNDLED_BUILDER_PATH='media/project-builder.json';
 const MAX_BUNDLE_BYTES=Math.ceil(format.LIMITS.totalBytes*4/3)+(format.LIMITS.files+1)*1024;
 
@@ -130,7 +131,7 @@ async function readPartialBuilder(root,next) {
 }
 async function reviewedBuilder(root,plan,next) {
  const before=plan.repairing?await readPartialBuilder(root,next):await readSavedBuilder(root);
- if(before.profileHash!==plan.oldProfileHash)throw Error('The project browser builder changed. Review the upgrade again.');
+ if(before.profileHash!==plan.oldProfileHash || (plan.automaticUpdate&&!await automaticUpdateEligible(root,before,next)))throw Error('The project browser builder changed. Review the upgrade again.');
  return before;
 }
 const sameNode=(left,right)=>left.dev===right.dev&&left.ino===right.ino;
@@ -176,6 +177,25 @@ function ownedTree(root,parentIdentity) {
  }
  return {directory,write,preserve,checkDirectories};
 }
+// A self-consistent project manifest is not evidence of official ownership.
+// Match the complete saved profile against reviewed release bytes, and pin the
+// installed destination too: this list never authorizes a downgrade or a new kit.
+async function automaticUpdateEligible(root,old,next) {
+ if(!old||old.repairing||old.profileHash===next.profileHash||next.profileHash!==officialProfiles.targetProfileHash||
+    !officialProfiles.profiles.some(profile=>profile.profileHash===old.profileHash))return false;
+ const parents=new Set(['']);
+ for(const file of old.files)for(let dir=path.posix.dirname(file.path);dir!=='.';dir=path.posix.dirname(dir))parents.add(dir);
+ async function inspect(folder,prefix='') {
+  for(const entry of await fs.readdir(folder,{withFileTypes:true}))if(entry.isDirectory()){
+   const name=prefix+entry.name;
+   if(!parents.has(name))return false;
+   await ordinary(path.join(folder,entry.name),{directory:true});
+   if(!await inspect(path.join(folder,entry.name),name+'/'))return false;
+  }
+  return true;
+ }
+ return inspect(path.join(root,'.zero-build'));
+}
 async function planUpgrade({projectRoot,extensionPath}) {
  const root=await rootPath(projectRoot),next=await loadBundledBuilder(extensionPath);
  const exists=await fs.lstat(path.join(root,'.zero-build')).catch(error=>{if(error.code==='ENOENT')return null;throw error;});
@@ -193,6 +213,7 @@ async function planUpgrade({projectRoot,extensionPath}) {
   oldClosureSha256:old?.repairing?next.closureSha256:old?.manifest.closureSha256||null,
   newProfileHash:next.profileHash,newClosureSha256:next.closureSha256,
   changed:!old||old.profileHash!==next.profileHash,
+  automaticUpdate:await automaticUpdateEligible(root,old,next),
   ...(old?.repairing?{repairing:true}:{})
  };
 }
@@ -200,7 +221,7 @@ async function applyUpgrade(plan,{assertCurrent=async()=>{}}={}) {
  if(!plan||(plan.oldProfileHash!==null&&typeof plan.oldProfileHash!=='string')||typeof plan.newProfileHash!=='string'||!plan.changed)throw Error('Review a changed browser builder before upgrading.');
  await assertCurrent();
  const fresh=await planUpgrade(plan);
- if(fresh.repairing!==plan.repairing||fresh.projectRoot!==plan.projectRoot||fresh.oldProfileHash!==plan.oldProfileHash||fresh.newProfileHash!==plan.newProfileHash||fresh.oldClosureSha256!==plan.oldClosureSha256||fresh.newClosureSha256!==plan.newClosureSha256)throw Error('The project or installed browser builder changed. Review the upgrade again.');
+ if(fresh.automaticUpdate!==plan.automaticUpdate||fresh.repairing!==plan.repairing||fresh.projectRoot!==plan.projectRoot||fresh.oldProfileHash!==plan.oldProfileHash||fresh.newProfileHash!==plan.newProfileHash||fresh.oldClosureSha256!==plan.oldClosureSha256||fresh.newClosureSha256!==plan.newClosureSha256)throw Error('The project or installed browser builder changed. Review the upgrade again.');
  const next=await loadBundledBuilder(plan.extensionPath);
  if(next.profileHash!==plan.newProfileHash)throw Error('The installed browser builder changed. Review the upgrade again.');
  const root=fresh.projectRoot;

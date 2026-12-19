@@ -124,6 +124,20 @@ namespace ZeroSetup
         public static string UpdateKit(string source, KitTarget expected, CancellationToken cancellation, Action<string> diagnostic = null,
             Action<string> beforeCommit = null, Action<string> afterReplace = null)
         {
+            return UpdateKitCore(source, expected, cancellation, diagnostic, beforeCommit, afterReplace, false);
+        }
+
+        // Complete Portable can fall back to its sealed embedded runtime without
+        // downgrading the shared setup or replacing any student-owned starter.
+        // Only NativeSetupBackend's bundled Portable branch uses this policy.
+        internal static string UpdateCompletePortableKit(string source, KitTarget expected, CancellationToken cancellation)
+        {
+            return UpdateKitCore(source, expected, cancellation, null, null, null, true);
+        }
+
+        private static string UpdateKitCore(string source, KitTarget expected, CancellationToken cancellation,
+            Action<string> diagnostic, Action<string> beforeCommit, Action<string> afterReplace, bool preserveNewerSetup)
+        {
             cancellation.ThrowIfCancellationRequested();
             if (expected == null || !expected.Existing) throw new IOException("An existing Zero kit requires explicit confirmation.");
             string parent = System.IO.Path.GetDirectoryName(expected.Path);
@@ -145,7 +159,10 @@ namespace ZeroSetup
                         Recheck(expected);
                         string metadata = ReadKitMetadata(source);
                         if (new Version(KitVersion(metadata)) < new Version(KitVersion(expected.Metadata)))
+                        {
+                            if (preserveNewerSetup) { Recheck(expected); return expected.Path; }
                             throw new IOException("This Zero installer is older than your installed setup. Open the installed Zero from the Start menu or download the latest installer.");
+                        }
                         var paths = new List<string> { "setup/Setup.cmd", "setup/Setup.ps1", "setup/Setup.command", "setup/setup.sh", "setup/README.md", "START-HERE.md", "LICENSE", "zero-" + KitVersion(metadata) + ".vsix", "setup/kit.properties" };
                         // A normal reopen verifies owned bytes and does not create
                         // another migration/backup of an already-current kit.

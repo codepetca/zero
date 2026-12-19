@@ -283,3 +283,11 @@ test('disabled, unfocused and disposed windows stay quiet, including after an in
   assert.equal(f.timers.size, 0);
   assert.ok(f.requests[0][1].signal.aborted);
 });
+
+test('a self-updating Portable launcher needs no manual IT reminder', async t => {
+  const f = fixture(t, {platform:'win32',
+    environment:{LOCALAPPDATA:'C:\\UserData', ZERO_WINDOWS_DISTRIBUTION:'portable', ZERO_PORTABLE_AUTO_UPDATE:'1'},
+    extensionPath:'C:\\UserData\\ZeroPortableData\\editor\\extensions\\zero.zero-0.5.83'});
+  assert.equal(f.timers.size, 0);
+  assert.deepEqual(f.notices, []);
+});

@@ -75,8 +75,11 @@ automatically restore missing project browser tools from the installed Zero
 bundle before building. This works when the whole `.zero-build` folder is
 absent or when its remaining files match the installed tools. The action
 continues after repair. For a partially missing folder, Zero Output lists the
-local backup. A complete toolset from a different version still shows the
-**Update Browser Tools** prompt. If an incomplete folder contains unfamiliar or
+local backup. Exact known older official toolsets also update automatically,
+with their original tools saved in a local backup. Zero recognizes the complete
+bytes from reviewed 0.5.91–0.5.106 installed and tutorial builders,
+and pins the installed destination profile. Customized, unknown or newer
+complete toolsets still show the **Update Browser Tools** prompt. If an incomplete folder contains unfamiliar or
 modified files, Zero stops so the student can recover them from Git or a backup.
 Publishing uses its usual source upload and submission confirmations.
 Current runtime requirements and standalone commands live in that project's

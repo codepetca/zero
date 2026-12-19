@@ -13,3 +13,12 @@
 Use Windows 10 x64 (build 19041 or later) or Windows 11 x64 with .NET Framework
 4.8. School policy must allow Zero and its tools to run. Keep projects in your
 approved workspace. Zero keeps each Windows user's profile separately.
+
+## Updates
+
+On a personal, writable local installation, Zero checks for signed updates
+in the background and downloads changed components. Open the original
+**Zero.exe** again to use a downloaded update. Keep the **tools** folder.
+You can still work offline after setup. School IT can manage updates by
+making the installation read-only or putting a **DisableUpdates** file
+beside **Zero.exe**.

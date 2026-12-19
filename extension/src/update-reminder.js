@@ -85,6 +85,10 @@ function createUpdateReminder(vscode, {
   if (!vscode.ExtensionMode || context.extensionMode !== vscode.ExtensionMode.Production ||
       vscode.env.remoteName || !channel || !isNewer(installed, '0.0.0')) return {dispose() {}};
 
+  // A self-updating copy checks its signed feed in the launcher. Keep
+  // reminders for managed copies that still need an IT deployment.
+  if (channel === 'windowsPortable' && environment.ZERO_PORTABLE_AUTO_UPDATE === '1')
+    return {dispose() {}};
   const stateKey = `zero.updateReminder.${channel}`;
   const lifetime = new AbortController();
   const pendingNotices = new Set();

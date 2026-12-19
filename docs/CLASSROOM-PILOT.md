@@ -25,6 +25,12 @@ all files to a local folder and open **Zero.exe**. The small ZIP requires
 School application policy applies to either choice. Keep the extracted tools
 and each student's profile available between classes.
 
+Complete ZIP 0.5.107 and later can update automatically in a private,
+writable local folder. Open the original **Zero.exe** again to pick up a
+downloaded update. For centrally managed copies, keep the folder read-only
+or add a **DisableUpdates** file next to **Zero.exe**. School IT still
+updates the small setup ZIP and shared installations.
+
 Under a regular student login, open `Zero.exe` and complete **Sign in to
 Zero** with a school-approved test account. Open **Zero: Troubleshooting**
 from the Command Palette and choose **Test installation**. Use **Run test**

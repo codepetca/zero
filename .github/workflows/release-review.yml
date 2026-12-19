@@ -103,6 +103,8 @@ jobs:
           else
             npm run check:browser-tools
           fi
+      - name: Check Portable component archives
+        run: python3 scripts/test-portable-components.py
       - name: Check version and immutable release boundary
         id: release
         run: node scripts/release-review.mjs plan

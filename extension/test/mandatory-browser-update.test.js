@@ -10,7 +10,7 @@ const {loadBundledBuilder}=require('../src/project-builder-upgrade');
 const {createWebPublishCommands}=require('../src/web-publish-ui');
 const disposable=()=>({dispose(){}}),extensionPath=path.resolve(__dirname,'..');
 
-async function fixture(t,{current=false,connected=false,jam=false,onPrompt=async()=>undefined}={}) {
+async function fixture(t,{current=false,official=false,connected=false,jam=false,onPrompt=async()=>undefined}={}) {
  const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'zero-required-update-')));
  const subscriptions=[],filename=require.resolve('../src/extension'),oldCache=require.cache[filename];
  t.after(async()=>{
@@ -37,7 +37,7 @@ async function fixture(t,{current=false,connected=false,jam=false,onPrompt=async
   head=await git(root,['rev-parse','HEAD']);
  }
  const builder=path.join(root,'.zero-build');
- if(!current){await fs.appendFile(path.join(builder,'README.md'),'\nOlder fixture.\n');const manifest=JSON.parse(await fs.readFile(path.join(builder,'builder.json')));const files=await Promise.all(manifest.files.map(async f=>({path:f.path,bytes:await fs.readFile(path.join(builder,...f.path.split('/')))})));await fs.writeFile(path.join(builder,'builder.json'),JSON.stringify(format.createBuilderManifest(files),null,2)+'\n');}
+ if(!current&&!official){await fs.appendFile(path.join(builder,'README.md'),'\nOlder fixture.\n');const manifest=JSON.parse(await fs.readFile(path.join(builder,'builder.json')));const files=await Promise.all(manifest.files.map(async f=>({path:f.path,bytes:await fs.readFile(path.join(builder,...f.path.split('/')))})));await fs.writeFile(path.join(builder,'builder.json'),JSON.stringify(format.createBuilderManifest(files),null,2)+'\n');}
  const old=await readSavedBuilder(root),commands=new Map(),errors=[],prompts=[],logs=[],executed=[],updates=[],publicationPrompts=[],publishForms=[],folderListeners=[],publishState=new Map();
  let attempts=0,completed=0,publicationReviews=0,publications=0,previews=0,controlsProvider,receive,repairClick;
  const vscode={authentication:{getSession:async()=>session,onDidChangeSessions:disposable,registerAuthenticationProvider:disposable},workspace:{registerTextDocumentContentProvider:disposable,workspaceFolders:[{uri:{fsPath:root}}],isTrusted:true,textDocuments:[],getConfiguration:()=>({get:(_,fallback)=>fallback}),saveAll:async()=>true,createFileSystemWatcher:()=>({onDidCreate:disposable,onDidChange:disposable,onDidDelete:disposable,dispose(){}}),onDidChangeWorkspaceFolders:listener=>{folderListeners.push(listener);return disposable();},onDidChangeConfiguration:disposable},window:{createOutputChannel:()=>({appendLine:v=>logs.push(v),show(){},dispose(){}}),registerWebviewViewProvider:(_id,value)=>{controlsProvider=value;return disposable();},registerTreeDataProvider:disposable,showInformationMessage:async(...args)=>{publicationPrompts.push(args);},showErrorMessage:async v=>errors.push(v),showWarningMessage:async(...args)=>{prompts.push(args);return onPrompt(vscode,args);}},tasks:{onDidStartTask:disposable,onDidEndTask:disposable,onDidEndTaskProcess:disposable,registerTaskProvider:disposable},commands:{registerCommand:(id,fn)=>{commands.set(id,fn);return disposable();},executeCommand:async(id,...args)=>{executed.push([id,...args]);if(id==='zero.repairBrowserTools')return repairClick=commands.get(id)(...args);if(args.length && commands.has(id))return commands.get(id)(...args);}},Uri:{file:fsPath=>({fsPath})}};
@@ -319,6 +319,45 @@ test('explicit browser checks repair stops after workspace or trust changes',asy
   }
   await h.commands.get('zero.repairBrowserTools')(token);
   await assert.rejects(fs.stat(missing),{code:'ENOENT'});
+  assert.ok(!(await fs.readdir(h.root)).some(name=>name.startsWith('.zero-build-backup-')));
+ });
+});
+
+for(const action of ['zero.runInBrowser','zero.exportWeb','zero.publishWeb','zero.publishAndOpenWeb','jam']) {
+ test(`${action} automatically updates official older tools without a tooling prompt`,async t=>{
+  const publishing=action.startsWith('zero.publish')||action==='jam';
+  const h=await fixture(t,{official:true,connected:publishing,jam:action==='jam'});
+  const source=await fs.readFile(path.join(h.root,'src/main/java/Main.java'));
+  const core=await fs.readFile(path.join(h.root,'zero-core.json'));
+  const head=publishing?await git(h.root,['rev-parse','HEAD']):null;
+  const index=publishing?await git(h.root,['ls-files','--stage']):null;
+  await h.commands.get(action==='jam'?'zero.publishAndOpenWeb':action)();
+  assert.deepEqual(h.errors,[]);assert.equal(h.prompts.length,0);
+  assert.notEqual((await readSavedBuilder(h.root)).profileHash,h.old.profileHash);
+  const backup=(await fs.readdir(h.root)).find(name=>name.startsWith('.zero-build-backup-'));
+  assert.ok(backup);assert.equal((await readSavedBuilder(path.join(h.root,backup))).profileHash,h.old.profileHash);
+  assert.deepEqual(await fs.readFile(path.join(h.root,'src/main/java/Main.java')),source);
+  assert.deepEqual(await fs.readFile(path.join(h.root,'zero-core.json')),core);
+  if(publishing){
+   assert.equal(await git(h.root,['rev-parse','HEAD']),head);
+   assert.equal(await git(h.root,['ls-files','--stage']),index);
+   assert.equal(h.publishForms.length,1);assert.equal(h.publications,1);
+  }else {assert.equal(h.attempts,1);assert.equal(h.completed,1);}
+ });
+}
+
+test('automatic official updates recheck trust, saved buffers, cancellation and directory customization',async t=>{
+ for(const condition of ['trust','dirty','cancelled','directory'])await t.test(condition,async t=>{
+  const h=await fixture(t,{official:true});
+  if(condition==='trust')h.vscode.workspace.isTrusted=false;
+  if(condition==='dirty')h.vscode.workspace.textDocuments=[{isDirty:true,uri:{fsPath:path.join(h.root,'.zero-build/README.md')}}];
+  if(condition==='directory')await fs.mkdir(path.join(h.root,'.zero-build/student-files'));
+  if(condition==='cancelled'){
+   const upgrade=require('../src/project-builder-upgrade'),apply=upgrade.applyUpgrade;
+   t.mock.method(upgrade,'applyUpgrade',async(...args)=>{h.vscode.workspace.isTrusted=false;return apply(...args);});
+  }
+  await h.commands.get('zero.exportWeb')();
+  assert.equal(h.attempts,0);assert.equal((await readSavedBuilder(h.root)).profileHash,h.old.profileHash);
   assert.ok(!(await fs.readdir(h.root)).some(name=>name.startsWith('.zero-build-backup-')));
  });
 });
