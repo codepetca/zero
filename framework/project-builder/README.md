@@ -17,8 +17,9 @@ JDK. `runtime-lock.json` records exact reviewed archive
 pins and the compatible tooling family. Pins are informational; this CLI never
 downloads or installs runtimes. Linux JDK archive pins have no verified evidence.
 For the September 2026 WebFX sources, allow HTTPS access to
-`codepetca.github.io/zero-drawing-pad/licenses/sources/`. The builder tries the
-original Sonatype URL if the download fails. It checks each file against the
+`codepetca.github.io/zero-drawing-pad/licenses/sources/` and
+`zero.codepet.ca/webfx/20260917/licenses/sources/`. The builder switches
+mirrors automatically on download failure and tries Sonatype last. It checks each file against the
 SHA-256 in `src/web-export/toolchain-lock.json` before use. Other Maven
 dependencies still come from their usual upstream sources.
 No global npm packages, VS Code, or parent Zero source checkout is required.

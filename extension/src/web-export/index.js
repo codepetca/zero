@@ -206,37 +206,43 @@ async function downloadMirror(url, signal, download) {
   }
 }
 
-// Sonatype expired the September snapshots. Drawing Pad ships the original
-// source JARs in its public license bundle. Keep the upstream coordinates and
-// hashes in the lock, and never accept alternate bytes after a digest failure.
-async function webfxSource(artifact, signal, download = get) {
+// Sonatype expired these snapshots. Prefer the last working mirror for
+// the rest of this export so a blocked host doesn't delay every file.
+const webfxMirrors = [
+  'https://codepetca.github.io/zero-drawing-pad/licenses/sources/',
+  'https://zero.codepet.ca/webfx/20260917/licenses/sources/'
+];
+async function webfxSource(artifact, signal, download = get, mirrors = [...webfxMirrors]) {
   abort(signal);
-  let bytes;
-  if (/^0\.1\.0-20260917\.\d{6}-\d+$/.test(artifact.version)) {
-    const mirror = 'https://codepetca.github.io/zero-drawing-pad/licenses/sources/';
+  if (!/^0\.1\.0-20260917\.\d{6}-\d+$/.test(artifact.version)) mirrors = [];
+  const failures = [];
+  for (const mirror of [...mirrors, null]) {
+    abort(signal);
+    let bytes;
     try {
-      bytes = await downloadMirror(mirror + encodeURIComponent(artifact.file), signal, download);
+      bytes = mirror
+        ? await downloadMirror(mirror + encodeURIComponent(artifact.file), signal, download)
+        : await download(artifact.url, signal);
     } catch (error) {
       abort(signal);
-      try {
-        bytes = await download(artifact.url, signal);
-      } catch (upstream) {
-        abort(signal);
-        throw new Error(`Could not download ${artifact.file} from Codepet or Sonatype. Check your connection and retry. ${error.message} / ${upstream.message}`);
-      }
+      if (!mirrors.length) throw error;
+      failures.push(error.message);
+      continue;
     }
-  } else {
-    bytes = await download(artifact.url, signal);
+    abort(signal);
+    // Never try another source after a checksum mismatch.
+    if (sha(bytes) !== artifact.sha256)
+      throw new Error(`Web compiler checksum mismatch: ${artifact.artifactId}`);
+    if (mirror && mirror !== mirrors[0]) mirrors.reverse();
+    return bytes;
   }
-  abort(signal);
-  if (sha(bytes) !== artifact.sha256)
-    throw new Error(`Web compiler checksum mismatch: ${artifact.artifactId}`);
-  return bytes;
+  throw new Error(`Could not download ${artifact.file} from either Codepet mirror or Sonatype. Check your connection and retry. ${failures.join(' / ')}`);
 }
 
 async function prepareArtifacts(root, signal, onProgress) {
   await noSymlinks(root);
   await fs.mkdir(root, { recursive: true });
+  const mirrors = [...webfxMirrors];
   for (let i = 0; i < toolchain.webfx.length; i++) {
     abort(signal);
     const artifact = toolchain.webfx[i];
@@ -246,7 +252,7 @@ async function prepareArtifacts(root, signal, onProgress) {
       throw new Error('Toolchain cache contains a symbolic link.');
     if (stat && sha(await fs.readFile(file)) === artifact.sha256) continue;
     onProgress(`Preparing web compiler (${i + 1}/${toolchain.webfx.length})`);
-    const bytes = await webfxSource(artifact, signal);
+    const bytes = await webfxSource(artifact, signal, get, mirrors);
     const temp = file + '.' + crypto.randomUUID() + '.tmp';
     await fs.writeFile(temp, bytes, { flag: 'wx' });
     await fs.rename(temp, file);

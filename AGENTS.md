@@ -47,8 +47,12 @@ preserve them in future UI work unless the owner asks to change them.
   one maintained current line. No required central kit storage/database/registry
   or old-version branches. Keep project execution untrusted and do not claim the
   proposed project-owned browser tooling/backup flow is already implemented.
-- Never publish, push, deploy, or alter account credentials without explicit
-  user authorization. Student GitHub actions default to live through explicit commands and guarded plans;
+- For owner-requested Zero work, the owner grants standing permission
+  (2026-12-19) to push, open and merge reviewed PRs after checks pass,
+  deploy, publish affected templates and signed releases, and verify delivery
+  without a separate publication prompt. Respect narrower requests, holds,
+  release gates and spending limits. This excludes unrequested work, scheduled
+  triage, student repositories and changes to credentials or access. Student GitHub actions default to live through explicit commands and guarded plans;
   optional simulation remains available for testing. Tutorials use Project → New
   and the lesson's starting code; students own their repositories and can run
   locally offline after setup.

@@ -9,9 +9,9 @@
         "visibility": "public",
         "isTemplate": true,
         "defaultBranch": "main",
-        "commit": "3d6989a113b4be9bb2f0dcb87f9a8a2094c7d4b7",
-        "tree": "fa34009f48aac55300914255ec662c5c4ecd9f94",
-        "scaffoldSha256": "4b57148a4c378f55933a69cb2fb545e5bf38053acacf8f71f2f1a4921f5bf464"
+        "commit": "d80cdb7894b439ebb1a7dc756b64a2767aa23bf7",
+        "tree": "3ce58dc323eb64a4fb88d2e558e6dd7cd30be800",
+        "scaffoldSha256": "79728784cac058ffc84072ef1605ca9ec51d45ea0aa075e83314e3a01b26a73e"
       }
     },
     {
@@ -22,9 +22,9 @@
         "visibility": "public",
         "isTemplate": true,
         "defaultBranch": "main",
-        "commit": "b802138d60976a3c80ea4db30ce203c4da5e7e8b",
-        "tree": "2e2801a38ee3a9869f3583b2c206333166c6c36d",
-        "scaffoldSha256": "75e229be8f1d19c2aad685babc7f9888dfa8e65a0482a733f0e611e2db91742c"
+        "commit": "7ed2ba45923509c6af2ca7bf0e84635a408293ac",
+        "tree": "643cf6e9b20fe9093dd68b262f5f9da5ff3cd89b",
+        "scaffoldSha256": "bdad45980370d005a11519dc75b4ddb3b2250a114572872fa60f21b0fb690379"
       }
     },
     {
@@ -35,9 +35,9 @@
         "visibility": "public",
         "isTemplate": true,
         "defaultBranch": "main",
-        "commit": "2a6ad84a26190b23acdedb352af0c603445cca10",
-        "tree": "97c355be09c0e61665713125767d689c4c7fdc86",
-        "scaffoldSha256": "677b80899be988580a1fa606e1c332f21fefd2ddb8abb838ee468917050e0ee5"
+        "commit": "5e39d8690c25abab598f5efa3e4e9164cb55e30e",
+        "tree": "4144882a67b86db190a195ec2615d46590861b0a",
+        "scaffoldSha256": "4d7a4abd6f523579d3e815d533d135265dabef0719183e05709b61ed42b6b7d7"
       }
     },
     {
@@ -48,9 +48,9 @@
         "visibility": "public",
         "isTemplate": true,
         "defaultBranch": "main",
-        "commit": "3648bef8d12c6dd016cdf926915d113d395acd21",
-        "tree": "bafabaabf80bb4a3c662e10f111efc94535b3777",
-        "scaffoldSha256": "c21060b9fe9ef0b3026633f8db21a4a95491e7f41c433bf601a14661cdf84e77"
+        "commit": "3da2f1f7381c4cebd5151b05131b3ea592f87059",
+        "tree": "00dcc63b0c25fc339ebfbb4a7885d99f7e05b60c",
+        "scaffoldSha256": "cad5c4f1d367924333aa6180485220eac099376b9b042f7ccc23a81357f38c7b"
       }
     }
   ]

@@ -124,8 +124,11 @@ not a measured small-PR runtime or physical Windows/Linux Zero Dev acceptance.
 ### WebFX source downloads
 
 Sonatype expired the September 17 snapshots. The student exporter retrieves
-those exact source JARs from Codepet's public Drawing Pad license bundle and
-checks them against the original toolchain lock. Keep that directory available
-when updating Drawing Pad. CI runs the same downloader as students, with no
+those exact source JARs from Drawing Pad on GitHub Pages, with an independent
+static copy under `website/public/webfx/20260917/licenses/` on Zero's website.
+Keep both copies and their license notices available. The backup contains
+unmodified upstream source archives pinned by the exporter lock. It requires
+no build-time fetch, sign-in or database. A successful fallback becomes the
+first choice for the rest of that export. A hash mismatch stops the export. CI runs the same downloader as students, with no
 separate cache seeding step. The editor and standalone builder both require
 the updated browser tools on a cold cache.
