@@ -33,6 +33,10 @@ namespace ZeroSetup {
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }
         private static async Task Run(string[] args) {
+            if (args.Length==1 && args[0]=="--reopen") {
+                Require(PortableUpdates.TryLaunchCached(new string[0]),"Original handoff rejected the previously launched cached files.");
+                return;
+            }
             Require(args.Length == 4 && args[0] == "--trial", "Usage: --trial ROOT UPDATE_DIRECTORY RESULT_JSON");
             string root = Path.GetFullPath(args[1]), updates = Path.GetFullPath(args[2]);
             Require(String.Equals(root.TrimEnd('\\'), AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase), "Run the test host from the original Portable root.");

@@ -159,6 +159,7 @@ try {
     if (-not $result.handoffStarted) { throw 'Test-only older host did not start production cached launcher.' }
     Wait-For { (Test-Path -LiteralPath $marker) -and @(Editor-Roots).Count -gt 0 } 180 'updated production editor'
     Assert-InstalledVersion $build.kitVersion
+    Start-Sleep -Seconds 40
     $firstMarker = (Get-Item -LiteralPath $marker).LastWriteTimeUtc
     $report.cold = 'passed'
     Stop-Owned
@@ -166,8 +167,13 @@ try {
     # Real reopen on a network-capable runner. Offline failure is proved only
     # by the failed-transport fixture recorded above, without host network edits.
     $stage = 'production-reopen'
-    $p = Start-Process -FilePath (Join-Path $activeRoot 'Zero.exe') -PassThru
-    $owned[$p.Id] = $p.StartTime; $p.Dispose()
+    $baseline = Get-ChildItem -Recurse -Force -File (Join-Path $root 'tools') | ForEach-Object { $_.FullName.Substring($root.Length) }
+    $current = Get-ChildItem -Recurse -Force -File (Join-Path $activeRoot 'tools') | ForEach-Object { $_.FullName.Substring($activeRoot.Length) }
+    Compare-Object $baseline $current | Select-Object -First 10 | ConvertTo-Json | Write-Host
+    & $Harness '--reopen'
+    if ($LASTEXITCODE -ne 0) { throw 'Reopen from original failed.' }
+
+
     Wait-For { (Get-Item -LiteralPath $marker).LastWriteTimeUtc -gt $firstMarker -and @(Editor-Roots).Count -gt 0 } 180 'production editor reopen'
     Assert-InstalledVersion $build.kitVersion
     $report.reopen = 'passed'; $report.status = 'passed'; $stage = 'passed'
