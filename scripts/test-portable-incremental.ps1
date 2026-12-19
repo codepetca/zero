@@ -112,6 +112,12 @@ try {
     if ($build.toolDistribution -ne 'bundled' -or $build.kitVersion -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected complete bundled Portable build.' }
     if ((Get-FileHash -LiteralPath (Join-Path $root 'Zero.exe') -Algorithm SHA256).Hash -ne $build.launcherSha256) { throw 'Sealed launcher metadata mismatch.' }
     $report.version = $build.kitVersion
+    # Reconstruct prior 107 from its exact public app archive and the identical sealed tools.
+    Expand-Archive -LiteralPath previous/Zero-0.5.107-app.zip -DestinationPath $root -Force
+    $original = Get-Content -LiteralPath (Join-Path $root 'BUILD.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($original.kitVersion -ne '0.5.107' -or $original.sourceRevision -ne '9973d327c1aa67ff118af1d88638540329fa0d8d' -or (Get-FileHash (Join-Path $root 'Zero.exe')).Hash -ne $original.launcherSha256) { throw 'Original launcher mismatch.' }
+    $report['originalVersion'] = $original.kitVersion
+    $report['originalLauncher'] = $original.launcherSha256
     # Harness links the production update classes with an injected byte transport.
     # It validates the actual signed descriptor with the production public key;
     # no alternate key, environment override or unsigned manifest is accepted.
