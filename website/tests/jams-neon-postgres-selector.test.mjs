@@ -30,7 +30,12 @@ function fakePool(){
         const fingerprint=createHash('sha256').update(JSON.stringify(db.document)).digest('hex');
         const hit=params[0]===fingerprint;
         if(!hit)db.downloads=(db.downloads??0)+1;
-        return {rows:[{epoch:db.epoch,generation:db.generation,fingerprint,document:hit?null:structuredClone(db.document)}]};
+        const document=structuredClone(db.document);
+        for(const [id,event] of Object.entries(document.events)){
+          const hash=createHash('sha256').update(JSON.stringify(event)).digest('hex');
+          document.events[id]=params[1][id]===hash?[hash]:[hash,event];
+        }
+        return {rows:[{epoch:db.epoch,generation:db.generation,fingerprint,document:hit?null:document}]};
       }
       if(sql.startsWith('SELECT epoch,generation,document')){assert.ok(sql.includes('FROM zerojams_production_private.registry '));return {rows:[{epoch:db.epoch,generation:db.generation,document:structuredClone(db.document)}]};}
       if(sql.startsWith('UPDATE')){assert.ok(sql.startsWith('UPDATE zerojams_production_private.registry '));staged={generation:params[0],document:JSON.parse(params[1])};return {rowCount:1};}
@@ -320,5 +325,39 @@ test('warm visibility still checks the database and rejects same-generation corr
     db.document.settlements={};
     await assert.rejects(first.visibilityReader(),unavailable);
     assert.equal(db.downloads,2);
+  }finally{await selector.close();}
+});
+
+test('direct Hub visibility checks privileges and the live snapshot once each per decision',async()=>{
+  const {db,pool}=fakePool();
+  const selector=createProductionPostgresAuthoritySelector({env:config(),now:()=>now,fetchImpl:noFetch,poolFactory:()=>pool});
+  try{
+    const first=await selector.readVisibility();
+    assert.equal(first.isHeld('1034'),false);
+    db.generation='1';
+    const second=await selector.readVisibility();
+    assert.notEqual(first.revision,second.revision);
+    assert.equal(db.queries.length,4);
+    assert.equal(db.downloads,1);
+    db.identity.elevated=true;
+    await assert.rejects(selector.readVisibility(),unavailable);
+    assert.equal(db.queries.length,5);
+    db.identity.elevated=false;
+    await assert.rejects(selector.readVisibility(),unavailable);
+  }finally{await selector.close();}
+});
+
+test('direct visibility never serves cached holds after a failure or epoch change',async()=>{
+  const {db,pool}=fakePool();
+  const selector=createProductionPostgresAuthoritySelector({env:config(),now:()=>now,fetchImpl:noFetch,poolFactory:()=>pool});
+  try{
+    await selector.readVisibility();
+    db.error=Error('offline');
+    await assert.rejects(selector.readVisibility(),unavailable);
+    db.error=null;
+    db.epoch='b'.repeat(24);
+    await assert.rejects(selector.readVisibility(),unavailable);
+    db.epoch=epoch;
+    await assert.rejects(selector.readVisibility(),unavailable);
   }finally{await selector.close();}
 });

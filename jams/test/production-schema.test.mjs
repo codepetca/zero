@@ -1,3 +1,4 @@
+import {fixture,legacyProposal,hostedManifest} from './fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile,mkdtemp,mkdir,rm} from 'node:fs/promises';
@@ -95,6 +96,41 @@ test('private production schema enforces real role, column and RLS boundaries',
     assert.equal(result.rowCount,1);assert.equal(result.rows[0].epoch,epoch);assert.equal(result.rows[0].generation,'2');
     const columns=(await admin.query("SELECT has_table_privilege($1,$2,'UPDATE') AS table_update,has_column_privilege($1,$2,'epoch','UPDATE') AS epoch_update,has_column_privilege($1,$2,'generation','UPDATE') AS generation_update,has_column_privilege($1,$2,'document','UPDATE') AS document_update",['zerojams_production_runtime',table])).rows[0];
     assert.deepEqual(columns,{table_update:false,epoch_update:false,generation_update:true,document_update:true});
+  });
+
+  await t.test('only changed events cross the wire, including edits without a generation bump',async()=>{
+    const runtime=connect('zerojams_production_runtime'),bodies=[];
+    const store=createPostgresJamStore({target:'production',pool:{async connect(){
+      const client=await runtime.connect();
+      return {release:destroy=>client.release(destroy),async query(...args){
+        const result=await client.query(...args);
+        bodies.push(result.rows[0].document);
+        return result;
+      }};
+    }}});
+    const f=fixture();
+    await legacyProposal(f);
+    const {eventId}=await f.service.propose({actor:{id:'22',login:'other'},operationId:'other-propose-01',manifest:hostedManifest()});
+    const events=Object.fromEntries([...f.store.records].map(([id,item])=>[id,item.state]));
+    const save=()=>runtime.query(`UPDATE ${table} SET document=$1::jsonb`,[JSON.stringify({...document,events})]);
+    try{
+      await save();
+      const before=await store.snapshot();
+      assert.equal(before.ids.length,2);
+      events[eventId].updatedAt='2030-01-02T12:01:00.000Z';
+      await save();
+      const after=await store.snapshot();
+      assert.equal(after.revision,before.revision);
+      assert.equal(bodies[1]['events']['jam-101'].length,1);
+      assert.equal(bodies[1].events[eventId].length,2);
+      for(const id of after.ids)assert.deepEqual((await after.read(id)).state,events[id]);
+      delete events['jam-101'];
+      await save();
+      assert.deepEqual((await store.snapshot()).ids,[eventId]);
+      events[eventId]=null;
+      await save();
+      await assert.rejects(store.snapshot(),error=>error.status===503);
+    }finally{await runtime.query(`UPDATE ${table} SET document=$1::jsonb`,[JSON.stringify(document)]);}
   });
 
   await t.test('runtime cannot alter protected columns, insert/delete, DDL or assume owner',async()=>{
