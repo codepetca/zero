@@ -36,7 +36,7 @@ jobs:
           $run = gh api "repos/codepetca/zero/actions/runs/$env:PREP" | ConvertFrom-Json
           if ($run.path -ne '.github/workflows/release-review.yml' -or $run.head_sha -ne $env:SOURCE_SHA -or $run.conclusion -ne 'success' -or $run.event -ne 'workflow_dispatch') { throw 'Unexpected preparation run.' }
           gh run download $env:PREP --name "zero-0.5.108-portable-bundled-$env:PREP" --dir sealed
-          gh release download windows-portable-update-v0.5.108 --pattern stable.json --pattern Zero-0.5.108-app.zip --dir update
+          gh release download windows-portable-update-v0.5.108 --pattern stable.json --dir update
           if ((Get-FileHash update/stable.json -Algorithm SHA256).Hash -ne $env:FEED_SHA) { throw 'Unexpected feed bytes.' }
           $bundle = Get-Content sealed/portable-bundle-candidate.json -Raw | ConvertFrom-Json
           if ($bundle.sourceRevision -ne $env:SOURCE_SHA -or $bundle.kitVersion -ne '0.5.108') { throw 'Unexpected bundle source.' }
@@ -44,6 +44,7 @@ jobs:
           if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $bundle.asset.sha256) { throw 'Unexpected complete archive.' }
           gh release download windows-portable-update-v0.5.107 --pattern Zero-0.5.107-app.zip --dir previous
           if ((Get-FileHash previous/Zero-0.5.107-app.zip -Algorithm SHA256).Hash -ne 'c8edea5510627a90891d8119416d78879c9e89ad25f3e3795ecdc6c2d6152236') { throw 'Unexpected original app.' }
+          Remove-Item Env:GH_TOKEN
           ./scripts/test-portable-incremental.ps1 -Bundle $zip -UpdateDirectory update -OutputDirectory C:\ZeroQA
       - name: Save installation reports
         if: always()

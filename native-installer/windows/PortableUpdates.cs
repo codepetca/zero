@@ -322,8 +322,10 @@ namespace ZeroSetup
             }
         }
         private static void Keys(JObject value, params string[] names) { if (value.Properties().Count() != names.Length || names.Any(n => value[n] == null || value[n].Type == JTokenType.Null)) throw new IOException("Unexpected descriptor fields."); }
+        internal static readonly List<string> Observed = new List<string>();
         private static async Task<byte[]> Download(HttpClient http, string url, string destination, long maximum, CancellationToken token)
         {
+            Observed.Add(url);
             Uri current = new Uri(url); bool artifact = current.Host == "github.com";
             for (int redirects = 0; redirects < 6; redirects++) {
                 if (current.Scheme != "https" || current.UserInfo != "" || current.Fragment != "" || !current.IsDefaultPort ||

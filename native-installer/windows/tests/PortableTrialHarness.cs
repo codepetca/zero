@@ -51,10 +51,14 @@ namespace ZeroSetup {
             string initialLauncher = WindowsRuntimeArchive.Hash(Path.Combine(root,"Zero.exe"));
             // Presence of this compiled older host makes the original app tree
             // differ, while every tool remains the exact sealed original byte.
-            var handler = new Assets { Directory = updates };
-            using (var http = new HttpClient(handler)) await PortableUpdates.Prepare(root, versions, descriptor, envelope, http, CancellationToken.None);
+            PortableUpdates.StartBackground();
+            await PortableUpdates.BackgroundTask;
+            Console.WriteLine("Network requests: " + String.Join(" ", PortableUpdates.Observed));
+            Require(PortableUpdates.Observed.First() == PortableUpdates.Feed, "Expected production feed.");
+            var fetched = PortableUpdates.Observed.Skip(1).Select(url => Path.GetFileName(new Uri(url).AbsolutePath)).ToArray();
             string target = Path.Combine(versions, version);
-            Require(handler.Requests.SequenceEqual(new[]{"Zero-" + version + "-app.zip"}), "Only app ZIP may be requested.");
+            Require(File.ReadAllBytes(Path.Combine(target,".update-envelope.json")).SequenceEqual(envelope), "Site did not supply exact public package descriptor.");
+            Require(fetched.SequenceEqual(new[]{"Zero-" + version + "-app.zip"}), "Only app ZIP may be requested.");
             foreach (string name in PortableUpdates.Names) Require(PortableUpdates.Tree(target,name,CancellationToken.None) == (string)PortableUpdates.Component(descriptor,name)["tree"], "Target tree differs: " + name);
             // Failed download must remove staging and preserve the original and
             // previous complete candidate. It cannot activate partial output.
@@ -85,7 +89,7 @@ namespace ZeroSetup {
             Require(PortableUpdates.TryLaunchCached(new string[0]), "Verified cached handoff failed.");
             File.WriteAllText(args[3],new JObject {
                 ["status"]="passed", ["updatedRoot"]=target, ["fromVersion"]="0.5.107", ["toVersion"]=version,
-                ["requestedAssets"]=new JArray(handler.Requests), ["disableUpdatesPassed"]=true,
+                ["requestedAssets"]=new JArray(fetched), ["disableUpdatesPassed"]=true,
                 ["rollbackPassed"]=true, ["recursionGuardPassed"]=true, ["handoffStarted"]=true,
                 ["offlineTransportFixturePassed"]=true, ["eligibility"]="test-only private-user fixture; hosted administrator policy not exercised"
             }.ToString());
