@@ -3049,10 +3049,10 @@ function activate(context, services = {}) {
     const plan=await upgrade.planUpgrade({projectRoot:root,extensionPath:context.extensionPath||path.resolve(__dirname,'..')});
     await current();
     if(!plan.changed)return false;
-    if(automaticRepair && (plan.repairing || plan.oldProfileHash===null)){
-      const guard=browserRepairGuard(root,{identity,signal,generation});
+    if(plan.automaticUpdate || (automaticRepair && (plan.repairing || plan.oldProfileHash===null))){
+      const guard=browserRepairGuard(root,{identity,signal,generation,canContinue});
       await guard();
-      report('Repairing browser tools…');
+      report(plan.automaticUpdate?'Updating browser tools…':'Repairing browser tools…');
       await applyBrowserTooling(plan,guard);
       return true;
     }

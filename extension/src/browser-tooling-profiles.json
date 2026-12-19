@@ -1,0 +1,197 @@
+{
+  "targetProfileHash": "90b3dbe21af06952518c35c4cfcf065f6feda4beff26533cb279674d20bbc206",
+  "profiles": [
+    {
+      "profileHash": "e56f4545f73fd283a0f9cf6b1806624a24f55eea14e26a543c2ec76deaf63ab9",
+      "sourceRevision": "224d383597a6307d62112f5645d4ecd47c705848",
+      "kind": "installed",
+      "release": "0.5.91"
+    },
+    {
+      "profileHash": "19a0b0fc66e2b0e66d71eddb0b1d861e678b8816deb4d071e5105424584d56b0",
+      "sourceRevision": "224d383597a6307d62112f5645d4ecd47c705848",
+      "kind": "tutorial",
+      "release": "0.5.91"
+    },
+    {
+      "profileHash": "e56f4545f73fd283a0f9cf6b1806624a24f55eea14e26a543c2ec76deaf63ab9",
+      "sourceRevision": "8f1ebbac74b1c5b5c869b8d22801b246a4831c64",
+      "kind": "installed",
+      "release": "0.5.92"
+    },
+    {
+      "profileHash": "19a0b0fc66e2b0e66d71eddb0b1d861e678b8816deb4d071e5105424584d56b0",
+      "sourceRevision": "8f1ebbac74b1c5b5c869b8d22801b246a4831c64",
+      "kind": "tutorial",
+      "release": "0.5.92"
+    },
+    {
+      "profileHash": "e56f4545f73fd283a0f9cf6b1806624a24f55eea14e26a543c2ec76deaf63ab9",
+      "sourceRevision": "441db2c70977dcdaac6a75c049c2c48a75e9f4ee",
+      "kind": "installed",
+      "release": "0.5.93"
+    },
+    {
+      "profileHash": "19a0b0fc66e2b0e66d71eddb0b1d861e678b8816deb4d071e5105424584d56b0",
+      "sourceRevision": "441db2c70977dcdaac6a75c049c2c48a75e9f4ee",
+      "kind": "tutorial",
+      "release": "0.5.93"
+    },
+    {
+      "profileHash": "e56f4545f73fd283a0f9cf6b1806624a24f55eea14e26a543c2ec76deaf63ab9",
+      "sourceRevision": "a9da4ae66df19b1bde3de2c3400ff644d91a6b6d",
+      "kind": "installed",
+      "release": "0.5.94"
+    },
+    {
+      "profileHash": "19a0b0fc66e2b0e66d71eddb0b1d861e678b8816deb4d071e5105424584d56b0",
+      "sourceRevision": "a9da4ae66df19b1bde3de2c3400ff644d91a6b6d",
+      "kind": "tutorial",
+      "release": "0.5.94"
+    },
+    {
+      "profileHash": "e56f4545f73fd283a0f9cf6b1806624a24f55eea14e26a543c2ec76deaf63ab9",
+      "sourceRevision": "929e7d129e5e8e8a2b2c4643c7e7ee4b4932b2df",
+      "kind": "installed",
+      "release": "0.5.95"
+    },
+    {
+      "profileHash": "19a0b0fc66e2b0e66d71eddb0b1d861e678b8816deb4d071e5105424584d56b0",
+      "sourceRevision": "929e7d129e5e8e8a2b2c4643c7e7ee4b4932b2df",
+      "kind": "tutorial",
+      "release": "0.5.95"
+    },
+    {
+      "profileHash": "e56f4545f73fd283a0f9cf6b1806624a24f55eea14e26a543c2ec76deaf63ab9",
+      "sourceRevision": "b7b0bb42cdf1d93e6ca0fdbf86ecfaea27aca83c",
+      "kind": "installed",
+      "release": "0.5.96"
+    },
+    {
+      "profileHash": "19a0b0fc66e2b0e66d71eddb0b1d861e678b8816deb4d071e5105424584d56b0",
+      "sourceRevision": "b7b0bb42cdf1d93e6ca0fdbf86ecfaea27aca83c",
+      "kind": "tutorial",
+      "release": "0.5.96"
+    },
+    {
+      "profileHash": "e56f4545f73fd283a0f9cf6b1806624a24f55eea14e26a543c2ec76deaf63ab9",
+      "sourceRevision": "7a49526a0fa3b6c8046ce4e3520804d629f64e38",
+      "kind": "installed",
+      "release": "0.5.97"
+    },
+    {
+      "profileHash": "19a0b0fc66e2b0e66d71eddb0b1d861e678b8816deb4d071e5105424584d56b0",
+      "sourceRevision": "7a49526a0fa3b6c8046ce4e3520804d629f64e38",
+      "kind": "tutorial",
+      "release": "0.5.97"
+    },
+    {
+      "profileHash": "e56f4545f73fd283a0f9cf6b1806624a24f55eea14e26a543c2ec76deaf63ab9",
+      "sourceRevision": "46723f02cf7c2a7849b8ecd993cfbef1840b8eb3",
+      "kind": "installed",
+      "release": "0.5.98"
+    },
+    {
+      "profileHash": "19a0b0fc66e2b0e66d71eddb0b1d861e678b8816deb4d071e5105424584d56b0",
+      "sourceRevision": "46723f02cf7c2a7849b8ecd993cfbef1840b8eb3",
+      "kind": "tutorial",
+      "release": "0.5.98"
+    },
+    {
+      "profileHash": "e56f4545f73fd283a0f9cf6b1806624a24f55eea14e26a543c2ec76deaf63ab9",
+      "sourceRevision": "72a3761425e40812684b6ac2f9afd0af613a5034",
+      "kind": "installed",
+      "release": "0.5.99"
+    },
+    {
+      "profileHash": "19a0b0fc66e2b0e66d71eddb0b1d861e678b8816deb4d071e5105424584d56b0",
+      "sourceRevision": "72a3761425e40812684b6ac2f9afd0af613a5034",
+      "kind": "tutorial",
+      "release": "0.5.99"
+    },
+    {
+      "profileHash": "e56f4545f73fd283a0f9cf6b1806624a24f55eea14e26a543c2ec76deaf63ab9",
+      "sourceRevision": "3ed955d2693ab90c2ca0d556e1fb57308c49bafc",
+      "kind": "installed",
+      "release": "0.5.100"
+    },
+    {
+      "profileHash": "19a0b0fc66e2b0e66d71eddb0b1d861e678b8816deb4d071e5105424584d56b0",
+      "sourceRevision": "3ed955d2693ab90c2ca0d556e1fb57308c49bafc",
+      "kind": "tutorial",
+      "release": "0.5.100"
+    },
+    {
+      "profileHash": "e56f4545f73fd283a0f9cf6b1806624a24f55eea14e26a543c2ec76deaf63ab9",
+      "sourceRevision": "78d57eb6ac29dfa157a7427efcde3d5fc0fb7e4f",
+      "kind": "installed",
+      "release": "0.5.101"
+    },
+    {
+      "profileHash": "19a0b0fc66e2b0e66d71eddb0b1d861e678b8816deb4d071e5105424584d56b0",
+      "sourceRevision": "78d57eb6ac29dfa157a7427efcde3d5fc0fb7e4f",
+      "kind": "tutorial",
+      "release": "0.5.101"
+    },
+    {
+      "profileHash": "2ca8548bcd903c49bce5648ea3ac5556ea07ab39201db1e562a8e8c074bfc555",
+      "sourceRevision": "71621474d2628c8feb9a624a88bcda47cbe708e5",
+      "kind": "installed",
+      "release": "0.5.102"
+    },
+    {
+      "profileHash": "19a0b0fc66e2b0e66d71eddb0b1d861e678b8816deb4d071e5105424584d56b0",
+      "sourceRevision": "71621474d2628c8feb9a624a88bcda47cbe708e5",
+      "kind": "tutorial",
+      "release": "0.5.102"
+    },
+    {
+      "profileHash": "217ff84343bb7e641330a9e72b4bcb617e08cae25747e12a91c8a73765fcf702",
+      "sourceRevision": "9d8debd1a7462c494106fb890b939040740390bf",
+      "kind": "installed",
+      "release": "0.5.103"
+    },
+    {
+      "profileHash": "19a0b0fc66e2b0e66d71eddb0b1d861e678b8816deb4d071e5105424584d56b0",
+      "sourceRevision": "9d8debd1a7462c494106fb890b939040740390bf",
+      "kind": "tutorial",
+      "release": "0.5.103"
+    },
+    {
+      "profileHash": "217ff84343bb7e641330a9e72b4bcb617e08cae25747e12a91c8a73765fcf702",
+      "sourceRevision": "54dc88558e6a954776224a0ee219bcbb917419de",
+      "kind": "installed",
+      "release": "0.5.104"
+    },
+    {
+      "profileHash": "19a0b0fc66e2b0e66d71eddb0b1d861e678b8816deb4d071e5105424584d56b0",
+      "sourceRevision": "54dc88558e6a954776224a0ee219bcbb917419de",
+      "kind": "tutorial",
+      "release": "0.5.104"
+    },
+    {
+      "profileHash": "b85ed4397473d2a524ef6f3c4365d2eebc62841dd6564493c6272713bbf6a190",
+      "sourceRevision": "516d4dcea6c7c3c546b6135086a606c4a7ca7d35",
+      "kind": "installed",
+      "release": "0.5.105"
+    },
+    {
+      "profileHash": "c781cb7c8127e58d82083ea1ca6a1c0c3ffa87115714af1357702b937ad51039",
+      "sourceRevision": "516d4dcea6c7c3c546b6135086a606c4a7ca7d35",
+      "kind": "tutorial",
+      "release": "0.5.105"
+    },
+    {
+      "profileHash": "90b3dbe21af06952518c35c4cfcf065f6feda4beff26533cb279674d20bbc206",
+      "sourceRevision": "35ba2ccbc17b1edd43ccd13e3cd6d964cd1a48a4",
+      "kind": "installed",
+      "release": "0.5.106"
+    },
+    {
+      "profileHash": "355a7752bf205be183f4670ed931163001c4cf2bfefdd4694a8feb33eee914fb",
+      "sourceRevision": "35ba2ccbc17b1edd43ccd13e3cd6d964cd1a48a4",
+      "kind": "tutorial",
+      "release": "0.5.106"
+    }
+  ]
+}
