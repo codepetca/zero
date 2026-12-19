@@ -199,9 +199,13 @@ try {
     # Allow only newly generated cache entries. Every original file must
     # retain its hash, and any other additions still fail the trial.
     $nodeCache = '^vscodium\\resources\\app\\node-compile-cache\\(?:main|extension-host)\\v[0-9.]+-x64-[a-f0-9]{8}\\[a-f0-9]{8}:[a-f0-9]{64}$'
-    $toolChanges = @(Compare-Object $beforeTools @(Tool-Inventory) |
+    $inventory = @(Tool-Inventory)
+    $diff = @(Compare-Object $beforeTools $inventory)
+    Write-Host "Total inventory delta $($diff.Count)"
+    $diff | Select-Object -First 10 | ConvertTo-Json | Write-Host
+    $toolChanges = @(Compare-Object $beforeTools $inventory |
         Where-Object { $_.SideIndicator -ne '=>' -or $_.InputObject -notmatch $nodeCache })
-    if ($toolChanges.Count -gt 0) { throw 'Bundled tool inventory changed during trial.' }
+    if ($toolChanges.Count -gt 0) { $toolChanges | Select-Object -First 10 | ConvertTo-Json | Write-Host; throw 'Bundled tool inventory changed during trial.' }
     $report.warm = 'passed'; $report.status = 'passed'; $stage = 'passed'
 } catch {
     $message = $_.Exception.Message
