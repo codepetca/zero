@@ -43,7 +43,8 @@ internal static class RuntimeHarness
         public string Architecture { get; set; } = "AMD64";
         public bool Unsupported, BrokenDownload, CancelDownload, RejectInstall, Timeout, RepairJavaOnDownload, RepairNodeOnDownload, FailGitDownload;
         public string GitVersion = "2.56.1.windows.1", InstalledGitVersion;
-        public bool CancelGitDownload;
+        public bool CancelGitDownload, RejectLaunch;
+        public string InstallVersion = "0.5.18";
         public byte[] Git = Zip("cmd/git.exe", "fake git", "ucrt64/bin/git.exe", "fake git engine",
             "ucrt64/bin/git-remote-https.exe", "fake HTTPS", "ucrt64/bin/libcurl-4.dll", "fake curl",
             "ucrt64/bin/libcurl-openssl-4.dll", "fake curl TLS", "ucrt64/etc/ssl/certs/ca-bundle.crt", "fake CA", "usr/bin/sh.exe", "fake shell");
@@ -103,7 +104,7 @@ internal static class RuntimeHarness
                 if (info.Arguments.Contains("--install-extension"))
                 {
                     Installs++;
-                    if (!RejectInstall) { if (info.Arguments.Contains("redhat.java")) RedhatVersion = "1.50.0"; else ZeroVersion = "0.5.18"; }
+                    if (!RejectInstall) { if (info.Arguments.Contains("redhat.java")) RedhatVersion = "1.50.0"; else ZeroVersion = InstallVersion; }
                     output = "installed\n";
                 }
                 else if (info.Arguments.Contains("--list-extensions")) output = (ZeroVersion == null ? "" : "zero.zero@" + ZeroVersion + "\n") + (RedhatVersion == null ? "" : "redhat.java@" + RedhatVersion + "\n");
@@ -111,7 +112,7 @@ internal static class RuntimeHarness
             }
             return Task.FromResult(new CheckResult { ExitCode = 0, Output = output, TimedOut = Timeout });
         }
-        public void Launch(ProcessStartInfo info) { Launched = info; }
+        public void Launch(ProcessStartInfo info) { if (RejectLaunch) throw new IOException("cached editor failed to start"); Launched = info; }
     }
     private sealed class Fixture : IDisposable
     {
@@ -163,7 +164,7 @@ internal static class RuntimeHarness
         Environment.SetEnvironmentVariable(Distribution.Marker, "msix-feasibility");
         try
         {
-            TestGit(parent); TestRetainedKitIntegration(parent); TestLifecycle(parent); TestRecovery(parent); TestNodeRecovery(parent); TestFailures(parent); TestArchives(parent); TestPortable(parent, false); TestPortable(parent, true);
+            TestGit(parent); TestCompletePortableFallback(parent); TestRetainedKitIntegration(parent); TestLifecycle(parent); TestRecovery(parent); TestNodeRecovery(parent); TestFailures(parent); TestArchives(parent); TestPortable(parent, false); TestPortable(parent, true);
         }
         finally { Environment.SetEnvironmentVariable("PATH", inheritedPath); Environment.SetEnvironmentVariable(Distribution.Marker, inheritedDistribution); WindowsRuntimeArchive.DeleteStaging(parent); }
         return checks;
@@ -318,6 +319,49 @@ internal static class RuntimeHarness
             var runtime = f.Runtime(); int prompts = 0; runtime.ApproveGitDownload = () => { prompts++; return false; };
             runtime.Prepare(null, CancellationToken.None).GetAwaiter().GetResult(); runtime.Open(true, CancellationToken.None).GetAwaiter().GetResult();
             Assert(prompts == 1 && f.Host.Launched.EnvironmentVariables["ZERO_GIT_SETUP_FAILED"] == "1", "declined Git consent leaves local editor usable");
+        }
+    }
+    private static void TestCompletePortableFallback(string parent)
+    {
+        using (var f = new Fixture(parent))
+        {
+            Harness.CreateKit(f.Kit, "0.5.18");
+            string home = Path.Combine(f.Root, "home"), installed = Path.Combine(home, Distribution.KitFolder);
+            Harness.CreateKit(installed, "0.5.18");
+            // Use ordinary starter source/build bytes from the prior release's
+            // checkout, rather than an empty placeholder student project.
+            foreach (string relative in new[] { "pom.xml", "src/main/java/Main.java" })
+            {
+                string source = Path.Combine(Directory.GetCurrentDirectory(), "student-template", relative.Replace('/', Path.DirectorySeparatorChar));
+                string target = Path.Combine(installed, "starter", relative.Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)); File.Copy(source, target);
+            }
+            string saved = Path.Combine(installed, "starter", "saved-student-work.txt"); File.WriteAllText(saved, "student saved work");
+            string newer = Path.Combine(f.Root, "cached-newer"); Harness.CreateKit(newer, "0.5.19");
+            foreach (string relative in new[] { "setup/windows-downloads.json", "optional/Zero.code-profile" }) {
+                string destination = Path.Combine(newer, relative.Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)); File.Copy(Path.Combine(f.Kit, relative.Replace('/', Path.DirectorySeparatorChar)), destination);
+            }
+            // Cached launch advances the shared setup, then fails before opening
+            // its editor. The original launcher must still prepare and open.
+            KitFiles.UpdateCompletePortableKit(newer, KitFiles.InspectDefaultFolder(home), CancellationToken.None);
+            f.Host.InstallVersion = "0.5.19";
+            var cachedRuntime = new WindowsRuntime(newer, f.Data, Path.Combine(installed, "starter"), f.Host);
+            cachedRuntime.Prepare(null, CancellationToken.None).GetAwaiter().GetResult();
+            f.Host.RejectLaunch = true;
+            Reject(() => cachedRuntime.Open(true, CancellationToken.None).GetAwaiter().GetResult(), "cached launch fails after shared setup and runtime preparation");
+            f.Host.RejectLaunch = false; f.Host.InstallVersion = "0.5.18";
+            var before = Directory.GetFiles(installed, "*", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes);
+            Reject(() => KitFiles.UpdateKit(f.Kit, KitFiles.InspectDefaultFolder(home), CancellationToken.None), "generic downgrade guard remains active");
+            string selected = KitFiles.UpdateCompletePortableKit(f.Kit, KitFiles.InspectDefaultFolder(home), CancellationToken.None);
+            Assert(selected == installed, "Complete fallback retains existing starter path");
+            Assert(before.Count == Directory.GetFiles(installed, "*", SearchOption.AllDirectories).Length && before.All(pair => File.ReadAllBytes(pair.Key).SequenceEqual(pair.Value)), "Complete fallback leaves newer setup and real prior starter byte-for-byte intact");
+            var runtime = new WindowsRuntime(f.Kit, f.Data, Path.Combine(installed, "starter"), f.Host);
+            runtime.Prepare(null, CancellationToken.None).GetAwaiter().GetResult();
+            runtime.Open(true, CancellationToken.None).GetAwaiter().GetResult();
+            Assert(f.Host.Launched.EnvironmentVariables["ZERO_KIT_DIR"] == f.Kit, "fallback editor uses original sealed kit instead of newer shared setup");
+            Assert(f.Host.Launched.WorkingDirectory == Path.Combine(installed, "starter") && File.ReadAllText(saved) == "student saved work", "fallback opens prior starter without losing saved work");
+            Assert(File.ReadAllText(Path.Combine(installed, "setup", "kit.properties")).Contains("kitVersion=0.5.19"), "fallback runtime leaves newer setup installed");
         }
     }
     private static void TestRetainedKitIntegration(string parent)

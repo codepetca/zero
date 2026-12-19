@@ -41,7 +41,11 @@ namespace ZeroSetup
             progress("Preparing Zero…");
             var target = KitFiles.InspectDefaultFolder(home);
             await Task.Run(() => target.Existing
+#if ZERO_PORTABLE_BUNDLED
+                ? KitFiles.UpdateCompletePortableKit(bundledKit, target, cancellation)
+#else
                 ? KitFiles.UpdateKit(bundledKit, target, cancellation)
+#endif
                 : KitFiles.PlaceFreshKit(bundledKit, home, Distribution.KitFolder, cancellation), cancellation);
             // Configuration is always trusted from this installed app's payload,
             // rather than from an editable student copy of the support files.
@@ -72,9 +76,6 @@ namespace ZeroSetup
             runtime.ApproveGitDownload = () => DependencyConsent.EnsureGit(dataRoot, ApproveGitDownload);
 #endif
             await runtime.Prepare(progress, cancellation);
-#if ZERO_PORTABLE_BUNDLED
-            PortableUpdates.MarkHealthy();
-#endif
         }
         public async Task Open(CancellationToken cancellation, string uri)
         {
@@ -83,6 +84,9 @@ namespace ZeroSetup
             KitFiles.RejectReparseAncestors(marker);
             await runtime.Open(File.Exists(marker), cancellation, uri);
             File.WriteAllText(marker, "1");
+#if ZERO_PORTABLE_BUNDLED
+            PortableUpdates.MarkHealthy();
+#endif
         }
         public void Dispose() { bundledKit = null; }
     }
