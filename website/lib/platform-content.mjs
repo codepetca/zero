@@ -2,7 +2,7 @@
 // The targets are explicit so a changed lesson fails validation instead of silently
 // showing students an outdated copy of a whole paragraph.
 const macUpdate = 'On Mac, you can also use **Zero: Check for Updates**.';
-const windowsUpdate = 'On Windows, use **Zero: Check for Updates** for a standalone install, open the Microsoft Store’s updates page for a Store install, or ask school IT about updating a Portable copy.';
+const windowsUpdate = 'On Windows, use **Zero: Check for Updates** for a standalone install, open the Microsoft Store’s updates page for a Store install, or reopen Zero.exe for automatic updates on a personal Portable installation. Ask school IT about a managed Portable copy.';
 const variants = {
   'lesson-15': [
     ['**Cmd+Shift+P** on a Mac\n\n**Ctrl+Shift+P** on Windows', '**[Cmd+Shift+P](#zero-platform-mac)[Ctrl+Shift+P](#zero-platform-windows)**'],

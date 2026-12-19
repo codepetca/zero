@@ -10,4 +10,4 @@ export default function proxy(request: NextRequest, event: NextFetchEvent) {
   return workosConfigured() && path !== '/zero-account/callback' && path !== '/zero-account/sign-out'
     ? authkit(request, event) : NextResponse.next();
 }
-export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico|webfx/20260917/licenses/).*)'] };
+export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico|webfx/20260917/licenses/|updates/portable/stable[.]json$).*)'] };

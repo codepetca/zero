@@ -231,3 +231,15 @@ test('portable Windows update commands defer to school IT without launching anot
   for (const action of Object.values(commands)) await action();
   assert.deepEqual(messages, Array(2).fill('School IT manages updates for this copy of Zero.'));
 });
+
+test('personal Portable explains automatic updates without launching an installer', async () => {
+  const messages = [];
+  const commands = createNativeUpdateCommands({
+    window:{showInformationMessage:message => messages.push(message)}
+  }, {
+    platform:'win32', environment:{ZERO_WINDOWS_DISTRIBUTION:'portable', ZERO_PORTABLE_AUTO_UPDATE:'1'},
+    spawnProcess:() => assert.fail('unexpected updater launch')
+  });
+  await commands['zero.checkForUpdates']();
+  assert.match(messages[0], /automatically.*Zero.exe/);
+});

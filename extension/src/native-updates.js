@@ -68,7 +68,9 @@ function createNativeUpdateCommands(vscode, {
       return;
     }
     if (platform === 'win32' && environment.ZERO_WINDOWS_DISTRIBUTION === 'portable') {
-      await vscode.window.showInformationMessage('School IT manages updates for this copy of Zero.');
+      await vscode.window.showInformationMessage(environment.ZERO_PORTABLE_AUTO_UPDATE === '1'
+        ? 'Zero Portable checks for updates automatically. Close Zero and open Zero.exe again to use a downloaded update.'
+        : 'School IT manages updates for this copy of Zero.');
       return;
     }
     try {

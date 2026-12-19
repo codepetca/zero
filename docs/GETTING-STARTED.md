@@ -92,4 +92,4 @@ Run and test your app first. Check that the tested version is on GitHub **main**
 - **Need to update Zero?** Choose the action in the reminder or choose **Later**
   to wait a week for the same version.
   On Mac, you can also use **Zero: Check for Updates**.
-  On Windows, use **Zero: Check for Updates** for a standalone install, open the Microsoft Store’s updates page for a Store install, or ask school IT about updating a Portable copy.
+  On Windows, use **Zero: Check for Updates** for a standalone install, open the Microsoft Store’s updates page for a Store install, or reopen Zero.exe for automatic updates on a personal Portable installation. Ask school IT about a managed Portable copy.
