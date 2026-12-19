@@ -10,7 +10,7 @@ permission to publish from this ledger.
 | GitHub manual kit | Zero 0.5.106 is public. All three downloads match preparation run 50501093382. [Release](https://github.com/codepetca/zero/releases/tag/v0.5.106) | Preserve the published kit, starter, and VSIX. |
 | Website | All 37 WebFX backup URLs served the original pinned sources in a production outage simulation. [Downloads](https://zero.codepet.ca/downloads) | Verify the download links and update notices after each rollout. |
 | Mac installer | The signed and stapled 0.5.106 DMG and both Git source archives match the seal. [Release](https://github.com/codepetca/zero/releases/tag/setup-v0.5.106) | Preserve the published DMG and source archives. |
-| Windows Store | Zero Studio 1.5.105.0 x64 is public. A clean hosted Windows runner installed the Store-signed package, matched the launcher to the tested candidate, and completed first run with Git. [Public install](https://github.com/codepetca/zero/actions/runs/50494015052) | Verify the deployed desktop version notice. |
+| Windows Store | Zero Studio 1.5.106.0 x64 is public. A clean hosted Windows runner installed the Store-signed package, matched the launcher to the tested candidate, and completed first run with Git. [Public install](https://github.com/codepetca/zero/actions/runs/50508814630) | Verify the deployed desktop version notice. |
 | Windows Portable | The 0.5.106 Complete and school staging ZIPs match their sealed files. [Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.106) · [Staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.106) | The school stages its preferred ZIP under its existing device policy. |
 | Windows standalone download | [0.5.77 unsigned preview](https://github.com/codepetca/zero/releases/tag/windows-preview-v0.5.77) and its [matching manual kit](https://github.com/codepetca/zero/releases/tag/windows-manual-v0.5.77) are public. | Hosted setup and JavaFX passed. Physical and school-managed Windows devices remain untested. |
 
@@ -27,7 +27,11 @@ used `e5e7bc99c`. The [exact Portable test](https://github.com/codepetca/zero/ac
 passed cold and warm launches. [Publication](https://github.com/codepetca/zero/actions/runs/50502763967)
 verified the public kit and both Portable downloads. The
 [Windows candidate](https://github.com/codepetca/zero/actions/runs/50501124140)
-passed setup on a test-signed copy. Store publication requires separate proof.
+passed setup on a test-signed copy. Microsoft published version 1.5.106.0
+through submission 37. The Canadian catalog listed the exact x64 package.
+A [clean Windows installation](https://github.com/codepetca/zero/actions/runs/50508814630)
+verified the Microsoft Store signature and matched the installed launcher’s
+SHA-256 to the submitted executable. First-run setup with Git passed.
 No physical classroom PC was tested.
 
 Apple accepted submission `4d1bc06d-1426-4d02-abf8-b3e10856521b`.
