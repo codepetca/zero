@@ -2,6 +2,7 @@
 // or override the separate production route hold.
 import {X509Certificate} from 'node:crypto';
 import {checkServerIdentity} from 'node:tls';
+import {createReadModels} from '../../jams/postgres-read-models.mjs';
 import {createPostgresJamStore} from '../../jams/postgres-registry.mjs';
 import {createGitHubRepositoryVerifier,createGitHubSourceVerifier} from '../../jams/github-source.mjs';
 import {JamError} from '../../jams/service.mjs';
@@ -73,6 +74,10 @@ const identitySql=`SELECT pg_catalog.current_database() AS database,current_user
   pg_catalog.has_schema_privilege(current_user,n.oid,'CREATE') AS schema_create,
   pg_catalog.pg_has_role(current_user,c.relowner,'MEMBER') AS owner_member,
   pg_catalog.has_table_privilege(current_user,c.oid,'SELECT') AS readable,
+  EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid OPERATOR(pg_catalog.=) c.oid
+    AND a.attname OPERATOR(pg_catalog.=) 'read_models' AND NOT a.attisdropped
+    AND a.atttypid OPERATOR(pg_catalog.=) 'pg_catalog.jsonb'::pg_catalog.regtype
+    AND pg_catalog.has_column_privilege(current_user,c.oid,a.attnum,'UPDATE')) AS indexed_reads,
   pg_catalog.has_column_privilege(current_user,c.oid,'generation','UPDATE') AS generation_write,
   pg_catalog.has_column_privilege(current_user,c.oid,'document','UPDATE') AS document_write,
   pg_catalog.has_column_privilege(current_user,c.oid,'epoch','UPDATE') AS epoch_write,
@@ -102,7 +107,10 @@ export function createProductionPostgresAuthoritySelector({env=process.env,now=D
   let pending,pool,closed=false,compromised=false;
   // The store accepts only its fixed production target; no staging/local relation
   // is a fallback. Construction fails before pool creation if unsupported.
-  let baseStore;try{baseStore=createPostgresJamStore({pool:{connect:()=>pool.connect()},target:'production'});}catch{unavailable();}
+  const options={pool:{connect:()=>pool.connect()},target:'production'};
+  const original=createPostgresJamStore(options);
+  const indexed=createPostgresJamStore({...options,models:createReadModels(pinned.password,env.NODE_ENV==='production'?100:200)});
+  let base=original;
   const guard=()=>{
     if(closed||compromised)unavailable();
     let current;try{current=config(env);}catch{compromised=true;unavailable();}
@@ -139,6 +147,7 @@ export function createProductionPostgresAuthoritySelector({env=process.env,now=D
         ['elevated','membership','delegated_access','schema_create','owner_member','epoch_write','singleton_write','extra_write','public_access','unexpected_access','runtime_grant_option'].some(key=>row[key]!==false)||
         ['readable','generation_write','document_write','row_security','force_row_security','provider_membership_safe','owner_safe'].some(key=>row[key]!==true)){compromised=true;unavailable();}
       check();release(false);check();
+      base=row.indexed_reads===true?indexed:original;
     }catch{stopped=true;try{release(true);}catch{}unavailable();}
     finally{clearTimeout(timer);}
   }
@@ -163,7 +172,12 @@ export function createProductionPostgresAuthoritySelector({env=process.env,now=D
       if(typeof value.on==='function')value.on('error',()=>{});
       pool=value;
       try{guard();}catch{pool=undefined;void Promise.resolve().then(()=>value.end()).catch(()=>{});unavailable();}
-      const base=baseStore;
+      async function readIndex(name,options){
+        guard();const result=await base[name]?.(options);guard();
+        if(!result)return null;
+        checkEpoch(result);
+        return result.data===null?null:result;
+      }
       async function snapshot(options){guard();const result=await base.snapshot(options);guard();return guardSnapshot(result);}
       async function transact(callback,options){
         guard();if(typeof callback!=='function')unavailable();
@@ -180,7 +194,11 @@ export function createProductionPostgresAuthoritySelector({env=process.env,now=D
         },options);
         guard();return result;
       }
-      return Object.freeze({snapshot,transact,async compareAndSwap(id,expected,state,update={}){return transact(tx=>tx.compareAndSwap(id,expected,state,update),{signal:update.signal});}});
+      return Object.freeze({snapshot,transact,
+        validated:()=>readIndex('validated'),
+        visibilityModel:options=>readIndex('visibilityModel',options),
+        directory:options=>readIndex('directory',options),
+        async compareAndSwap(id,expected,state,update={}){return transact(tx=>tx.compareAndSwap(id,expected,state,update),{signal:update.signal});}});
     })();
     const store=await pending;guard();return store;
   }
@@ -205,7 +223,7 @@ export function createProductionPostgresAuthoritySelector({env=process.env,now=D
       try{
         if(!options||typeof options!=='object'||Array.isArray(options)||Object.keys(options).some(key=>key!=='sourceToken'))unavailable();
         const {sourceToken}=options;if(sourceToken!==undefined&&(typeof sourceToken!=='string'||!/^[\x21-\x7e]{10,1024}$/.test(sourceToken)))unavailable();
-        guard();const store=await makeStore();await checkIdentity();await store.snapshot();guard();
+        guard();const store=await makeStore();await checkIdentity();if(!await store.validated())await store.snapshot();guard();
         const authority=compose(store,sourceToken);
         const service=Object.freeze(Object.fromEntries(Object.entries(authority.service).map(([name,method])=>[name,async(...args)=>{
           try{guard();await checkIdentity();guard();const result=await method(...args);guard();return result;}

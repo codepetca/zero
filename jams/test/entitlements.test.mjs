@@ -144,3 +144,13 @@ test('a creator directory lists their own unlisted jams with visibility fields o
   assert.equal(Object.hasOwn(await f.service.listSummaries(undefined),'hosted'),false);
   assert.equal(Object.hasOwn(await f.service.list(creator),'hosted'),false);
 });
+
+test('custom operation limits require full validation even with an indexed directory',async()=>{
+  const f=fixture(),proposal=await f.service.propose(input());
+  await f.service.mutate({id:proposal.eventId,actor:participant,action:'join',revision:proposal.revision,operationId:'limited-join',repositoryUrl:'https://github.com/student/project'});
+  let reads=0;
+  const store={...f.store,async directory(){reads++;return null;}};
+  const service=createJamService({store,verifySource:async()=>{},limits:{operations:1}});
+  await assert.rejects(service.listSummaries(),status(503));
+  assert.equal(reads,0);
+});

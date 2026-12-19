@@ -361,3 +361,64 @@ test('direct visibility never serves cached holds after a failure or epoch chang
     await assert.rejects(selector.readVisibility(),unavailable);
   }finally{await selector.close();}
 });
+
+test('indexed requests fetch only the requested fields and resample the clock',async()=>{
+  const {createReadModels}=await import('../../jams/postgres-read-models.mjs');
+  const {fixture,creator,participant}=await import('../../jams/test/fixtures.mjs');
+  const f=fixture(),{db,pool}=fakePool();
+  const proposal=await f.service.propose({actor:creator,operationId:'model-propose',manifest:hostedManifest()});
+  const id=proposal.eventId;
+  await f.service.mutate({id,actor:participant,action:'join',revision:proposal.revision,operationId:'model-join',repositoryUrl:'https://github.com/student/project'});
+  db.document.events[id]=(await f.store.read(id)).state;
+  const fingerprint=createHash('sha256').update(JSON.stringify(db.document)).digest('hex');
+  const models=createReadModels(secret,200).build({...db,fingerprint});
+  db.identity.indexed_reads=true;
+  const connect=pool.connect,reads=[];
+  pool.connect=async()=>{
+    const client=await connect(),query=client.query;
+    client.query=async(sql,params)=>{
+      if(!sql.startsWith('WITH source'))return query(sql,params);
+      const [kind,candidate]=params;
+      reads.push(kind);
+      return {rows:[{epoch,generation:'0',fingerprint,model:candidate===fingerprint?null:models[kind]}]};
+    };
+    return client;
+  };
+  let time=Date.parse('2030-01-02T12:00:00Z');
+  const selector=createProductionPostgresAuthoritySelector({env:config(),now:()=>time,fetchImpl:noFetch,poolFactory:()=>pool});
+  try{
+    assert.equal((await selector.readVisibility()).isHeld('202'),true);
+    const {service}=await selector.authorityForRequest();
+    for(const actor of [undefined,creator,participant]){
+      const expected=await f.service.listSummaries(actor);
+      if(actor===participant)expected.hostingAccess.canCreate=false;
+      assert.deepEqual(await service.listSummaries(actor),expected);
+    }
+    time=Date.parse('2030-01-05T00:00:00Z');f.setTime(time);
+    assert.equal((await selector.readVisibility()).isHeld('202'),false);
+    assert.deepEqual(await service.listSummaries(),await f.service.listSummaries());
+    assert.deepEqual(reads,['visibility','validated','public200','directory200','directory200','visibility','public200']);
+    assert.equal(db.downloads,undefined);
+    db.identity.elevated=true;
+    await assert.rejects(selector.readVisibility(),unavailable);
+  }finally{await selector.close();}
+});
+
+test('a model miss on another epoch permanently closes the selector before fallback',async()=>{
+  const {db,pool}=fakePool(),connect=pool.connect;
+  db.identity.indexed_reads=true;
+  pool.connect=async()=>{
+    const client=await connect(),query=client.query;
+    client.query=async(sql,params)=>sql.startsWith('WITH source')
+      ?{rows:[{epoch:'b'.repeat(24),generation:'0',fingerprint:'a'.repeat(64),model:null}]}
+      :query(sql,params);
+    return client;
+  };
+  const selector=createProductionPostgresAuthoritySelector({env:config(),now:()=>now,fetchImpl:noFetch,poolFactory:()=>pool});
+  try{
+    await assert.rejects(selector.readVisibility(),unavailable);
+    db.identity.indexed_reads=false;
+    await assert.rejects(selector.authorityForRequest(),unavailable);
+    assert.equal(db.downloads,undefined);
+  }finally{await selector.close();}
+});

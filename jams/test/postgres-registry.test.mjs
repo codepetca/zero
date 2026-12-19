@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {userInfo} from 'node:os';
-import {mkdtemp,mkdir,rm} from 'node:fs/promises';
+import {readFile,mkdtemp,mkdir,rm} from 'node:fs/promises';
 import {execFile as execFileCallback} from 'node:child_process';
 import {promisify} from 'node:util';
 import {join,isAbsolute} from 'node:path';
 import {createJamService} from '../service.mjs';
 import {POSTGRES_REGISTRY_SCHEMA,POSTGRES_REGISTRY_SEED,PostgresRegistryUnknown,createPostgresJamStore,freshRegistryEpoch} from '../postgres-registry.mjs';
-import {hostedManifest} from './fixtures.mjs';
+import {createReadModels} from '../postgres-read-models.mjs';
+import {creator,participant,fixture,hostedManifest} from './fixtures.mjs';
 
 const modulePath=process.env.ZERO_TEST_PG_MODULE,socket=process.env.ZERO_TEST_PG_SOCKET;
 const execFile=promisify(execFileCallback);
@@ -71,6 +72,51 @@ test('staging SQL ignores hostile search-path domain and comparison operators',{
   const store=createPostgresJamStore({pool:runtime,target:'staging'}),before=await store.snapshot();
   assert.equal(await store.compareAndSwap(null,before.revision,null,{settlements:{schema:1,operations:{}}}),true);
   const after=await store.snapshot();assert.notEqual(after.revision,before.revision);assert.equal(after.revision,'d'.repeat(24)+'0'.repeat(15)+'1');
+  // Exercise the additive production migration under the same hostile path.
+  await admin.query(`CREATE ROLE zerojams_production_owner NOLOGIN;
+    CREATE ROLE zerojams_production_runtime LOGIN;
+    CREATE SCHEMA zerojams_production_private AUTHORIZATION zerojams_production_owner;
+    SET ROLE zerojams_production_owner;
+    ${POSTGRES_REGISTRY_SCHEMA.replace('CREATE TABLE zero_jams_registry_poc','CREATE TABLE zerojams_production_private.registry')}
+    GRANT USAGE ON SCHEMA zerojams_production_private TO zerojams_production_runtime;
+    GRANT SELECT,UPDATE(generation,document) ON zerojams_production_private.registry TO zerojams_production_runtime;
+    RESET ROLE;`);
+  // PG14 does not support PG18 membership options. The PG18 integration
+  // fixture separately exercises the entire grant and revocation sequence.
+  const migration=await readFile(new URL('../production/read-models.sql',import.meta.url),'utf8');
+  await admin.query(migration.replace(/^(?:GRANT|REVOKE) zerojams_production_owner .*$/gm,''));
+  await admin.query('INSERT INTO zerojams_production_private.registry (singleton,epoch,generation,document) VALUES (1,$1,0,$2::pg_catalog.jsonb)',['c'.repeat(24),JSON.stringify({events:{},settlements:{schema:1,operations:{}}})]);
+  const pool=connect('zerojams_production_runtime','zero_hostile,pg_catalog');
+  const cold=()=>createPostgresJamStore({pool,target:'production',models:createReadModels('fixture',100)});
+  const writer=cold();
+  assert.equal((await writer.visibilityModel()).data,null);
+  await writer.rebuild();
+  assert.deepEqual((await cold().visibilityModel()).data,[]);
+  const f=fixture();
+  const proposal=await f.service.propose({actor:creator,operationId:'fixture-proposal',manifest:hostedManifest()});
+  const id=proposal.eventId;
+  await f.service.mutate({id,actor:participant,action:'join',revision:proposal.revision,operationId:'fixture-join',repositoryUrl:'https://github.com/student/project'});
+  const state=(await f.store.read(id)).state;
+  assert.equal(await writer.compareAndSwap(id,(await writer.snapshot()).revision,state),true);
+  const reader=cold(),model=await reader.visibilityModel();
+  assert.deepEqual(model.data[0].held,['202']);
+  model.data[0].held.length=0;
+  assert.deepEqual((await reader.visibilityModel()).data[0].held,['202']);
+  const result=await reader.directory({participants:100,anonymous:true});
+  assert.equal(result.data.hosts,undefined);
+  assert.equal(result.data.events[0].participantCount,1);
+  const {rows:[sizes]}=await admin.query("SELECT length(document::text) AS full_bytes,length((read_models->'visibility')::text) AS visibility_bytes,length((read_models->'public100')::text) AS directory_bytes FROM zerojams_production_private.registry");
+  t.diagnostic(JSON.stringify(sizes));
+  assert.ok(sizes.visibility_bytes<sizes.directory_bytes&&sizes.directory_bytes<sizes.full_bytes);
+  await admin.query("UPDATE zerojams_production_private.registry SET read_models=jsonb_set(read_models,'{visibility,body}','\"[]\"')");
+  assert.equal((await cold().visibilityModel()).data,null);
+  await writer.rebuild();
+  assert.deepEqual((await cold().visibilityModel()).data[0].held,['202']);
+  await admin.query("UPDATE zerojams_production_private.registry SET document=jsonb_set(document,'{settlements}','{}')");
+  assert.equal((await reader.visibilityModel()).data,null);
+  assert.equal((await reader.directory({participants:100,anonymous:true})).data,null);
+  await assert.rejects(reader.snapshot(),error=>error.status===503);
+
 });
 
 test('snapshot times out pending pool acquisition and destroys a client that arrives late',async()=>{
