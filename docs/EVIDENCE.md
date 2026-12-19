@@ -15748,7 +15748,11 @@ After the CI-only repair in PR 516, the saved exporter now checks the 37
 September source JARs from the Codepet Drawing Pad license bundle against
 their original locks. A cold Mac cache fetched 37 files, a warm pass fetched
 zero, and 33 focused tests passed. On the b31513223 base the tools comparison
-shows only index.js and generated builder.json. Existing projects require
+shows the exporter, its README and generated builder.json. Existing projects require
 Update Browser Tools with the updated editor. No student release is included.
 The CI seed is retired so the real Coin Game and browser lanes exercise the
 student path. See the PR for final review, checks and deployment scope.
+
+Independent Astra high and Terra medium reviews of b31513223..8d47097ad
+found no code blockers. The follow-up corrects the saved README to describe
+the WebFX host and the editor update action. No new dependency versions.
