@@ -13,9 +13,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      SOURCE_SHA: 009408755a5d81bdb4ed6964088b39dd8a082791
-      PREPARATION_RUN: '50520793187'
-      PORTABLE_PROOF_RUN: '50520812150'
+      SOURCE_SHA: 016ca45edb0c7090fa887aef2129b7fd18e0a3ab
+      PREPARATION_RUN: '50521576888'
+      PORTABLE_PROOF_RUN: '50521598550'
       EVIDENCE: .verification/release-0108
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -37,7 +37,7 @@ jobs:
           gh api "repos/codepetca/zero/actions/runs/$PREPARATION_RUN" --jq             '. | [.path,.conclusion,.event,.head_sha] | @tsv' |
             grep -Fx "$(printf '%s\t%s\t%s\t%s' .github/workflows/release-review.yml success workflow_dispatch "$SOURCE_SHA")"
           gh api "repos/codepetca/zero/actions/runs/$PORTABLE_PROOF_RUN" --jq             'select(.path == ".github/workflows/windows-native.yml") | [.head_sha,.conclusion,.event] | @tsv' |
-            grep -Fx "$(printf '%s\t%s\t%s' 0076c5ef048a3fb453ae3b142a49e5d00a7bc929 success workflow_dispatch)"
+            grep -Fx "$(printf '%s\t%s\t%s' 7eba662d440e67c90cf951f0eb1d2c5c9e9166c4 success workflow_dispatch)"
           mkdir -p "$EVIDENCE"
           cp tools-only/zero-0108/*.py tools-only/zero-0108/*.mjs "$EVIDENCE/"
           gh run download "$PREPARATION_RUN" --name "zero-0.5.108-review-$PREPARATION_RUN" --dir "$EVIDENCE/kit"

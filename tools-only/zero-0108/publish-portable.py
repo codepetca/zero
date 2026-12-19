@@ -38,7 +38,7 @@ kit_source_lines = (root / "kit" / "SOURCE.txt").read_text().splitlines()
 assert len(kit_source_lines) == 4 and kit_source_lines[:3] == [
     f"Repository: {repo}", f"Commit: {source}", f"Version: {version}"
 ]
-assert kit_source_lines[3] == "Run: 50520793187"
+assert kit_source_lines[3] == "Run: 50521576888"
 if args.publish:
     subprocess.run(["git", "merge-base", "--is-ancestor", source, "origin/main"], cwd=root.parents[1], check=True)
 asset = manifest["asset"]
