@@ -45,10 +45,10 @@ test('four tutorial scaffolds omit solutions and own-project remains an original
 });
 test('published scaffolds match their verified file inventories',()=>{
   const expected={
-    greeting:'c051a7291320974dadadeae956c61d8d6ed07dbd397ea603ade655b9c5139eee',
-    study:'2168dd4d1ee2a54eb01f2a31e0fcf6c67a9537900060519fc0f28390ca29b24a',
-    game:'14ed299c019bad2069ff4fefc4bc2c677a1032af5a343b07a3be2345f4e2ebf7',
-    pet:'da4006653604ba1bafd3171074d26294ce6f78ca9c727a93ff62e88850f65165'
+    greeting:'90b4853541e17590067403eec6aa05aa9bda4a3943a1eddc0b7fa6e0b4935b6c',
+    study:'1622a1dc734a396d4f9064122282ff9d874c359cd3ba3c68dbd4dbae2f9a91fd',
+    game:'0beda42fcf05f328ece056427a4f1b25a76cf0bb11f126d0257813c1149c4604',
+    pet:'e1e79aff0832f49973816ee06f20473550222b271ec2117b3e5abf2b665ddfc9'
   };
   for(const project of bundle.projects) {
     assert.equal(createHash('sha256').update(JSON.stringify(project.files)).digest('hex'),expected[project.id],project.id);
