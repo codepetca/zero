@@ -153,3 +153,45 @@ binding, no self-approval, accepted revision stability, stale acknowledgment,
 half-open deadlines, CAS races, unknown writes and retry recovery, moderation,
 entry replacement/withdrawal, durable rates/capacities and fixed GitHub storage.
 Mocks do not establish live GitHub permission/hosting or physical browser proof.
+
+## Neon registry reads
+
+The canonical document still owns all Jam state. The optional private
+`read_models` column holds rebuilt data for admission, Hub visibility, the
+public directory and the signed-in directory. The last of these contains
+private host and review fields. Never serialize the column to a client.
+The service filters those fields per actor, checks current hosting access
+and samples the clock after reading. Detail, moderation, recovery and writes
+retain full validation.
+
+Every indexed query reads the current epoch, generation and SHA-256 of
+the canonical JSONB in one statement. A matching in-process fingerprint
+skips the payload. Cold reads check a versioned HMAC over the kind, epoch,
+generation, fingerprint and payload before bounded decompression. A miss
+requires an epoch check and a normal full read. Failures never authorize
+from a stale decision. Bump the index version in `postgres-read-models.mjs`
+for changes to validation, limits, visibility or summary semantics.
+
+### Operator rollout
+
+1. With separate migration approval, confirm the dedicated project, endpoint,
+   pinned epoch, restricted runtime grants and a compatible rollback release.
+   Confirm the column is absent. Apply [the additive migration](production/read-models.sql)
+   as the verified Neon provisioner in one transaction. It temporarily assumes
+   the NOLOGIN owner and removes its own grant before commit. Verify the
+   original provider memberships, forced RLS and the runtime column grant.
+2. Deploy reviewed code. The original reader remains available before migration.
+   Using the verified runtime connection and the same private secret as the
+   website, call `rebuild()` on the production PostgreSQL store configured with
+   `createReadModels(secret,100)`. It locks and validates the current document
+   and writes only the derived column. Do not print credentials or payloads.
+   Verify unchanged epoch, generation and document digest around the rebuild
+   on a quiet registry, then compare cold and warm public reads.
+3. Ordinary writes refresh the column before commit. Rotation, incompatible
+   versions and older writers can cause misses until a rebuild or current write.
+   Roll back the app independently, leaving the nullable column in place.
+   No index is a backup. Never restore the registry from it.
+
+The PostgreSQL 18 fixture exercises the actual membership sequence. The
+disposable PostgreSQL 14 test exercises reads, writes and stale or corrupt
+data with the owner already available. Both use synthetic records.
