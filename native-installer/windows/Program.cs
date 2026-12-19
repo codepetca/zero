@@ -45,6 +45,11 @@ namespace ZeroSetup
                         Application.Run(window);
                     }
                 }
+#if ZERO_PORTABLE_BUNDLED
+                // The editor is already open and the broker is released. Keep
+                // the bounded download alive without delaying either handoff.
+                PortableUpdates.BackgroundTask?.GetAwaiter().GetResult();
+#endif
             }
             catch (Exception error)
             {

@@ -89,19 +89,22 @@ namespace ZeroSetup
                         try {
                             folders.Ensure(candidate);
                             string pending = Path.Combine(candidate, ".launch-pending"); WindowsRuntimeFolders.Check(pending);
-                            if (File.Exists(pending)) continue;
+                            if (File.Exists(pending) && !File.Exists(Path.Combine(candidate, ".launch-healthy"))) continue;
                             JObject descriptor = VerifyEnvelope(ReadSmall(Path.Combine(candidate, EnvelopeFile)), PublicKey());
                             if ((string)descriptor["version"] != Path.GetFileName(candidate)) continue;
                             VerifyTree(candidate, "app", Component(descriptor, "app"), deadline.Token);
-                            foreach (string name in Names) foreach (string file in Files(candidate, name)) { deadline.Token.ThrowIfCancellationRequested(); WindowsRuntimeFolders.Check(file); }
+                            foreach (string name in Names.Where(n => n != "app")) {
+                                string componentPath = Path.Combine(candidate, "tools", name == "java" ? "java.vsix" : name);
+                                WindowsRuntimeFolders.Check(componentPath);
+                                if (!File.Exists(componentPath) && !Directory.Exists(componentPath)) throw new IOException("Missing cached tools.");
+                            }
                             string exe = Path.Combine(candidate, "Zero.exe");
                             WindowsRuntimeFolders.Check(exe);
                             using (var held = new FileStream(exe, FileMode.Open, FileAccess.Read, FileShare.Read)) {
                                 // All public arguments were already validated by InstanceBroker.Parse.
-                                File.WriteAllText(pending, "");
                                 Process process;
                                 try { process = Process.Start(new ProcessStartInfo(exe, String.Join(" ", args.Select(Quote))) { UseShellExecute = false, WorkingDirectory = candidate }); }
-                                catch { File.Delete(pending); throw; }
+                                catch { throw; }
                                 if (process == null) continue;
                                 process.Dispose(); return true;
                             }
@@ -118,13 +121,25 @@ namespace ZeroSetup
                 string executing = Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar);
                 if (OriginalRoot(executing) == executing) return;
                 string pending = Path.Combine(executing, ".launch-pending");
-                WindowsRuntimeFolders.Check(pending); if (File.Exists(pending)) File.Delete(pending);
+                WindowsRuntimeFolders.Check(pending);
+                string healthy = Path.Combine(executing, ".launch-healthy"); WindowsRuntimeFolders.Check(healthy);
+                File.WriteAllText(healthy, "");
+                if (File.Exists(pending)) File.Delete(pending);
             } catch { }
         }
+        internal static Task BackgroundTask { get; private set; }
         internal static void StartBackground()
         {
             string root = OriginalRoot(AppDomain.CurrentDomain.BaseDirectory);
-            Task.Run(async () => {
+            // Called only after broker ownership. Forwarded requests never mark a
+            // snapshot as failed, and a previously healthy version stays healthy.
+            try {
+                string executing = Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar);
+                if (!String.Equals(executing, root, StringComparison.OrdinalIgnoreCase) && !File.Exists(Path.Combine(executing, ".launch-healthy"))) {
+                    string pending = Path.Combine(executing, ".launch-pending"); WindowsRuntimeFolders.Check(pending); File.WriteAllText(pending, "");
+                }
+            } catch { }
+            BackgroundTask = Task.Run(async () => {
                 try {
                     if (!Eligible(root)) return;
                     using (var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(8)))
@@ -137,18 +152,18 @@ namespace ZeroSetup
                         using (var updateLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)) {
                             string last = Path.Combine(cache, "last-check"); WindowsRuntimeFolders.Check(last);
                             if (File.Exists(last) && DateTime.UtcNow - File.GetLastWriteTimeUtc(last) < TimeSpan.FromDays(1)) return;
-                            File.WriteAllText(last, "");
                             byte[] envelope = await Download(http, Feed, null, 131072, deadline.Token);
                             JObject descriptor = VerifyEnvelope(envelope, PublicKey());
                             Version version = Version.Parse((string)descriptor["version"]);
-                            if (version <= CurrentVersion()) return;
+                            if (version <= CurrentVersion()) { File.WriteAllText(last, ""); return; }
                             string versions = Path.Combine(cache, "versions"); folders.Ensure(versions);
                             foreach (string abandoned in Directory.EnumerateDirectories(versions, ".stage-*").Take(10)) {
                                 try { WindowsRuntimeArchive.DeleteStaging(abandoned); } catch (IOException) { } catch (UnauthorizedAccessException) { }
                             }
                             string target = Path.Combine(versions, version.ToString()); WindowsRuntimeFolders.Check(target);
-                            if (Directory.Exists(target)) return;
+                            if (Directory.Exists(target)) { File.WriteAllText(last, ""); return; }
                             await Prepare(root, versions, descriptor, envelope, http, deadline.Token);
+                            File.WriteAllText(last, "");
                         }
                     }
                 } catch { /* Network, policy, disk and verification failures never prevent startup. */ }
