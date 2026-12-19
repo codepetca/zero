@@ -120,3 +120,15 @@ PR173's browser install took382seconds. Treat that as one baseline observation;
 compare actual GitHub job/step timings and cache-hit receipts for this PR and a
 warm full dispatch before claiming measured improvement. Fixture selection is
 not a measured small-PR runtime or physical Windows/Linux Zero Dev acceptance.
+
+### CI recovery for expired WebFX snapshots
+
+The September 17 WebFX source snapshots returned HTTP 404 on December 18.
+Before the two browser builds, `scripts/ci-webfx-sources.mjs` fills missing
+source JARs from the published Codepet Drawing Pad license directory. The
+candidate builder's toolchain lock supplies every filename and SHA-256.
+The script verifies both caches and never downloads compiled games or changes
+project files. Both builds and Chrome play checks still run. Preserve those
+source files if updating Drawing Pad, or verify another source before switching.
+This recovery covers CI only. A cold student compiler cache can still encounter
+the upstream 404.
