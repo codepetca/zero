@@ -38,7 +38,7 @@ kit_source_lines = (root / "kit" / "SOURCE.txt").read_text().splitlines()
 assert len(kit_source_lines) == 4 and kit_source_lines[:3] == [
     f"Repository: {repo}", f"Commit: {source}", f"Version: {version}"
 ]
-assert re.fullmatch(r"Run: [0-9]+", kit_source_lines[3])
+assert kit_source_lines[3] == "Run: 50490238069"
 if args.publish:
     subprocess.run(["git", "merge-base", "--is-ancestor", source, "origin/main"], cwd=root.parents[1], check=True)
 asset = manifest["asset"]
@@ -123,6 +123,10 @@ if draft["isDraft"]:
     assert {x.name for x in downloaded.iterdir()} == set(expected)
     for name, (size, sha256) in expected.items():
         assert (downloaded / name).stat().st_size == size and digest(downloaded / name) == sha256, name
+    ref = f"refs/tags/{tag}"
+    current = subprocess.run(["git","ls-remote","--exit-code","--tags",f"https://github.com/{repo}.git",ref],capture_output=True,text=True)
+    if not (current.returncode == 2 and not current.stdout or current.returncode == 0 and current.stdout.strip() == f"{source}\t{ref}"):
+        raise SystemExit("Public release tag conflicts with the verified source or cannot be checked")
     command("gh","release","edit",tag,"--repo",repo,"--draft=false","--latest=false")
 
 public = directory / "public-verification"

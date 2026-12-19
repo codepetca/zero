@@ -36,7 +36,7 @@ jobs:
           git diff --exit-code "$SOURCE_SHA" origin/main -- extension framework student-template profile setup LICENSE release/START-HERE.md
           gh api "repos/codepetca/zero/actions/runs/$PREPARATION_RUN" --jq             '. | [.path,.conclusion,.event,.head_sha] | @tsv' |
             grep -Fx "$(printf '%s\t%s\t%s\t%s' .github/workflows/release-review.yml success workflow_dispatch "$SOURCE_SHA")"
-          gh api "repos/codepetca/zero/actions/runs/$PORTABLE_PROOF_RUN" --jq             '. | [.head_sha,.conclusion,.event] | @tsv' |
+          gh api "repos/codepetca/zero/actions/runs/$PORTABLE_PROOF_RUN" --jq             'select(.path == ".github/workflows/windows-native.yml") | [.head_sha,.conclusion,.event] | @tsv' |
             grep -Fx "$(printf '%s\t%s\t%s' 5b5a03c7b73ab4b188a17d7bea507d5a977179f5 success workflow_dispatch)"
           mkdir -p "$EVIDENCE"
           cp tools-only/zero-0105/*.py tools-only/zero-0105/*.mjs "$EVIDENCE/"
