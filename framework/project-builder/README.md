@@ -6,10 +6,9 @@ An editor update must not replace it. Hashes identify bytes; review and trust th
 project before explicitly running any code. No registry of historical Zero kits
 is needed. This is not a full offline archive of upstream dependencies.
 
-Zero supports its current browser tooling version. If your project has an older
-saved builder, keep the original project and a backup, create a new Zero project,
-then carefully copy your source files and assets into it. Test the new project.
-Zero does not automatically replace the saved builder in an existing project.
+If Zero asks to update an older builder, back up your project and choose
+**Update Browser Tools**. Zero keeps a local backup of the previous tools and
+replaces only `.zero-build`. Test the browser build before committing the update.
 
 Use standalone Node 22.23.4 or newer in the Node 22 line and JDK 21. Zero Setup can supply private runtimes for
 its editor; there is no global npm requirement. When rebuilding outside Zero,
@@ -17,7 +16,11 @@ obtain compatible tools from their official publishers and set JAVA_HOME to the
 JDK. `runtime-lock.json` records exact reviewed archive
 pins and the compatible tooling family. Pins are informational; this CLI never
 downloads or installs runtimes. Linux JDK archive pins have no verified evidence.
-Maven/WebFX dependencies still come from their recorded normal upstream sources.
+For the September 2026 WebFX sources, allow HTTPS access to
+`codepetca.github.io/zero-drawing-pad/licenses/sources/`. The builder tries the
+original Sonatype URL if the download fails. It checks each file against the
+SHA-256 in `src/web-export/toolchain-lock.json` before use. Other Maven
+dependencies still come from their usual upstream sources.
 No global npm packages, VS Code, or parent Zero source checkout is required.
 
 From your project directory, explicitly run:

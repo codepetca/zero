@@ -15754,3 +15754,28 @@ omitting one prior event hash at a time across 11 live events averaged 17,739
 document bytes versus 181,114 for a full registry. This models a single event
 change in a warm store, not total traffic. Initial reads and locked writes
 still require all events. No migration or plan change.
+
+## Student WebFX source recovery, 2026-12-19
+
+After the CI-only repair in PR 516, the saved exporter now checks the 37
+September source JARs from the Codepet Drawing Pad license bundle against
+their original locks. A cold Mac cache fetched 37 files, a warm pass fetched
+zero, and 33 focused tests passed. On the b31513223 base the tools comparison
+shows the exporter, its README and generated builder.json. Existing projects require
+Update Browser Tools with the updated editor. No student release is included.
+The CI seed is retired so the real Coin Game and browser lanes exercise the
+student path. See the PR for final review, checks and deployment scope.
+
+Independent Astra high and Terra medium reviews of b31513223..8d47097ad
+found no code blockers. The follow-up corrects the saved README to describe
+the WebFX host and the editor update action. No new dependency versions.
+
+## Zero 0.5.105 WebFX release preparation
+
+Astra high independently reviewed the four template diffs against a735f6e59.
+The 37 source pins stayed unchanged. Each public GitHub main archive matched
+its committed file modes, blobs and new scaffold digest after publication
+(Greeting #10, Study #10, Game #10, Pet #9). Only the saved exporter, builder
+inventory and README changed. Existing student projects can apply **Update
+Browser Tools** with the new editor. The source PR includes the release
+identifiers and the updated public template records.

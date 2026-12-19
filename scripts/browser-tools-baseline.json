@@ -1,9 +1,9 @@
 {
-  "reason": "Pin GWT compiler transitive versions so fresh Maven caches resolve only reviewed dependencies.",
+  "reason": "Sonatype expired the pinned WebFX sources. Cold builds need verified mirror downloads, bounded transient retries and corresponding host guidance.",
   "files": {
     ".gitattributes": "705fd4d6451a31d36b3df7de96f83f30ac976c9b4a6d1e51671d8e2f33e2d0da",
-    "README.md": "f01a4057f33f4edd7691e680f2787828ae207749ad50bae6988cf17bb0401158",
-    "builder.json": "c975118bbc1f3e1b6cee0731da2b51bd3126d0b4a8765a266e5d1a4be0bd4512",
+    "README.md": "fe70309257aef451fe36b87d1ea9ce69a12b6acb6c9bc5fcd2d611a7b3d48c1e",
+    "builder.json": "10877fcdf4bd469ca30633362338b061b4e62a59a4cee59b666f065145e252e4",
     "media/sharing-config.json": "e4c417da43d5ffc422dc24b8003c883de3b387a9cebbda20ccf716ceac24eea4",
     "run.cjs": "4c395d770c3639cd504c23cb1d45cf87618bc4604c9ed2e5d163590f81ef01ec",
     "runtime-lock.json": "026744b75f8af74672fc0bbb4ee203afa88d49970cf429570590fbd18637d483",
@@ -47,7 +47,7 @@
     "src/web-export/compatibility/maven-artifacts.json": "1940c36a67055249f6023f74e970df39de8642286677cd029152d455a136c0c8",
     "src/web-export/compatibility/maven-distribution.js": "be96b3038ef129722afca91ac46a860349f97265c76c3073959314a5eae9b68f",
     "src/web-export/compatibility/maven-distribution.json": "705314ac8a92b7c44fdb94dd13c0d69cd48a4aed372f1bb75daecd538497d5d7",
-    "src/web-export/index.js": "04e1cd28a096aaa729361c245bf161114580a3753d27f5881085436d5c7861d3",
+    "src/web-export/index.js": "d752d9207d7e3e8c24701a0343ed4a9e2372b07bad085f4a1eb5a9b9d7d3e69e",
     "src/web-export/libraries.js": "076f94da13d4c512c1a26a4e991e6f9553571de0806012020a7300b2b8e922be",
     "src/web-export/notices/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "src/web-export/notices/GWT-Time-ThreeTen-BSD-3-Clause.txt": "d1bc53b493a3ab387b42717ed5c4b1976a5048996f81154278100bff86d39331",
