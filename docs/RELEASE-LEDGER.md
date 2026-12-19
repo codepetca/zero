@@ -7,12 +7,28 @@ permission to publish from this ledger.
 
 | Surface | Last verified state | What's next |
 | --- | --- | --- |
-| GitHub manual kit | Zero 0.5.105 is public. All three downloads match preparation run 50490238069. [Release](https://github.com/codepetca/zero/releases/tag/v0.5.105) | Preserve the published kit, starter, and VSIX. |
-| Website | The live download records point to Mac 0.5.105 and both Portable 0.5.105 ZIPs. The signed Mac appcast carries build 104. [Downloads](https://zero.codepet.ca/downloads) | Check the deployed downloads and desktop update manifest. |
+| GitHub manual kit | Zero 0.5.106 is public. All three downloads match preparation run 50501093382. [Release](https://github.com/codepetca/zero/releases/tag/v0.5.106) | Preserve the published kit, starter, and VSIX. |
+| Website | All 37 WebFX backup URLs served the original pinned sources in a production outage simulation. [Downloads](https://zero.codepet.ca/downloads) | Verify the download links and update notices after each rollout. |
 | Mac installer | The signed and stapled 0.5.105 DMG and both Git source archives match the seal. [Release](https://github.com/codepetca/zero/releases/tag/setup-v0.5.105) | Preserve the published DMG and source archives. |
 | Windows Store | Zero Studio 1.5.105.0 x64 is public. A clean hosted Windows runner installed the Store-signed package, matched the launcher to the tested candidate, and completed first run with Git. [Public install](https://github.com/codepetca/zero/actions/runs/50494015052) | Verify the deployed desktop version notice. |
-| Windows Portable | The 0.5.105 Complete and school staging ZIPs match their sealed files. [Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.105) · [Staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.105) | The school stages its preferred ZIP under its existing device policy. |
+| Windows Portable | The 0.5.106 Complete and school staging ZIPs match their sealed files. [Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.106) · [Staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.106) | The school stages its preferred ZIP under its existing device policy. |
 | Windows standalone download | [0.5.77 unsigned preview](https://github.com/codepetca/zero/releases/tag/windows-preview-v0.5.77) and its [matching manual kit](https://github.com/codepetca/zero/releases/tag/windows-manual-v0.5.77) are public. | Hosted setup and JavaFX passed. Physical and school-managed Windows devices remain untested. |
+
+## Zero 0.5.106 WebFX backup — 2026-12-19
+
+[PR #522](https://github.com/codepetca/zero/pull/522) adds a static backup to
+the existing Zero website. The public VSIX matched the reviewed builder.
+With Drawing Pad blocked in the test, it fetched and verified all 37 files
+from production and made zero downloads on the second run. An existing
+Coin Game project built and played in Chrome after **Update Browser Tools**.
+
+[Preparation](https://github.com/codepetca/zero/actions/runs/50501093382)
+used `e5e7bc99c`. The [exact Portable test](https://github.com/codepetca/zero/actions/runs/50501141891)
+passed cold and warm launches. [Publication](https://github.com/codepetca/zero/actions/runs/50502763967)
+verified the public kit and both Portable downloads. The
+[Windows candidate](https://github.com/codepetca/zero/actions/runs/50501124140)
+passed setup on a test-signed copy. Store publication requires separate proof.
+No physical classroom PC was tested.
 
 ## Zero 0.5.105 WebFX downloads — 2026-12-19
 
