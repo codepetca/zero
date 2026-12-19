@@ -15811,3 +15811,15 @@ under Mono. The student browser tool payload was unchanged. The Windows
 trial used a simulated older launcher and offline transport. See the
 [release ledger](RELEASE-LEDGER.md) for signed delivery evidence. No
 physical school PC, school policy or live future-version update was tested.
+
+## Zero 0.5.108 Portable cache verification
+
+Sol high reviewed bb31719cf through 016ca45ed and the hosted trial
+and publication changes. The pinned editor reads the cache path in both
+main and extension-host startup. The new check compares the entire tool
+inventory after two Java language server launches. The test launcher
+revalidates all six components on reopen. Independent review found no
+blockers. Local Windows wrapper checks under Mono passed 5,334 assertions.
+The Windows lock test timed out once and passed on retry. See the
+[release ledger](RELEASE-LEDGER.md) for the hosted trials and limits.
+Effective model, review time and tokens were unavailable.
