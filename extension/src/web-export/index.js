@@ -167,11 +167,9 @@ function get(url, signal, redirectsLeft = 5) {
         }
         if (res.statusCode !== 200) {
           res.resume();
-          return reject(
-            new Error(
-              `Toolchain download failed (HTTP ${res.statusCode}): ${url}`
-            )
-          );
+          const error = new Error(`Toolchain download failed (HTTP ${res.statusCode}): ${url}`);
+          error.statusCode = res.statusCode;
+          return reject(error);
         }
         let size = 0;
         const chunks = [];
@@ -193,6 +191,21 @@ function get(url, signal, redirectsLeft = 5) {
     );
   });
 }
+async function downloadMirror(url, signal, download) {
+  const {setTimeout: wait} = require('node:timers/promises');
+  for (let attempt = 0; ; attempt++) {
+    abort(signal);
+    try {
+      return await download(url, signal, 0);
+    } catch (error) {
+      const transient = [502, 503, 504].includes(error.statusCode) ||
+        ['ECONNRESET', 'EAI_AGAIN'].includes(error.code);
+      if (!transient || attempt >= 2) throw error;
+      await wait(attempt === 0 ? 1000 : 3000, undefined, {signal});
+    }
+  }
+}
+
 // Sonatype expired the September snapshots. Drawing Pad ships the original
 // source JARs in its public license bundle. Keep the upstream coordinates and
 // hashes in the lock, and never accept alternate bytes after a digest failure.
@@ -202,7 +215,7 @@ async function webfxSource(artifact, signal, download = get) {
   if (/^0\.1\.0-20260917\.\d{6}-\d+$/.test(artifact.version)) {
     const mirror = 'https://codepetca.github.io/zero-drawing-pad/licenses/sources/';
     try {
-      bytes = await download(mirror + encodeURIComponent(artifact.file), signal, 0);
+      bytes = await downloadMirror(mirror + encodeURIComponent(artifact.file), signal, download);
     } catch (error) {
       abort(signal);
       try {

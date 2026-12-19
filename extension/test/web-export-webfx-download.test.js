@@ -82,3 +82,22 @@ test('the exporter rejects a redirected mirror and never caches corrupt upstream
   assert.deepEqual(urls, [mirror + artifact.file, artifact.url]);
   assert.deepEqual(await fs.readdir(root), []);
 });
+
+test('temporary mirror errors retry twice before upstream, and cancellation interrupts the wait', async () => {
+  const busy = Object.assign(Error('busy'), {statusCode:503});
+  const urls = [];
+  const result = await webfxSource(artifact, undefined, async url => {
+    urls.push(url);
+    if (url.startsWith(mirror)) throw busy;
+    return bytes;
+  });
+  assert.equal(result, bytes);
+  assert.deepEqual(urls, [...Array(3).fill(mirror + artifact.file), artifact.url]);
+
+  const controller = new AbortController();
+  let calls = 0;
+  const pending = webfxSource(artifact, controller.signal, async () => {calls++; throw busy;});
+  setImmediate(() => controller.abort());
+  await assert.rejects(pending, {name:'AbortError'});
+  assert.equal(calls, 1);
+});
