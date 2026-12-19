@@ -562,3 +562,15 @@ Verify creator-hosted embedding, top-level sign-in fallback, mobile/desktop
 browsers, and measured provider use. Keep physical OS/browser and school-network
 gaps explicit. Passing local HTTP, source and browser fixtures is not this live
 acceptance and does not authorize publication.
+
+### Production snapshot transfer
+
+Each warm production store keeps one validated registry body in server memory.
+Every snapshot still reads the live row. PostgreSQL returns the current epoch,
+generation and SHA-256 fingerprint in the same statement, omitting the body
+only when its contents match the supplied fingerprint. A cold store or changed
+body requires a full read. Writes still lock and read the complete row.
+Visibility and time checks run on every request. Database failures never
+fall back to cached decisions. No migration or environment change is required.
+Track public network transfer per project in Neon. The reduction depends on
+warm instance reuse and write frequency.

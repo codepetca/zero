@@ -1,3 +1,5 @@
+import {seedSources} from "./ci-webfx-sources.mjs";
+import {createHash} from "node:crypto";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ensureBrowser,normalizeCiJdkTrustStore} from './ci-browser.mjs';
@@ -52,4 +54,25 @@ test('JDK-mutating CLI mode refuses use outside a disposable hosted Linux job',(
   const result=spawnSync(process.execPath,[fileURLToPath(new URL('./ci-browser.mjs',import.meta.url)),'prepare-jdk'],{
     env:{...process.env,GITHUB_ACTIONS:'false',RUNNER_ENVIRONMENT:'self-hosted'},encoding:'utf8'});
   assert.notEqual(result.status,0);assert.match(result.stderr,/limited to disposable GitHub-hosted Linux runners/);
+});
+
+test('WebFX sources are checked before reuse in both CI caches',async t=>{
+  const root=mkdtempSync(path.join(tmpdir(),'zero-webfx-ci-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const file='webfx-test-sources.jar',bytes=Buffer.from('pinned');
+  const entries=[{file,sha256:createHash('sha256').update(bytes).digest('hex')}];
+  const seed=get=>seedSources(root,['a','b'],entries,get);
+  await assert.rejects(seed(async()=>Buffer.from('wrong')),/checksum mismatch/);
+  assert.deepEqual(readdirSync(path.join(root,'a')),[]);
+  let calls=0;
+  const get=async name=>{assert.equal(name,file);calls++;return bytes;};
+  await seed(get);
+  await seed(get);
+  assert.equal(calls,1);
+  for(const folder of ['a','b'])assert.deepEqual(readFileSync(path.join(root,folder,file)),bytes);
+  writeFileSync(path.join(root,'a',file),'changed');
+  await assert.rejects(seed(get),/checksum mismatch/);
+  await assert.rejects(seedSources(root,['b'],[{file:'../escape.jar'}],get));
+  symlinkSync(path.join(root,'b'),path.join(root,'link'),'junction');
+  await assert.rejects(seedSources(root,['link'],entries,get),/Unsafe compiler cache directory/);
 });

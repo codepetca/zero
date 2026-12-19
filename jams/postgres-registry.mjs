@@ -65,7 +65,16 @@ export function createPostgresJamStore({pool,target='local',maxEvents=LIMITS.eve
   // Staging must not resolve types or comparison operators through a caller's
   // search_path. Both choices are fixed literals, never caller-provided SQL.
   const sql=target==='production'?{
-    read:'SELECT epoch,generation,document FROM zerojams_production_private.registry WHERE singleton OPERATOR(pg_catalog.=) 1',
+    // A generation alone is insufficient: grants permit same-generation edits.
+    // Check the body and read the current revision in one statement snapshot.
+    read:`WITH head AS MATERIALIZED (
+      SELECT epoch,generation,document,
+        pg_catalog.encode(pg_catalog.sha256(pg_catalog.jsonb_send(document)), 'hex') AS fingerprint
+      FROM zerojams_production_private.registry WHERE singleton OPERATOR(pg_catalog.=) 1
+    )
+    SELECT epoch,generation,fingerprint,
+      CASE WHEN fingerprint OPERATOR(pg_catalog.=) $1::pg_catalog.text THEN NULL ELSE document END AS document
+    FROM head`,
     lock:'SELECT epoch,generation,document FROM zerojams_production_private.registry WHERE singleton OPERATOR(pg_catalog.=) 1 FOR UPDATE',
     update:'UPDATE zerojams_production_private.registry SET generation=$1,document=$2::pg_catalog.jsonb WHERE singleton OPERATOR(pg_catalog.=) 1 AND epoch OPERATOR(pg_catalog.=) $3 AND generation OPERATOR(pg_catalog.=) $4'
   }:target==='staging'?{
@@ -77,6 +86,9 @@ export function createPostgresJamStore({pool,target='local',maxEvents=LIMITS.eve
     lock:'SELECT epoch,generation,document FROM zero_jams_registry_poc WHERE singleton=1 FOR UPDATE',
     update:'UPDATE zero_jams_registry_poc SET generation=$1,document=$2::jsonb WHERE singleton=1 AND epoch=$3 AND generation=$4'
   };
+  // One private validated body per production store. Never cache visibility,
+  // caller-owned snapshots or a successful read across a database failure.
+  let cached;
   // This bounds the caller's wait, not server-side execution. A client whose
   // acquisition or query outlives this scope is destroyed, never reused.
   async function snapshot(options={}){
@@ -101,9 +113,27 @@ export function createPostgresJamStore({pool,target='local',maxEvents=LIMITS.eve
       check();
       const acquiring=Promise.resolve().then(()=>{check();return pool.connect();}).then(value=>{client=value;if(stopped)release(true);return value;});
       await Promise.race([acquiring,stoppedPromise]);check();
-      const result=await Promise.race([Promise.resolve().then(()=>{check();return client.query(sql.read);}),stoppedPromise]);
-      check();const current=snapshotFor(rowOf(result.rows,maxEvents));check();
-      release(false);return current;
+      // Pin the exact candidate sent to Postgres, even across concurrent reads.
+      const candidate=cached;
+      const result=await Promise.race([Promise.resolve().then(()=>{
+        check();
+        return target==='production'?client.query(sql.read,[candidate?.fingerprint??null]):client.query(sql.read);
+      }),stoppedPromise]);
+      check();
+      let rows=result.rows,fingerprint;
+      if(target==='production'){
+        if(!Array.isArray(rows)||rows.length!==1)unavailable();
+        fingerprint=rows[0].fingerprint;
+        if(typeof fingerprint!=='string'||!/^[0-9a-f]{64}$/.test(fingerprint))unavailable();
+        if(rows[0].document===null){
+          if(candidate?.fingerprint!==fingerprint)unavailable();
+          rows=[{...rows[0],document:candidate.document}];
+        }
+      }
+      const row=rowOf(rows,maxEvents),current=snapshotFor(row);check();
+      release(false);
+      if(fingerprint)cached={fingerprint,document:row.document};
+      return current;
     }catch{stop();unavailable();}
     finally{clearTimeout(timer);signal?.removeEventListener('abort',onAbort);}
   }
