@@ -15769,3 +15769,13 @@ student path. See the PR for final review, checks and deployment scope.
 Independent Astra high and Terra medium reviews of b31513223..8d47097ad
 found no code blockers. The follow-up corrects the saved README to describe
 the WebFX host and the editor update action. No new dependency versions.
+
+## Zero 0.5.105 WebFX release preparation
+
+Astra high independently reviewed the four template diffs against a735f6e59.
+The 37 source pins stayed unchanged. Each public GitHub main archive matched
+its committed file modes, blobs and new scaffold digest after publication
+(Greeting #10, Study #10, Game #10, Pet #9). Only the saved exporter, builder
+inventory and README changed. Existing student projects can apply **Update
+Browser Tools** with the new editor. The source PR includes the release
+identifiers and the updated public template records.
