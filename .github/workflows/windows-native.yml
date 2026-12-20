@@ -36,7 +36,7 @@ jobs:
           $run = gh api "repos/codepetca/zero/actions/runs/$env:PREP" | ConvertFrom-Json
           if ($run.path -ne '.github/workflows/release-review.yml' -or $run.head_sha -ne $env:SOURCE_SHA -or $run.conclusion -ne 'success' -or $run.event -ne 'workflow_dispatch') { throw 'Unexpected preparation run.' }
           gh run download $env:PREP --name "zero-0.5.109-portable-bundled-$env:PREP" --dir sealed
-          gh release download windows-portable-update-v0.5.109 --pattern stable.json --pattern Zero-0.5.109-app.zip --dir update
+          gh release download windows-portable-update-v0.5.109 --pattern stable.json --dir update
           if ((Get-FileHash update/stable.json -Algorithm SHA256).Hash -ne $env:FEED_SHA) { throw 'Unexpected feed bytes.' }
           $bundle = Get-Content sealed/portable-bundle-candidate.json -Raw | ConvertFrom-Json
           if ($bundle.sourceRevision -ne $env:SOURCE_SHA -or $bundle.kitVersion -ne '0.5.109') { throw 'Unexpected bundle source.' }
@@ -47,8 +47,7 @@ jobs:
           foreach ($ver in @('0.5.107','0.5.108')) {
             gh release download "windows-portable-update-v$ver" --pattern stable.json --pattern "Zero-$ver-app.zip" --dir "prior-$ver"
           }
-          git fetch --no-tags --depth=1 origin 016ca45edb0c7090fa887aef2129b7fd18e0a3ab
-          git show 016ca45edb0c7090fa887aef2129b7fd18e0a3ab:native-installer/windows/PortableUpdates.cs | Set-Content -Encoding UTF8 native-installer/windows/PortableUpdates.cs
+          Remove-Item Env:GH_TOKEN
           ./scripts/test-portable-incremental.ps1 -Bundle $zip -UpdateDirectory update -OutputDirectory C:\ZeroQA
       - name: Save installation reports
         if: always()
