@@ -104,8 +104,21 @@ Keep the original folder, including **tools**, in place. A regular update
 downloads the app only. Java, Git, Node.js, VSCodium and Java language
 support download separately when their contents change.
 The first update needs room for a second copy of the tools. Later versions
-can share unchanged cached files on supported disks. Zero keeps earlier
-versions for recovery and checks the cached files before starting them.
+can share unchanged cached files on supported disks. Starting with 0.5.109, Zero keeps the
+newest older cached version that opened successfully and still passes its
+signature and file checks. Your original installation stays in place as
+an offline fallback. If no older cached version has passed those checks,
+Zero leaves the cache alone.
+
+If an update fails to open or exits with an error during startup, close
+Zero and reopen your usual **Zero.exe**. Zero skips the failed update
+and tries a verified earlier version. This also works after an interrupted
+launch. Cancelling setup preserves the previous launch status.
+
+After the updated editor starts, Zero checks older cached versions in
+the background. It leaves newer downloads and folders with unexpected
+files alone. Locked files may take another launch to clear. Keep projects
+outside the app folder. Cleanup is limited to Zero’s update cache.
 
 For managed deployments, keep the installation read-only or place an empty
 file named **DisableUpdates** beside the original **Zero.exe**. The small
