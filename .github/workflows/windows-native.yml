@@ -51,6 +51,11 @@ jobs:
           $exe = 'candidate/Zero-Portable-Upgrade.exe'
           if (Test-Path public/Zero-Portable-Upgrade.exe) { $exe = 'public/Zero-Portable-Upgrade.exe' }
           ./scripts/test-portable-upgrade.ps1 -Bundle archives/Zero-0.5.106-windows-portable-bundled-x64.zip -Candidate archives/Zero-0.5.108-windows-portable-bundled-x64.zip -Upgrade $exe -Fixture candidate/UpgradeFixture.exe -OutputDirectory C:\ZeroQA
+      - name: Stage migration evidence
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path C:/ZeroQA/report.json) { Copy-Item C:/ZeroQA/report.json candidate/report.json }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -59,4 +64,4 @@ jobs:
             candidate/Zero-Portable-Upgrade.exe
             candidate/build.json
             candidate/preparation.json
-            C:/ZeroQA/report.json
+            candidate/report.json
