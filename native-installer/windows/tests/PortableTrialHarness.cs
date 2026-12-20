@@ -46,7 +46,7 @@ namespace ZeroSetup {
             using (var reader = new StreamReader(stream)) key = (string)JObject.Parse(reader.ReadToEnd())["publicKeyXml"];
             JObject descriptor = PortableUpdates.VerifyEnvelope(envelope, key);
             version = (string)descriptor["version"];
-            Require(new Version(version) > new Version(0,0,0), "Expected newer release.");
+            Require(new Version(version) > new Version(0,5,107), "Expected newer release.");
             string versions = Path.Combine(root, ".zero-updates", "versions"); Directory.CreateDirectory(versions);
             string initialLauncher = WindowsRuntimeArchive.Hash(Path.Combine(root,"Zero.exe"));
             // Presence of this compiled older host makes the original app tree
@@ -84,7 +84,7 @@ namespace ZeroSetup {
             File.Copy(originalNode, node, true);
             Require(PortableUpdates.TryLaunchCached(new string[0]), "Verified cached handoff failed.");
             File.WriteAllText(args[3],new JObject {
-                ["status"]="passed", ["updatedRoot"]=target, ["fromVersion"]="0.0.0", ["toVersion"]=version,
+                ["status"]="passed", ["updatedRoot"]=target, ["fromVersion"]="0.5.108", ["toVersion"]=version,
                 ["requestedAssets"]=new JArray(handler.Requests), ["disableUpdatesPassed"]=true,
                 ["rollbackPassed"]=true, ["recursionGuardPassed"]=true, ["handoffStarted"]=true,
                 ["offlineTransportFixturePassed"]=true, ["eligibility"]="test-only private-user fixture; hosted administrator policy not exercised"

@@ -9,6 +9,6 @@
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net48" Version="1.0.3" PrivateAssets="all" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <EmbeddedResource Include="../../../release/windows-updater.json" LogicalName="PortableUpdater.json" />
-    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute"><_Parameter1>ZeroPortableVersion</_Parameter1><_Parameter2>0.0.0</_Parameter2></AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute"><_Parameter1>ZeroPortableVersion</_Parameter1><_Parameter2>0.5.108</_Parameter2></AssemblyAttribute>
   </ItemGroup>
 </Project>
