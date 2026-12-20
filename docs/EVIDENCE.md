@@ -1,3 +1,25 @@
+# Portable Complete upgrade — 2026-12-20
+
+[Windows run 50612565209](https://github.com/codepetca/zero/actions/runs/50612565209)
+built [#530](https://github.com/codepetca/zero/pull/530) at
+`f7327b2bda7bc8a16ccd6a9710546727c041b914`. The 6,125,568-byte public
+EXE matched the tested binary and signed metadata. The EXE lacks a Windows
+publisher signature. The original Complete ZIP and automatic feed remain
+unchanged. All 5,893 tool files matched across the three pinned releases.
+
+The production assembly migrated 0.5.106 and opened the editor. The
+shortcut reopened 0.5.108. The test harness also checked interrupted
+upgrades, modified files, moved folders, shared and read-only sources,
+old caches, preserved student files and disabled updates. The hosted
+account simulated eligibility and omitted interactive prompts. Physical
+school restrictions and interactive JavaFX were outside this trial.
+
+Independent security and compatibility reviews (Sol, high effort) led to
+recovery from partial replacement, cache isolation and verified editor
+startup. Follow-up review covered the Windows PowerShell argument fix.
+The successful Windows trial took about six minutes. Per-review usage
+was unavailable.
+
 # WebFX backup mirror — 2026-12-19
 
 [PR #522](https://github.com/codepetca/zero/pull/522) prepares Zero 0.5.106.

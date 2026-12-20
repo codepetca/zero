@@ -115,7 +115,23 @@ folder. Older launchers need a one-time upgrade to get automatic updates.
 
 ### Moving from Complete 0.5.106
 
-Close Zero. If you have an unchanged personal copy of Complete 0.5.106,
+Close Zero and [open the Windows Portable upgrader](https://github.com/codepetca/zero/releases/download/windows-portable-upgrade-v1/Zero-Portable-Upgrade.exe)
+once as a regular user. It looks for the copy beside it or the last one
+you opened. Select your usual **Zero.exe** if asked. You can leave the
+tools folder in place. This works with Complete 0.5.106 through 0.5.108.
+
+A clean, private, writable copy keeps its location and saves the old app
+in a backup folder. Keep opening **Zero.exe**. For shared or read-only
+copies and some older caches, the upgrader leaves the original alone and
+copies verified tools into a personal folder (about 1.3 GB). Use the new
+**Zero Portable** shortcut or the location shown when it opens. Each
+student using a shared copy needs to run the upgrader once.
+
+Windows policy must allow these unsigned apps. **DisableUpdates** blocks
+migration. If a file is missing or changed, use a clean Complete ZIP.
+The Microsoft Store app and IT setup ZIP have separate update paths.
+
+As a manual fallback for an unchanged personal copy of Complete 0.5.106,
 [download the 0.5.108 app ZIP](https://github.com/codepetca/zero/releases/download/windows-portable-update-v0.5.108/Zero-0.5.108-app.zip)
 and choose **Extract All** into a new, short local folder. Copy your old
 **tools** folder beside the new **Zero.exe**. Open the new **Zero.exe**
