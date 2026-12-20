@@ -54,7 +54,7 @@ jobs:
           for file in SHA256SUMS.txt SOURCE-INDEX.json SOURCE-README.md Zero-0.5.101-windows-portable-bundled-x64.zip Zero-0.5.101-windows-portable-sources.tar; do
             curl -fLsS --retry 3 --retry-all-errors --max-time 300 --proto '=https' --proto-redir '=https'               -o "$EVIDENCE/previous-public/$file"               "https://github.com/codepetca/zero/releases/download/windows-portable-bundled-v0.5.101/$file"
           done
-          python3 "$EVIDENCE/stage-sources.py" --source-sha "$SOURCE_SHA" --created 2026-12-19
+          python3 "$EVIDENCE/stage-sources.py" --source-sha "$SOURCE_SHA" --created 2026-12-20
       - name: Verify and publish the matching school staging ZIP
         env:
           GH_TOKEN: ${{ github.token }}
