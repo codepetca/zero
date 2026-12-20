@@ -37,6 +37,9 @@ namespace ZeroSetup
 #if ZERO_STORE
             if (!DependencyConsent.Ensure(dataRoot, ApproveDependencies)) throw new OperationCanceledException("Dependency download declined.");
 #endif
+#if ZERO_PORTABLE_BUNDLED
+            PortableUpdates.BeginLaunch();
+#endif
             await EnsureKit(cancellation);
             progress("Preparing Zero…");
             var target = KitFiles.InspectDefaultFolder(home);

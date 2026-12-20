@@ -91,7 +91,12 @@ namespace ZeroSetup
         public Task<CheckResult> Run(ProcessStartInfo info, int timeoutMilliseconds, CancellationToken cancellation) { return Processes.RunAsync(info, timeoutMilliseconds, cancellation); }
         public void Launch(ProcessStartInfo info)
         {
-            using (var process = Process.Start(info)) if (process == null) throw new IOException("Zero's editor could not be opened. Retry setup.");
+            using (var process = Process.Start(info)) {
+                if (process == null) throw new IOException("Zero's editor could not be opened. Retry setup.");
+#if ZERO_PORTABLE_BUNDLED
+                PortableUpdates.ConfirmEditor(process);
+#endif
+            }
         }
     }
     internal sealed class WindowsRuntimeAsset
