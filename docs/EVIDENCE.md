@@ -1,3 +1,27 @@
+# Portable rollback and cleanup — 2026-12-20
+
+[PR #532](https://github.com/codepetca/zero/pull/532) received independent
+security and compatibility reviews (Astra 6.3, high) on
+`11da3185f..0fe6d6cb6`. Both reviewers cleared the corrections through
+`6d2b98727`. They covered interrupted retirement, shared Windows files,
+inventory verification, setup cancellation and immediate editor failure.
+Review time and token usage were unavailable.
+
+36 updater checks passed on Mono and 40 on Windows, including a held NTFS
+hard link. The first CI Java language server probe timed out. The fresh
+runner and [exact release archive](https://github.com/codepetca/zero/actions/runs/50618965868)
+passed cold and warm launches. Browser tools were unchanged. The
+[Windows migration test](https://github.com/codepetca/zero/actions/runs/50622007799)
+checked the signed app-only transfer from 0.5.108 and reopened 0.5.109.
+It exercised the production cleanup method with signed 0.5.107 and
+0.5.108 snapshots and simulated prior success markers. It verified removal
+of 0.5.107, preservation of 0.5.108 and recovery to the original editor
+after a simulated interrupted repeat launch.
+
+The test account simulated eligibility. Startup checks catch nonzero exits
+within four seconds. Later crashes, interactive JavaFX and school policy
+were outside the test.
+
 # Portable Complete upgrade — 2026-12-20
 
 [Windows run 50612565209](https://github.com/codepetca/zero/actions/runs/50612565209)

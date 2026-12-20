@@ -1,16 +1,16 @@
 {
-  "kitVersion": "0.5.108",
-  "sourceRevision": "016ca45edb0c7090fa887aef2129b7fd18e0a3ab",
-  "kitSourceRevision": "016ca45edb0c7090fa887aef2129b7fd18e0a3ab",
-  "kitSha256": "ba60c1f71ebc4e1fa7e55e1f1613def6106cf80e026046c33ce67ea1ed862806",
+  "kitVersion": "0.5.109",
+  "sourceRevision": "6d2b987277b9ee29292957f9c2108de4210c79f8",
+  "kitSourceRevision": "6d2b987277b9ee29292957f9c2108de4210c79f8",
+  "kitSha256": "192c2e10275362d0bbc51a74e3bf467946ae428b763378e6bcfca01227688632",
   "publication": {
     "status": "published",
-    "tag": "windows-portable-bundled-v0.5.108"
+    "tag": "windows-portable-bundled-v0.5.109"
   },
   "asset": {
-    "filename": "Zero-0.5.108-windows-portable-bundled-x64.zip",
-    "size": 605939223,
-    "sha256": "d8b80e032e1f94be72e92fee551de743aa6359eef83909a47afc7b4a6ac6266a",
-    "url": "https://github.com/codepetca/zero/releases/download/windows-portable-bundled-v0.5.108/Zero-0.5.108-windows-portable-bundled-x64.zip"
+    "filename": "Zero-0.5.109-windows-portable-bundled-x64.zip",
+    "size": 605941414,
+    "sha256": "377063ebf3a4f8145c426b75834dd2c6e9c503ac3a1f19e5f9c8abc60ea72920",
+    "url": "https://github.com/codepetca/zero/releases/download/windows-portable-bundled-v0.5.109/Zero-0.5.109-windows-portable-bundled-x64.zip"
   }
 }

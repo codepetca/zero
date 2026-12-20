@@ -1,19 +1,29 @@
 # Zero release ledger
 
-Last reconciled 2026-12-19 (America/Toronto). This is a dated working record,
+Last reconciled 2026-12-20 (America/Toronto). This is a dated working record,
 not proof of current live status. Before reporting or releasing, check the live
 service, exact source revision and applicable release gates. Do not infer
 permission to publish from this ledger.
 
 | Surface | Last verified state | What's next |
 | --- | --- | --- |
-| GitHub manual kit | Zero 0.5.108 is public. All three downloads match preparation run 50521576888. [Release](https://github.com/codepetca/zero/releases/tag/v0.5.108) | Preserve the published kit, starter, and VSIX. |
+| GitHub manual kit | Zero 0.5.109 is public. All three downloads match preparation run 50618950497. [Release](https://github.com/codepetca/zero/releases/tag/v0.5.109) | Preserve the published kit, starter, and VSIX. |
 | Website | All 37 WebFX backup URLs served the original pinned sources in a production outage simulation. [Downloads](https://zero.codepet.ca/downloads) | Verify the download links and update notices after each rollout. |
 | Mac installer | The signed and stapled 0.5.107 DMG and both Git source archives match the seal. [Release](https://github.com/codepetca/zero/releases/tag/setup-v0.5.107) | Preserve the published DMG and source archives. |
 | Windows Store | Zero Studio 1.5.107.0 x64 is public. A clean hosted Windows runner installed the Store-signed package, matched the launcher to the tested candidate, and completed first run with Git. [Public install](https://github.com/codepetca/zero/actions/runs/50517476303) | Verify the deployed desktop version notice. |
-| Windows Portable | The 0.5.108 Complete and school staging ZIPs match their sealed files. [Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.108) · [Staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.108) | The school stages its preferred ZIP under its existing device policy. |
+| Windows Portable | The 0.5.109 Complete and school staging ZIPs match their sealed files. [Complete ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-bundled-v0.5.109) · [Staging ZIP](https://github.com/codepetca/zero/releases/tag/windows-portable-pilot-v0.5.109) | The school stages its preferred ZIP under its existing device policy. |
 | Portable upgrade · 2026-12-20 | [6.1 MB Windows upgrader](https://github.com/codepetca/zero/releases/tag/windows-portable-upgrade-v1) from [#530](https://github.com/codepetca/zero/pull/530) matches the [tested build](https://github.com/codepetca/zero/actions/runs/50612565209). The signed manifest is separate from the 0.5.108 update feed. | Verify local application policy on school PCs. |
 | Windows standalone download | [0.5.77 unsigned preview](https://github.com/codepetca/zero/releases/tag/windows-preview-v0.5.77) and its [matching manual kit](https://github.com/codepetca/zero/releases/tag/windows-manual-v0.5.77) are public. | Hosted setup and JavaFX passed. Physical and school-managed Windows devices remain untested. |
+
+## Zero 0.5.109 Portable cleanup and recovery — 2026-12-20
+
+Source `6d2b987277b9ee29292957f9c2108de4210c79f8` was packaged in [preparation](https://github.com/codepetca/zero/actions/runs/50618950497)
+and released by [publication](https://github.com/codepetca/zero/actions/runs/50621278671).
+The [incremental Windows test](https://github.com/codepetca/zero/actions/runs/50622007799)
+used 0.5.108 updater source and the verified public 0.5.108 app. It requested
+the 5,842,530-byte app ZIP, compared with 605,941,414 bytes for Complete.
+The test uses a hosted administrator account and simulates ordinary-user
+eligibility. Physical school computer policy remains untested.
 
 ## Zero 0.5.108 Portable cache correction — 2026-12-19
 
