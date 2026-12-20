@@ -204,9 +204,9 @@ try {
     $product = [Reflection.Assembly]::LoadFile($Upgrade).GetType('ZeroSetup.PortableUpgrade', $true)
     $flags = [Reflection.BindingFlags]'NonPublic, Static'
     $null = $product.GetMethod('LoadInventory', $flags).Invoke($null, $null)
-    $located = $product.GetMethod('FindRoot', $flags).Invoke($null, [object[]]@($settings))
+    $located = $product.GetMethod('FindRoot', $flags).Invoke($null, [string[]]@($settings))
     Require ($located -eq $root) 'The product did not locate the original.'
-    $upgraded = $product.GetMethod('Upgrade', $flags).Invoke($null, [object[]]@($located, $personal, 'auto'))
+    $upgraded = $product.GetMethod('Upgrade', $flags).Invoke($null, [string[]]@($located, $personal, 'auto'))
     Require ($upgraded -eq $root) 'The product did not upgrade the original.'
     Record-Case 'production-assembly-migration'
     Require ((Hash-File (Join-Path $root 'Zero.exe')) -eq $newBuild.launcherSha256) 'Local upgrade did not install candidate launcher.'
@@ -303,9 +303,9 @@ try {
     for ($launch = 1; $launch -le 2; $launch++) {
         $prior = if (Test-Path -LiteralPath $marker) { (Get-Item -LiteralPath $marker).LastWriteTimeUtc } else { [DateTime]::MinValue }
         if ($launch -eq 1) {
-            $task = $product.GetMethod('Launch', $flags).Invoke($null, [object[]]@($personal))
+            $task = $product.GetMethod('Launch', $flags).Invoke($null, [string[]]@($personal))
             Require ($task.GetAwaiter().GetResult()) 'The product failed to verify actual editor startup.'
-            $shortcut = $product.GetMethod('Shortcut', $flags).Invoke($null, [object[]]@($personal))
+            $shortcut = $product.GetMethod('Shortcut', $flags).Invoke($null, [string[]]@($personal))
             Require (-not [string]::IsNullOrEmpty($shortcut)) 'Shortcut was not created.'
             Record-Case 'production-launch-and-shortcut'
         } else {
