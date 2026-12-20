@@ -199,7 +199,16 @@ try {
     $savedHash = Hash-File $saved
     Write-Settings $root
     $stage = 'local-upgrade'
-    Invoke-Fixture 'auto' $true $root
+    # Exercise the exact published entry assembly's migration functions. Only
+    # the interactive shell is omitted on this elevated hosted test account.
+    $product = [Reflection.Assembly]::LoadFile($Upgrade).GetType('ZeroSetup.PortableUpgrade', $true)
+    $flags = [Reflection.BindingFlags]'NonPublic, Static'
+    $null = $product.GetMethod('LoadInventory', $flags).Invoke($null, $null)
+    $located = $product.GetMethod('FindRoot', $flags).Invoke($null, [object[]]@($settings))
+    Require ($located -eq $root) 'The product did not locate the original.'
+    $upgraded = $product.GetMethod('Upgrade', $flags).Invoke($null, [object[]]@($located, $personal, 'auto'))
+    Require ($upgraded -eq $root) 'The product did not upgrade the original.'
+    Record-Case 'production-assembly-migration'
     Require ((Hash-File (Join-Path $root 'Zero.exe')) -eq $newBuild.launcherSha256) 'Local upgrade did not install candidate launcher.'
     $backup = Join-Path $root '.zero-backup-0.5.106'
     Require (Test-Path -LiteralPath $backup -PathType Container) 'Original launcher backup is missing.'
@@ -268,7 +277,7 @@ try {
     $deny = New-Object Security.AccessControl.FileSystemAccessRule($identity, 'WriteData,AppendData,Delete,DeleteSubdirectoriesAndFiles', 'ContainerInherit,ObjectInherit', 'None', 'Deny')
     $readOnlyAcl.AddAccessRule($deny)
     Set-Acl -LiteralPath $root -AclObject $readOnlyAcl
-    try { Invoke-Fixture 'private' $true $personal } finally { Set-Acl -LiteralPath $root -AclObject $originalAcl }
+    try { Invoke-Fixture 'auto' $true $personal } finally { Set-Acl -LiteralPath $root -AclObject $originalAcl }
     Require (@(Compare-Object $sourceBefore @(Inventory $root)).Count -eq 0) 'Read-only source changed.'
     Require ((Hash-File (Join-Path $personal 'Zero.exe')) -eq $newBuild.launcherSha256) 'Read-only fallback lacks candidate launcher.'
     Record-Case 'read-only-source-private-copy'
