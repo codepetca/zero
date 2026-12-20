@@ -34,7 +34,7 @@ $report = [ordered]@{schema = 1; status = 'failed'; stage = $stage; startedUtc =
     bundleSha256 = $null; candidateSha256 = $null; upgradeSha256 = $null; fixtureSha256 = $null;
     version = '0.5.108'; cases = @(); cold = 'not-run'; reopen = 'not-run'; interactiveJavaFxTested = $false;
     limits = @('Hosted administrator account with test-only non-elevated eligibility.',
-        'Test CLI bypasses prompts, shortcuts and automatic editor launch.', 'Physical school application policy is not exercised.')}
+        'Interactive prompts and account eligibility are simulated. Production migration, launch and shortcut are exercised directly.', 'Physical school application policy is not exercised.')}
 $root = Join-Path $OutputDirectory 'source\Zero Portable'
 $activeRoot = $root
 $owned = @{}
@@ -220,6 +220,13 @@ try {
     Invoke-Fixture 'local' $true $root
     Require (@(Compare-Object $oldApp @(App-Inventory $backup)).Count -eq 0) 'Repeated upgrade changed the backup.'
     Record-Case 'idempotent'
+    $stage = 'interrupted-upgrade'
+    # Simulate loss of power after metadata replacement but before the EXE.
+    Copy-Item -LiteralPath (Join-Path $backup 'Zero.exe') -Destination (Join-Path $root 'Zero.exe') -Force
+    Invoke-Fixture 'auto' $true $root
+    Require (@(Compare-Object $oldApp @(App-Inventory $backup)).Count -eq 0) 'Recovery changed original backup.'
+    Require (@(Compare-Object @(App-Inventory $target) @(App-Inventory $root)).Count -eq 0) 'Recovery did not finish.'
+    Record-Case 'interrupted-upgrade-recovered'
     Restore-OriginalApp
     $stage = 'disabled-updates'
     $disable = Join-Path $root 'DisableUpdates'
@@ -257,6 +264,15 @@ try {
     Require ((Hash-File $saved.Replace('\source\', '\moved\')) -eq $savedHash) 'Moved project was changed.'
     Restore-OriginalApp
     Record-Case 'missing-location-rejected-and-moved-location-accepted'
+    $stage = 'old-cache'
+    $extra = Join-Path $root 'tools\vscodium\resources\app\node-compile-cache\old-cache'
+    [IO.File]::WriteAllText($extra, 'old')
+    Invoke-Fixture 'auto' $true $personal
+    Require ((Test-Path -LiteralPath $extra) -and -not (Test-Path -LiteralPath $extra.Replace($root, $personal))) 'Cache copy was not isolated.'
+    Require ((Hash-File (Join-Path $root 'Zero.exe')) -eq $oldBuild.launcherSha256) 'Changed cache source modified.'
+    Remove-Item -LiteralPath $extra
+    Remove-Item -LiteralPath $personal -Recurse -Force
+    Record-Case 'old-cache-preserved-outside-clean-copy'
     $stage = 'shared-folder'
     $originalAcl = Get-Acl -LiteralPath $root
     $sharedAcl = Get-Acl -LiteralPath $root
@@ -286,8 +302,25 @@ try {
     $marker = Join-Path $data 'editor-opened'
     for ($launch = 1; $launch -le 2; $launch++) {
         $prior = if (Test-Path -LiteralPath $marker) { (Get-Item -LiteralPath $marker).LastWriteTimeUtc } else { [DateTime]::MinValue }
-        $process = Start-Process -FilePath (Join-Path $activeRoot 'Zero.exe') -PassThru
-        $owned[$process.Id] = $process.StartTime; $process.Dispose()
+        if ($launch -eq 1) {
+            $task = $product.GetMethod('Launch', $flags).Invoke($null, [object[]]@($personal))
+            Require ($task.GetAwaiter().GetResult()) 'The product failed to verify actual editor startup.'
+            $shortcut = $product.GetMethod('Shortcut', $flags).Invoke($null, [object[]]@($personal))
+            Require (-not [string]::IsNullOrEmpty($shortcut)) 'Shortcut was not created.'
+            Record-Case 'production-launch-and-shortcut'
+        } else {
+            $shell = New-Object -ComObject WScript.Shell
+            $found = $false
+            foreach ($place in @('DesktopDirectory','Programs')) {
+                $link = Join-Path ([Environment]::GetFolderPath($place)) 'Zero Portable.lnk'
+                if ((Test-Path -LiteralPath $link) -and $shell.CreateShortcut($link).TargetPath -eq (Join-Path $personal 'Zero.exe')) {
+                    $found = $true
+                    Start-Process -FilePath $link
+                    break
+                }
+            }
+            Require $found 'Missing verified shortcut for reopen.'
+        }
         Wait-For { (Test-Path -LiteralPath $marker) -and (Get-Item -LiteralPath $marker).LastWriteTimeUtc -gt $prior -and @(Editor-Roots).Count -gt 0 } 180 'upgraded production editor'
         Assert-InstalledVersion '0.5.108'
         if ($launch -eq 1) { $report.cold = 'passed' } else { $report.reopen = 'passed' }

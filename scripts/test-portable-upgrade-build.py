@@ -21,6 +21,10 @@ class Inventory(unittest.TestCase):
                     archive.writestr("Zero Portable/" + name, b"fixture")
             for name in extra:
                 archive.writestr(name, b"additional")
+        # zipfile rewrites backslashes to slashes on Windows during creation.
+        # Preserve the raw invalid name in both directory and local header.
+        if "Zero Portable/tools\\file" in extra:
+            stream = io.BytesIO(stream.getvalue().replace(b"Zero Portable/tools/file", b"Zero Portable/tools\\file"))
         stream.seek(0)
         return ZipFile(stream)
 

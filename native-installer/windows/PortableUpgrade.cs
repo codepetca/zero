@@ -138,7 +138,7 @@ namespace ZeroSetup
                     throw new IOException("Zero could not verify " + Path.GetFileName(file) + ". Choose an unmodified Complete ZIP installation.");
         }
 
-        static string Identify(string root)
+        static string Identify(string root, bool resume = false)
         {
             CheckRoot(root);
             string hash;
@@ -147,8 +147,16 @@ namespace ZeroSetup
             string version = Releases.Keys.SingleOrDefault(v => Releases[v]["Zero.exe"].Hash == hash);
             if (version == null)
                 throw new IOException("Choose Zero.exe from Complete Portable 0.5.106, 0.5.107 or 0.5.108. Other versions are left unchanged.");
+            // The executable is committed last. After a power loss the full,
+            // verified old backup authorizes retry of exact old/new files only.
+            string saved = Path.Combine(root, ".zero-backup-" + version);
+            bool mixed = resume && version != Current && Exists(saved) && Identify(saved) == version;
             foreach (var pair in Releases[version].Where(p => !p.Key.Contains("/")))
-                Verify(Path.Combine(root, pair.Key), pair.Value);
+            {
+                string path = Path.Combine(root, pair.Key);
+                try { Verify(path, pair.Value); }
+                catch (IOException) when (mixed) { Verify(path, Releases[Current][pair.Key]); }
+            }
             return version;
         }
 
@@ -246,6 +254,22 @@ namespace ZeroSetup
             foreach (string file in Directory.EnumerateFiles(root))
                 if (!Releases[Current].ContainsKey(Path.GetFileName(file)) &&
                     !Paths.Equals(file, Assembly.GetExecutingAssembly().Location)) return false;
+            // Even legitimate 106 extension-host caches would change the next
+            // update's component hash. Copy only pinned files in that case.
+            var pending = new Stack<string>();
+            pending.Push(Path.Combine(root, "tools"));
+            while (pending.Count != 0)
+            {
+                string folder = pending.Pop();
+                WindowsRuntimeFolders.Check(folder);
+                foreach (string item in Directory.EnumerateFileSystemEntries(folder))
+                {
+                    FileAttributes attrs = File.GetAttributes(item);
+                    if ((attrs & FileAttributes.ReparsePoint) != 0) return false;
+                    if ((attrs & FileAttributes.Directory) != 0) pending.Push(item);
+                    else if (!Releases[Current].ContainsKey(item.Substring(root.Length + 1).Replace('\\', '/'))) return false;
+                }
+            }
             return true;
         }
 
@@ -253,61 +277,62 @@ namespace ZeroSetup
         {
             Progress("Updating Zero and saving your previous launcher…");
             string backup = Path.Combine(root, ".zero-backup-" + version);
-            if (Exists(backup)) throw new IOException("An earlier backup already exists. It was preserved.");
             string stage = Unique(root);
             Directory.CreateDirectory(stage);
-            var replaced = new Stack<string>();
             try
             {
-                ExtractApp(stage);
-                CheckRoot(root);
-                Directory.CreateDirectory(backup);
                 using (var folders = new WindowsRuntimeFolders())
                 {
-                    folders.Ensure(backup);
                     folders.Ensure(stage);
-                    foreach (var pair in Releases[version].Where(p => !p.Key.Contains("/")))
+                    ExtractApp(stage);
+                    CheckRoot(root);
+                    var app = Releases[version].Where(p => !p.Key.Contains("/")).ToArray();
+                    if (!Exists(backup))
                     {
-                        string saved = Path.Combine(backup, pair.Key);
-                        File.Copy(Path.Combine(root, pair.Key), saved);
-                        Verify(saved, pair.Value);
+                        string temp = Path.Combine(stage, "original");
+                        Directory.CreateDirectory(temp);
+                        foreach (var pair in app)
+                        {
+                            string saved = Path.Combine(temp, pair.Key);
+                            File.Copy(Path.Combine(root, pair.Key), saved);
+                            Verify(saved, pair.Value);
+                        }
+                        Directory.Move(temp, backup);
                     }
-                    foreach (var pair in Releases[version].Where(p => !p.Key.Contains("/") && Releases[Current][p.Key].Hash != p.Value.Hash)
-                        .OrderBy(p => p.Key == "Zero.exe" ? 1 : 0))
+                    folders.Ensure(backup);
+                    if (Identify(backup) != version) throw new IOException("The existing backup does not match this copy of Zero.");
+                    var changed = app.Where(p => Releases[Current][p.Key].Hash != p.Value.Hash)
+                        .OrderBy(p => p.Key == "Zero.exe" ? 1 : 0).ToArray();
+                    var replaced = new Stack<string>();
+                    try
                     {
-                        string path = Path.Combine(root, pair.Key);
-                        Verify(path, pair.Value);
-                        File.Replace(Path.Combine(stage, pair.Key), path, null);
-                        replaced.Push(pair.Key);
+                        foreach (var pair in changed)
+                        {
+                            string path = Path.Combine(root, pair.Key);
+                            CheckRoot(root);
+                            try { Verify(path, pair.Value); }
+                            catch (IOException) { Verify(path, Releases[Current][pair.Key]); continue; }
+                            File.Replace(Path.Combine(stage, pair.Key), path, null);
+                            replaced.Push(pair.Key);
+                        }
+                        if (Identify(root) != Current) throw new IOException("The launcher did not update.");
                     }
-                    if (Identify(root) != Current) throw new IOException("The launcher did not update.");
+                    catch
+                    {
+                        // Preserve the complete backup even if restoration is interrupted.
+                        foreach (string name in replaced)
+                        {
+                            string path = Path.Combine(root, name);
+                            string restore = Path.Combine(stage, name);
+                            File.Copy(Path.Combine(backup, name), restore);
+                            Verify(restore, Releases[version][name]);
+                            Verify(path, Releases[Current][name]);
+                            File.Replace(restore, path, null);
+                        }
+                        throw;
+                    }
                 }
                 return root;
-            }
-            catch
-            {
-                while (replaced.Count > 0)
-                {
-                    string name = replaced.Pop();
-                    string path = Path.Combine(root, name);
-                    Verify(path, Releases[Current][name]);
-                    Verify(Path.Combine(backup, name), Releases[version][name]);
-                    File.Replace(Path.Combine(backup, name), path, null);
-                }
-                if (Directory.Exists(backup))
-                {
-                    foreach (string file in Directory.EnumerateFiles(backup))
-                    {
-                        Entry original;
-                        if (Releases[version].TryGetValue(Path.GetFileName(file), out original))
-                        {
-                            Verify(file, original);
-                            File.Delete(file);
-                        }
-                    }
-                    Directory.Delete(backup);
-                }
-                throw;
             }
             finally { if (Directory.Exists(stage)) WindowsRuntimeArchive.DeleteStaging(stage); }
         }
@@ -326,7 +351,7 @@ namespace ZeroSetup
                 if (!Directory.Exists(root)) throw new DirectoryNotFoundException();
                 source.Ensure(root);
                 Progress("Checking your Zero Portable files…");
-                string version = Identify(root);
+                string version = Identify(root, true);
                 if (mode != "private" && Personal(root) && CleanRoot(root) &&
                     !Releases[version].Keys.Any(n => !n.Contains("/") && (File.GetAttributes(Path.Combine(root, n)) & FileAttributes.ReadOnly) != 0))
                 {
@@ -370,15 +395,15 @@ namespace ZeroSetup
                 return dialog.ShowDialog() == DialogResult.OK ? Path.Combine(dialog.SelectedPath, "Zero Portable") : null;
         }
 
-        static bool Running(string root)
+        static bool Running(string root, bool editorOnly = false)
         {
-            foreach (string name in new[] { "Zero", "VSCodium" })
+            foreach (string name in editorOnly ? new[] { "VSCodium" } : new[] { "Zero", "VSCodium" })
                 foreach (var process in Process.GetProcessesByName(name))
                     using (process)
                     {
                         try
                         {
-                            if (process.MainModule.FileName.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                            if (process.MainModule?.FileName.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) == true)
                                 return true;
                         }
                         catch (System.ComponentModel.Win32Exception) { }
@@ -396,32 +421,49 @@ namespace ZeroSetup
                 {
                     string parent = Environment.GetFolderPath(folder);
                     if (String.IsNullOrEmpty(parent)) continue;
-                    string path = Path.Combine(parent, "Zero Portable.lnk");
-                    if (Exists(path)) continue;
                     dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
-                    dynamic link = shell.CreateShortcut(path);
-                    link.TargetPath = target;
-                    link.WorkingDirectory = root;
-                    link.Save();
-                    if (File.Exists(path)) return folder == Environment.SpecialFolder.DesktopDirectory ? "your desktop" : "the Start menu";
+                    foreach (string name in new[] { "Zero Portable", "Zero Portable (personal)", "Zero Portable " + Current })
+                    {
+                        string path = Path.Combine(parent, name + ".lnk");
+                        dynamic link = shell.CreateShortcut(path);
+                        if (Exists(path))
+                        {
+                            if (!Paths.Equals((string)link.TargetPath, target) || !String.IsNullOrEmpty((string)link.Arguments)) continue;
+                        }
+                        else
+                        {
+                            link.TargetPath = target;
+                            link.WorkingDirectory = root;
+                            link.Save();
+                        }
+                        if (File.Exists(path)) return name + (folder == Environment.SpecialFolder.DesktopDirectory ? " on your desktop" : " in the Start menu");
+                    }
                 }
                 catch { /* Keep the verified program usable without a shortcut. */ }
             }
             return null;
         }
 
-        static void Launch(string root, bool copied)
+        static async Task<bool> Launch(string root)
         {
             CheckRoot(root);
             if (!Personal(root) || Identify(root) != Current || !CleanRoot(root)) throw new IOException("Check the Zero folder before opening it.");
             string exe = Path.Combine(root, "Zero.exe");
+            string marker = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "ZeroPortableData", "editor-opened");
+            WindowsRuntimeFolders.Check(marker);
+            DateTime before = File.GetLastWriteTimeUtc(marker);
             using (var process = Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = root }))
-                if (process == null) throw new IOException("Open " + exe);
-            if (!copied) return;
-            string shortcut = Shortcut(root);
-            MessageBox.Show(shortcut != null
-                ? "Your personal copy is ready. Next time, open Zero Portable from " + shortcut + "."
-                : "Your personal copy is ready. Next time, open " + exe, "Zero Portable");
+            {
+                if (process == null) return false;
+                for (int i = 0; i < 360; i++)
+                {
+                    await Task.Delay(500).ConfigureAwait(false);
+                    if (File.GetLastWriteTimeUtc(marker) > before && Running(root, true)) return true;
+                    if (i > 30 && process.HasExited && !Running(root)) return false;
+                }
+                return false;
+            }
         }
 
         static async Task Run(Form window, Label status)
@@ -470,16 +512,31 @@ namespace ZeroSetup
                 }
                 for (;;)
                 {
-                    try { Launch(upgraded, !Paths.Equals(root, upgraded)); return; }
-                    catch (System.ComponentModel.Win32Exception ex)
+                    status.Text = "Opening Zero…";
+                    string issue = "Zero could not confirm that the editor opened.";
+                    try
                     {
-                        if (MessageBox.Show(window, "Windows could not start Zero. " + ex.Message +
-                            "\r\n\r\nChoose a different permitted folder for a personal copy?", "Zero Portable",
-                            MessageBoxButtons.YesNo) != DialogResult.Yes) return;
-                        destination = ChooseParent();
-                        if (destination == null) return;
-                        upgraded = await Task.Run(() => Upgrade(root, destination, "private"));
+                        if (await Task.Run(() => Launch(upgraded)))
+                        {
+                            if (!Paths.Equals(root, upgraded))
+                            {
+                                string shortcut = Shortcut(upgraded);
+                                MessageBox.Show(window, "Next time, open " + (shortcut ?? Path.Combine(upgraded, "Zero.exe")) + ".", "Zero Portable");
+                            }
+                            return;
+                        }
                     }
+                    catch (System.ComponentModel.Win32Exception ex) { issue = "Windows could not start Zero. " + ex.Message; }
+                    if (Running(upgraded))
+                    {
+                        MessageBox.Show(window, issue + " Check the Zero window before trying again.", "Zero Portable");
+                        return;
+                    }
+                    if (MessageBox.Show(window, issue + "\r\n\r\nChoose a different permitted folder for a personal copy?", "Zero Portable",
+                        MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+                    destination = ChooseParent();
+                    if (destination == null) return;
+                    upgraded = await Task.Run(() => Upgrade(root, destination, "private"));
                 }
             }
         }

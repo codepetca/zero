@@ -39,7 +39,7 @@ def entries(archive):
     result = {}
     seen = set()
     for entry in archive.infolist():
-        if not entry.filename.startswith(PREFIX):
+        if entry.orig_filename != entry.filename or not entry.filename.startswith(PREFIX):
             raise ValueError("Unexpected archive root")
         name = entry.filename[len(PREFIX):]
         parts = name.split("/")
