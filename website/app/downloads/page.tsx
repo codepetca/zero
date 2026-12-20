@@ -5,6 +5,9 @@ import home from "@/content/home.json";
 import { downloadableInstaller, downloadableKit, localDownloadsEnabled, macDownloadHref } from "@/lib/release";
 import { windowsPortablePilotHref } from "@/lib/windows-portable-pilot.mjs";
 import { windowsPortableBundleHref } from "@/lib/windows-portable-bundle.mjs";
+import { windowsPortableUpgrade } from "@/lib/windows-portable-upgrade.mjs";
+import upgradeManifest from "../../../release/windows-portable-upgrade.json";
+import updater from "../../../release/windows-updater.json";
 import bundle from "../../../release/windows-portable-bundle.json";
 import pilot from "../../../release/windows-portable-pilot.json";
 import { LearnTheme } from "../learn/LearnTheme";
@@ -21,6 +24,7 @@ export const dynamic = "force-dynamic";
 const available = downloadableKit();
 const bundleDownload = windowsPortableBundleHref(bundle, available?.publication.status === "published" ? available : undefined);
 const sizeMB = (size: number) => `${(size / 1_000_000).toFixed(1)} MB`;
+const upgrade = windowsPortableUpgrade(upgradeManifest, updater);
 const pilotDownload = windowsPortablePilotHref(pilot);
 
 export default function DownloadsPage() {
@@ -60,10 +64,13 @@ export default function DownloadsPage() {
             <div className={styles.platform}>
               <h2 id="download-portable">Windows Portable</h2>
               <p>Unsigned school pilot · Windows x64</p>
+              <p><a href={upgrade.url}>Upgrade from Complete 0.5.106 ({sizeMB(upgrade.size)})</a></p>
             </div>
             <a className={styles.action} href={bundleDownload}><Icon name="download" />Download complete ZIP</a>
             <details className={styles.portable}>
               <summary>Portable setup and other options</summary>
+              <p>Already using Complete 0.5.106? Close Zero and open <code>Zero-Portable-Upgrade.exe</code> once. If asked, choose your usual <code>Zero.exe</code>. Keep opening it unless Zero shows you a new shortcut or location. You don’t need to move the tools folder.</p>
+              <p>Versions 0.5.107 and 0.5.108 already check for updates in private, writable folders. For shared or read-only copies of 0.5.106 through 0.5.108, the upgrader can create a personal copy using about 1.3 GB of space. Reopen Zero to use a downloaded update.</p>
               <p>The complete ZIP includes VSCodium and tools ({sizeMB(bundle.asset.size)}). Extract it to an approved folder and open Zero.exe.</p>
               <p>The unsigned pilot may be blocked by school policy. The first project build needs internet access.</p>
               {pilotDownload ? <>
