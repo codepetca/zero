@@ -44,6 +44,9 @@ jobs:
           if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $bundle.asset.sha256) { throw 'Unexpected complete archive.' }
           gh release download windows-portable-update-v0.5.108 --pattern Zero-0.5.108-app.zip --dir previous
           if ((Get-FileHash previous/Zero-0.5.108-app.zip -Algorithm SHA256).Hash -ne 'a14b036fa61f28422d722b32825f6fdd3ceaf7c5d370efc6c225a6532236eeb8') { throw 'Unexpected original app.' }
+          foreach ($ver in @('0.5.107','0.5.108')) {
+            gh release download "windows-portable-update-v$ver" --pattern stable.json --pattern "Zero-$ver-app.zip" --dir "prior-$ver"
+          }
           git fetch --no-tags --depth=1 origin 016ca45edb0c7090fa887aef2129b7fd18e0a3ab
           git show 016ca45edb0c7090fa887aef2129b7fd18e0a3ab:native-installer/windows/PortableUpdates.cs | Set-Content -Encoding UTF8 native-installer/windows/PortableUpdates.cs
           ./scripts/test-portable-incremental.ps1 -Bundle $zip -UpdateDirectory update -OutputDirectory C:\ZeroQA

@@ -33,6 +33,10 @@ namespace ZeroSetup {
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }
         private static async Task Run(string[] args) {
+            if (args.Length == 1 && args[0] == "--fallback") {
+                Require(!PortableUpdates.TryLaunchCached(new string[0]), "Interrupted update was selected.");
+                return;
+            }
             if (args.Length == 1 && args[0] == "--reopen") {
                 Require(PortableUpdates.TryLaunchCached(new string[0]), "Original handoff rejected the previously launched cached files.");
                 return;

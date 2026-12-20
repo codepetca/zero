@@ -178,6 +178,21 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Reopen from original failed.' }
     Wait-For { (Get-Item -LiteralPath $marker).LastWriteTimeUtc -gt $firstMarker -and @(Editor-Roots).Count -gt 0 } 180 'production editor reopen'
     Assert-InstalledVersion $build.kitVersion
+    $stage = 'production-retention'
+    Stop-Owned
+    Wait-For { @(Editor-Roots).Count -eq 0 } 60 'updated editor exit before retention'
+    & powershell.exe -NoProfile -File (Join-Path $PSScriptRoot 'verify-cleanup-109.ps1') -Active $activeRoot
+    if ($LASTEXITCODE -ne 0) { throw 'Production retention failed.' }
+    $report['retention'] = 'passed'
+    $stage = 'original-recovery'
+    & $Harness '--fallback'
+    if ($LASTEXITCODE -ne 0) { throw 'Previous host selected the failed version.' }
+    $activeRoot = $root
+    $beforeRollback = (Get-Item -LiteralPath $marker).LastWriteTimeUtc
+    Start-Process -FilePath (Join-Path $root 'Zero.exe') -WorkingDirectory $root
+    Wait-For { (Get-Item -LiteralPath $marker).LastWriteTimeUtc -gt $beforeRollback -and @(Editor-Roots).Count -gt 0 } 180 'original editor recovery'
+    Assert-InstalledVersion '0.5.108'
+    $report['recovery'] = 'passed'
     $report.reopen = 'passed'; $report.status = 'passed'; $stage = 'passed'
 } catch {
     $report.error = $_.Exception.Message
