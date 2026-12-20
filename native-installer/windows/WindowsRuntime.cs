@@ -873,7 +873,12 @@ namespace ZeroSetup
                 try { PublishGitSelection(folders); }
                 catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is JsonException || error is FormatException || error is ArgumentException) { }
                 var arguments = Isolated.Concat(uri != null ? new[] { "--open-url", "--", uri } : resume ? new string[0] : new[] { "--new-window" });
+#if ZERO_PORTABLE_BUNDLED
+                var start = Info(Path.Combine(editor, EditorExecutable), arguments, false);
+                await Task.Run(() => host.Launch(start), cancellation);
+#else
                 host.Launch(Info(Path.Combine(editor, EditorExecutable), arguments, false));
+#endif
             }
         }
     }

@@ -39,6 +39,9 @@ namespace ZeroSetup
             }
             catch (OperationCanceledException)
             {
+#if ZERO_PORTABLE_BUNDLED
+                if (cancellation.IsCancellationRequested) PortableUpdates.CancelLaunch();
+#endif
                 Failed = true; Status = "Setup cancelled. Try again when you’re ready.";
                 return false;
             }
