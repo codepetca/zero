@@ -110,30 +110,163 @@ namespace ZeroSetup
             return false;
         }
         private static string Quote(string argument) { return "\"" + argument.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""; }
+        private const string Healthy = ".launch-healthy";
+        private const string Pending = ".launch-pending";
+        private static string ExecutingFolder()
+        {
+            return Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar);
+        }
+
+        // Only an actual editor request by the broker owner starts a trial.
+        // Older original launchers already skip pending snapshots on reopen.
+        internal static void BeginLaunch()
+        {
+            try {
+                string executing = ExecutingFolder();
+                if (OriginalRoot(executing) != executing) BeginLaunch(executing);
+            } catch { }
+        }
+        internal static void BeginLaunch(string executing)
+        {
+            string healthy = Path.Combine(executing, Healthy), pending = Path.Combine(executing, Pending);
+            WindowsRuntimeFolders.Check(healthy); WindowsRuntimeFolders.Check(pending);
+            if (File.Exists(healthy) && !File.Exists(pending) && new FileInfo(healthy).Length == 0)
+                File.Move(healthy, pending);
+            else if (!File.Exists(pending))
+                using (File.Open(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { }
+        }
         internal static void MarkHealthy()
         {
             try {
-                string executing = Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar);
-                if (OriginalRoot(executing) == executing) return;
-                string pending = Path.Combine(executing, ".launch-pending");
-                WindowsRuntimeFolders.Check(pending);
-                string healthy = Path.Combine(executing, ".launch-healthy"); WindowsRuntimeFolders.Check(healthy);
-                File.WriteAllText(healthy, "");
-                if (File.Exists(pending)) File.Delete(pending);
+                string executing = ExecutingFolder(), root = OriginalRoot(executing);
+                if (root == executing) return;
+                string healthy = Path.Combine(executing, Healthy), pending = Path.Combine(executing, Pending);
+                WindowsRuntimeFolders.Check(healthy); WindowsRuntimeFolders.Check(pending);
+                if (!File.Exists(pending) || new FileInfo(pending).Length != 0) return;
+                File.Move(pending, healthy);
+                var download = BackgroundTask;
+                BackgroundTask = Task.Run(async () => {
+                    try {
+                        // Serialize with staging, including offline and already-checked launches.
+                        if (download != null) await download;
+                        if (!Eligible(root)) return;
+                        using (var folders = new WindowsRuntimeFolders())
+                        using (var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(5))) {
+                            string cache = Path.Combine(root, Cache);
+                            folders.Ensure(cache);
+                            string path = Path.Combine(cache, "update.lock");
+                            WindowsRuntimeFolders.Check(path);
+                            using (File.Open(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+                                Prune(Path.Combine(cache, "versions"), CurrentVersion(), PublicKey(), deadline.Token);
+                        }
+                    } catch { /* A busy cache can wait for another successful launch. */ }
+                });
             } catch { }
+        }
+        private static bool HealthySnapshot(string folder)
+        {
+            string marker = Path.Combine(folder, Healthy);
+            WindowsRuntimeFolders.Check(marker);
+            return File.Exists(marker) && new FileInfo(marker).Length == 0 &&
+                !File.Exists(Path.Combine(folder, Pending));
+        }
+        private static void VerifySnapshot(string folder, string key, CancellationToken token)
+        {
+            JObject descriptor = VerifyEnvelope(ReadSmall(Path.Combine(folder, EnvelopeFile)), key);
+            if ((string)descriptor["version"] != Path.GetFileName(folder)) throw new IOException("Unexpected snapshot version.");
+            VerifyInstallation(folder, descriptor, token);
+        }
+        internal static void Prune(string versions, Version current, string key, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            WindowsRuntimeFolders.Check(versions);
+            string active = Path.Combine(versions, current.ToString());
+            if (!HealthySnapshot(active)) return;
+            var older = Directory.EnumerateDirectories(versions)
+                .Where(p => ValidVersion(Path.GetFileName(p)) && Version.Parse(Path.GetFileName(p)) < current)
+                .OrderByDescending(p => Version.Parse(Path.GetFileName(p))).ToArray();
+            if (older.Length < 2) return;
+            using (var pins = new WindowsRuntimeFolders()) {
+                pins.Ensure(active);
+                VerifySnapshot(active, key, token);
+                string rollback = null;
+                foreach (string folder in older) {
+                    token.ThrowIfCancellationRequested();
+                    try {
+                        if (!HealthySnapshot(folder)) continue;
+                        VerifySnapshot(folder, key, token);
+                        pins.Ensure(folder);
+                        rollback = folder;
+                        break;
+                    } catch (OperationCanceledException) { throw; } catch { }
+                }
+                if (rollback == null) return;
+                foreach (string folder in older) {
+                    token.ThrowIfCancellationRequested();
+                    if (folder == rollback) continue;
+                    try {
+                        if (!HealthySnapshot(active) || !HealthySnapshot(rollback)) return;
+                        Retire(folder, key, token);
+                    } catch (OperationCanceledException) { throw; } catch { /* Preserve ambiguous or busy folders. */ }
+                }
+            }
+        }
+
+        private static void Retire(string folder, string key, CancellationToken token)
+        {
+            // Component hashes exclude hidden app metadata and unrelated directories.
+            // Delete only inventoried names while every parent is pinned. Never use
+            // recursive staging cleanup on an installation that students can open.
+            var directories = new HashSet<string>(StringComparer.Ordinal);
+            using (var pins = new WindowsRuntimeFolders()) {
+                pins.Ensure(folder);
+                VerifySnapshot(folder, key, token);
+                var files = new HashSet<string>(Names.SelectMany(name => Files(folder, name)), StringComparer.Ordinal);
+                files.Add(Path.Combine(folder, EnvelopeFile));
+                foreach (string marker in new[] { Healthy, Pending }) {
+                    string path = Path.Combine(folder, marker);
+                    WindowsRuntimeFolders.Check(path);
+                    if (File.Exists(path) && new FileInfo(path).Length == 0) files.Add(path);
+                }
+                var inventory = files.ToArray();
+                foreach (string file in files) {
+                    string parent = Path.GetDirectoryName(file);
+                    while (parent != folder && directories.Add(parent)) parent = Path.GetDirectoryName(parent);
+                }
+                foreach (string directory in directories.Concat(new[] { folder })) {
+                    token.ThrowIfCancellationRequested();
+                    pins.Ensure(directory);
+                    foreach (string entry in Directory.EnumerateFileSystemEntries(directory)) {
+                        WindowsRuntimeFolders.Check(entry);
+                        if (Directory.Exists(entry)) {
+                            if (!directories.Contains(entry)) return;
+                        } else {
+                            if (!files.Remove(entry)) return;
+                            using (File.Open(entry, FileMode.Open, FileAccess.Read, FileShare.None)) { }
+                        }
+                    }
+                }
+                if (files.Count != 0) return;
+                token.ThrowIfCancellationRequested();
+                // Remove the launcher first. Even a power loss during cleanup
+                // cannot turn a partially retired entry into a launch candidate.
+                foreach (string file in inventory.OrderByDescending(f => Path.GetFileName(f) == "Zero.exe")) {
+                    WindowsRuntimeFolders.Check(file);
+                    File.Delete(file);
+                }
+            }
+            foreach (string directory in directories.OrderByDescending(d => d.Length).Concat(new[] { folder })) {
+                using (var parent = new WindowsRuntimeFolders()) {
+                    parent.Ensure(Path.GetDirectoryName(directory));
+                    WindowsRuntimeFolders.Check(directory);
+                    Directory.Delete(directory, false);
+                }
+            }
         }
         internal static Task BackgroundTask { get; private set; }
         internal static void StartBackground()
         {
             string root = OriginalRoot(AppDomain.CurrentDomain.BaseDirectory);
-            // Called only after broker ownership. Forwarded requests never mark a
-            // snapshot as failed, and a previously healthy version stays healthy.
-            try {
-                string executing = Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar);
-                if (!String.Equals(executing, root, StringComparison.OrdinalIgnoreCase) && !File.Exists(Path.Combine(executing, ".launch-healthy"))) {
-                    string pending = Path.Combine(executing, ".launch-pending"); WindowsRuntimeFolders.Check(pending); File.WriteAllText(pending, "");
-                }
-            } catch { }
             BackgroundTask = Task.Run(async () => {
                 try {
                     if (!Eligible(root)) return;
