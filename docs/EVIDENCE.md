@@ -1,3 +1,19 @@
+# Zero preview build cost validation — 2026-12-27
+
+Base `35d2ba134`. Protected previews of the same source tree reached Ready
+in 21.3 seconds on four cores and 19.4 seconds on Basic with two cores.
+Including post-build work, both stayed within one minute (37.8 and 38.7
+seconds). Cache sources differed. This comparison establishes a billing
+threshold, not a speedup.
+
+The production branch, GitHub checks and access settings are unchanged.
+The protected canary lacked Git HEAD and config. The anonymous verification
+path skipped workflow-only `22ec3d958` and desktop-test-only `980c6834b`.
+Each retained its prior Ready alias and a successful GitHub Vercel status.
+An uncertain desktop change built in full. All ten targeted Node tests passed.
+Track monthly savings against actual billed build CPU. A canceled preview
+alone does not establish a cost reduction.
+
 # Portable rollback and cleanup — 2026-12-20
 
 [PR #532](https://github.com/codepetca/zero/pull/532) received independent

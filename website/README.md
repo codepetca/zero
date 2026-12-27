@@ -111,24 +111,25 @@ that directory included for build preparation. Install/build commands are `npm c
 and `npm run build`, using Node.js 22.x. Keep `ZERO_LOCAL_DOWNLOADS` unset for
 hosted builds. GitHub Releases host existing kit downloads.
 
-### Repeat-preview canary
+### Repeat previews
 
-The optional fallback in `scripts/ignore-preview-build.mjs` preserves the first
-website preview on each branch. It can skip a later preview when the only edits
-since that branch's last successful deployment changed these GitHub check definitions:
+Keep the first successful website preview for every branch. A later push can
+reuse it only for the three GitHub workflows and six standalone Windows test
+scripts named in `scripts/ignore-preview-build.mjs`. Recheck this list whenever
+website inputs change. The website consumes rendered docs, design assets,
+installer manifests, lesson media and the Jam template outside its root.
+All GitHub checks, production releases and explicit `[zero-preview]` requests
+continue to run.
 
-- `.github/workflows/library-checker-review.yml`
-- `.github/workflows/release-review.yml`
-- `.github/workflows/windows-native.yml`
-
-Each intervening commit must meet the rule. The script reads local Git history
-and requires the same repository and branch, a matching remote-tracking ref,
-an identifiable successful ancestor, and a nonempty net change. A missing ref
-or more than nine intervening commits requests a build. GitHub checks, including
-release and Windows validation, continue to run under their existing policies.
-Revisit the list if a website build or runtime starts consuming a listed workflow.
-The website consumes files across the repository, including rendered docs,
-design assets, installer manifests, lesson media and the Jam template.
+With a complete checkout the helper verifies the remote and tracking ref,
+then checks every commit since the previous successful deployment, up to nine
+linear commits. Empty changes, reverts with no net change and ambiguous
+history build. Keep `.git` excluded from uploads. If the Vercel checkout lacks
+both HEAD and Git config, the helper can instead verify one direct child of
+the last successful preview using the public GitHub commit and branch ref.
+Only modifications of existing listed files qualify on that path. Both
+lookups use the fixed Zero repository without credentials and share a
+2.5 second deadline. An error, rate limit or incomplete result runs the build.
 
 **Local check.** From `website/`, run `node --test tests/ignore-preview-build.test.mjs`.
 The script uses Vercel's Ignored Build Step convention: exit 0 skips, exit 1 builds.
@@ -145,25 +146,25 @@ Custom with the command below. Vercel runs it from `website/`.
 
 <!-- preview-canary-command -->
 ```sh
-if [ "$VERCEL_ENV" = preview ] &&
-  [ "$VERCEL_TARGET_ENV" = preview ] &&
-  [ "$VERCEL_GIT_PROVIDER" = github ] &&
-  [ "$VERCEL_GIT_REPO_OWNER" = codepetca ] &&
-  [ "$VERCEL_GIT_REPO_SLUG" = zero ] &&
-  [ "$VERCEL_GIT_COMMIT_REF" = codex/vercel-preview-canary ]; then
-  node scripts/ignore-preview-build.mjs
-else
-  exit 1
-fi
+[ "$VERCEL_ENV:$VERCEL_TARGET_ENV:$VERCEL_GIT_PROVIDER:$VERCEL_GIT_REPO_OWNER:$VERCEL_GIT_REPO_SLUG:$VERCEL_GIT_COMMIT_REF" = preview:preview:github:codepetca:zero:codex/vercel-preview-canary ]||exit 1;node scripts/ignore-preview-build.mjs
+```
+
+After the canary passes and the reviewed helper is on main, use the following
+project command. Both commands fit the 256-character dashboard limit. Restore
+Automatic to disable filtering.
+
+<!-- preview-project-command -->
+```sh
+[ "$VERCEL_ENV:$VERCEL_TARGET_ENV:$VERCEL_GIT_PROVIDER:$VERCEL_GIT_REPO_OWNER:$VERCEL_GIT_REPO_SLUG" = preview:preview:github:codepetca:zero ]||exit 1;node scripts/ignore-preview-build.mjs
 ```
 
 1. Confirm the branch's first deployment reaches Ready in the ordinary Preview
    environment at the expected branch URL. Record its SHA and URL. Verify that
    a fork with the same branch name cannot invoke the helper. Push a harmless
    edit to a listed workflow. Confirm the deployment log
-   reports `skip (workflow-only)`, the earlier branch preview still serves, and
+   reports `skip (verified-checks-only)`, the earlier branch preview still serves, and
    GitHub reports the expected statuses and merge eligibility for the new SHA.
-   If Vercel supplies no verifiable origin or tracking ref, record the build and
+   If neither source can verify the branch, record the build and
    its reason. Keep that conservative result.
 2. Request a preview with `[zero-preview]` in the HEAD commit message. Verify it
    reaches Ready. For an existing skipped SHA, use Vercel's **Redeploy** action
