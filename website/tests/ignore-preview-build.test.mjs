@@ -43,7 +43,7 @@ function fixture(t) {
   }
   const base = commit({ [windows]: 'base', 'website/app/page.tsx': 'original' });
   function run(overrides = {}, { wrapper = false, checkout = repo } = {}) {
-    const result = spawnSync(wrapper ? 'sh' : process.execPath, wrapper ? ['-c', command] : [script], {
+    const result = spawnSync(wrapper ? 'sh' : process.execPath, wrapper ? ['-c', wrapper === true ? command : wrapper] : [script], {
       cwd: join(checkout, 'website'), encoding: 'utf8', env: {
         ...env, VERCEL_ENV: 'preview', VERCEL_TARGET_ENV: 'preview', VERCEL_GIT_PROVIDER: 'github',
         VERCEL_GIT_REPO_OWNER: 'codepetca', VERCEL_GIT_REPO_SLUG: 'zero', VERCEL_GIT_COMMIT_REF: canary,
@@ -162,4 +162,77 @@ test('outside-root publication and teaching inputs, empty pushes, and the depth 
   assert.equal(run({ VERCEL_GIT_PREVIOUS_SHA: empty }), 0);
   commit({ [windows]: '10' });
   assert.equal(run({ VERCEL_GIT_PREVIOUS_SHA: empty }), 1);
+});
+
+const projectCommand = readme.match(/<!-- preview-project-command -->\s*```sh\n([\s\S]*?)\n```/)[1];
+
+test('project and canary commands fit Vercel and keep unexpected deployments building', t => {
+  const { repo, run } = fixture(t);
+  writeFileSync(join(repo, 'website', script), 'process.exit(0)');
+  for (const wrapper of [command, projectCommand]) {
+    assert.ok(wrapper.length <= 256);
+    assert.equal(run({}, { wrapper }), 0);
+    for (const key of ['VERCEL_ENV', 'VERCEL_TARGET_ENV', 'VERCEL_GIT_PROVIDER',
+      'VERCEL_GIT_REPO_OWNER', 'VERCEL_GIT_REPO_SLUG']) {
+      assert.equal(run({ [key]: 'other' }, { wrapper }), 1);
+      assert.equal(run({ [key]: '' }, { wrapper }), 1);
+    }
+  }
+  assert.equal(run({ VERCEL_GIT_COMMIT_REF: 'feature' }, { wrapper: command }), 1);
+  assert.equal(run({ VERCEL_GIT_COMMIT_REF: 'feature' }, { wrapper: projectCommand }), 0);
+});
+
+test('only named desktop tests qualify, never adjacent scripts or mixed inputs', t => {
+  const { commit, run } = fixture(t);
+  for (const name of ['msix-first-run', 'portable-incremental', 'portable-upgrade',
+    'windows-msix-upgrade', 'windows-msix', 'windows-portable']) {
+    commit({ ['scripts/test-' + name + '.ps1']: 'updated' });
+    assert.equal(run(), 0, name);
+  }
+  commit({ 'scripts/test-unknown.ps1': 'new', [windows]: 'update' });
+  assert.equal(run(), 1);
+});
+
+test('stripped Vercel preview requires a complete public commit and matching branch proof', t => {
+  const { temp, repo, commit, run, base } = fixture(t);
+  const head = commit({ [windows]: 'update' });
+  const checkout = join(temp, 'stripped');
+  mkdirSync(join(checkout, 'website/scripts'), { recursive: true });
+  copyFileSync(join(repo, 'website', script), join(checkout, 'website', script));
+  // No real network. A positive case requires both requests with bounded, anonymous options.
+  const stub = join(temp, 'stub.mjs');
+  writeFileSync(stub, `
+    const { VERCEL_GIT_COMMIT_SHA: head, VERCEL_GIT_PREVIOUS_SHA: base } = process.env;
+    const fixture = JSON.parse(process.env.RESPONSES);
+    const origin = 'https://api.github.com/repos/codepetca/zero/';
+    globalThis.fetch = async (url, options) => {
+      if (options.redirect !== 'error' || options.credentials !== 'omit' ||
+          options.headers || !options.signal) throw Error('unsafe options');
+      if (fixture.offline) throw Error('offline');
+      if (url === origin + 'commits/' + head) {
+        return Response.json(fixture.commit, fixture.options);
+      }
+      if (url === origin + 'git/ref/heads/codex/vercel-preview-canary') return Response.json(fixture.ref);
+      throw Error('unexpected endpoint');
+    };
+  `);
+  const proof = { sha: head, parents: [{ sha: base }], commit: { message: 'update' },
+    files: [{ status: 'modified', filename: 'scripts/test-windows-portable.ps1' }] };
+  const ref = { ref: 'refs/heads/' + canary, object: { type: 'commit', sha: head } };
+  const check = (changes = {}, env = {}) => run({
+    VERCEL: '1', VERCEL_GIT_REPO_ID: '1409613370', NODE_OPTIONS: '--import=' + stub,
+    RESPONSES: JSON.stringify({ commit: proof, ref, ...changes }), ...env,
+  }, { checkout, wrapper: projectCommand });
+  assert.equal(check(), 0);
+  for (const change of [
+    { offline: true }, { options: { status: 403 } }, { options: { headers: { Link: 'next' } } },
+    { ref: { ...ref, ref: 'refs/heads/main' } }, { ref: { ...ref, object: { type: 'commit', sha: base } } },
+    ...[{ sha: base }, { parents: [] }, { parents: [{ sha: head }] },
+      { parents: [{ sha: base }, { sha: head }] }, { commit: { message: '[zero-preview]' } },
+      { files: [] }, { files: [...proof.files, { status: 'modified', filename: 'website/app/page.tsx' }] },
+      { files: [{ status: 'renamed', filename: windows, previous_filename: 'website/app/page.tsx' }] },
+    ].map(update => ({ commit: { ...proof, ...update } })),
+  ]) assert.equal(check(change), 1, JSON.stringify(change));
+  for (const env of [{ VERCEL_GIT_REPO_ID: 'other' }, { VERCEL_GIT_COMMIT_MESSAGE: '[zero-preview]' },
+    { VERCEL_GIT_COMMIT_REF: 'main' }, { VERCEL: '' }]) assert.equal(check({}, env), 1);
 });
